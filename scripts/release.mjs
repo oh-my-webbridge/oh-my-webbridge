@@ -225,10 +225,23 @@ export async function pushBotBranch(branch, message) {
   const workflows = await git("diff", "--cached", "--name-only", "HEAD", "--", ".github/workflows");
   if (workflows)
     throw Error(`${branch} must not change workflow files: ${workflows.split("\n").join(", ")}`);
+  const coauthor = process.env.OMW_COAUTHOR?.trim();
+  const trailer = coauthor ? `Co-authored-by: ${coauthor}` : "";
+  const fullMessage =
+    trailer && !message.includes(trailer)
+      ? `${message}${message.includes("\n\n") ? "\n" : "\n\n"}${trailer}`
+      : message;
   const ref = `refs/heads/${branch}`;
   const { stdout: commit } = await exec(
     "git",
-    ["commit-tree", await git("write-tree"), "-p", await git("rev-parse", "HEAD"), "-m", message],
+    [
+      "commit-tree",
+      await git("write-tree"),
+      "-p",
+      await git("rev-parse", "HEAD"),
+      "-m",
+      fullMessage,
+    ],
     {
       env: {
         ...process.env,

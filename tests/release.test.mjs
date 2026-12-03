@@ -1491,3 +1491,27 @@ test("a version run on release/next does not tag the unmerged version PR", async
     [[1, "chore(release): prepare 0.2.0", "open"]],
   );
 });
+
+test("OMW_COAUTHOR appends a Co-authored-by trailer while keeping version tagging working", async (t) => {
+  const repo = await botRepository(t, "omw-version-coauthor-", releaseFiles);
+  const coauthor = "Maintainer <maintainer@users.noreply.github.com>";
+  const prepare = (sha) =>
+    repo.bot("scripts/release-pr.mjs", sha, {
+      OMW_CREATE_TAG: "true",
+      OMW_COAUTHOR: coauthor,
+    });
+  await repo.write("internal/bridge/presets.go", "package bridge\n");
+  await repo.write(".changeset/presets.md", fragment("minor", "Quieter task pages"));
+  const m1 = await repo.land("feat: presets");
+  const prepared = await prepare(m1);
+  assert.equal(prepared.code, 0, prepared.stderr);
+  const { head } = await repo.branchChange("release/next", m1);
+  const message = await repo.git(repo.dev, "log", "-1", "--format=%B", head);
+  assert.equal(message.trim(), `chore(release): prepare 0.2.0\n\nCo-authored-by: ${coauthor}`);
+
+  const merged = await repo.merge(1);
+  const tagged = await prepare(merged);
+  assert.equal(tagged.code, 0, tagged.stderr);
+  const gh = await repo.gh();
+  assert.deepEqual(gh.tags.at(-1), { name: "v0.2.0", sha: head });
+});
