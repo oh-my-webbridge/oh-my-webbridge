@@ -72,5 +72,9 @@ jobs:
             echo "The site is unchanged."
             exit 0
           fi
-          git commit -m "docs: publish oh-my-webbridge/oh-my-webbridge@${SOURCE::12}" -m "Co-authored-by: $OMW_COAUTHOR"
+          commit_args=(-m "docs: publish oh-my-webbridge/oh-my-webbridge@${SOURCE::12}")
+          if [ -n "$OMW_COAUTHOR" ]; then
+            commit_args+=(-m "Co-authored-by: $OMW_COAUTHOR")
+          fi
+          git commit "${commit_args[@]}"
           git push origin HEAD:main
