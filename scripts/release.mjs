@@ -227,10 +227,21 @@ export async function pushBotBranch(branch, message) {
     throw Error(`${branch} must not change workflow files: ${workflows.split("\n").join(", ")}`);
   const coauthor = process.env.OMW_COAUTHOR?.trim();
   const trailer = coauthor ? `Co-authored-by: ${coauthor}` : "";
+  const trimmed = message.trimEnd();
+  const hasTrailer = coauthor
+    ? new RegExp(
+        `^co-authored-by:\\s*${coauthor.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}$`,
+        "imu",
+      ).test(trimmed)
+    : false;
+  const hasTrailerBlock =
+    /\n\n(?:(?:Co-authored-by|Signed-off-by|Reviewed-by|Acked-by|Tested-by): [^\n]+(?:\n|$))+$/iu.test(
+      trimmed,
+    );
   const fullMessage =
-    trailer && !message.includes(trailer)
-      ? `${message}${message.includes("\n\n") ? "\n" : "\n\n"}${trailer}`
-      : message;
+    trailer && !hasTrailer
+      ? `${trimmed}${hasTrailerBlock ? "\n" : "\n\n"}${trailer}`
+      : trimmed || message;
   const ref = `refs/heads/${branch}`;
   const { stdout: commit } = await exec(
     "git",

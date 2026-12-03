@@ -1493,7 +1493,12 @@ test("a version run on release/next does not tag the unmerged version PR", async
 });
 
 test("OMW_COAUTHOR appends a Co-authored-by trailer while keeping version tagging working", async (t) => {
-  const repo = await botRepository(t, "omw-version-coauthor-", releaseFiles);
+  const repo = await botRepository(t, "omw-version-coauthor-", [
+    ...releaseFiles,
+    "scripts/filter-pr.mjs",
+    "third_party/filters/sources.lock.json",
+  ]);
+  await cp("tests/fixtures/update-filters.mjs", join(repo.dev, "scripts/update-filters.mjs"));
   const coauthor = "Maintainer <maintainer@users.noreply.github.com>";
   const prepare = (sha) =>
     repo.bot("scripts/release-pr.mjs", sha, {
@@ -1514,4 +1519,16 @@ test("OMW_COAUTHOR appends a Co-authored-by trailer while keeping version taggin
   assert.equal(tagged.code, 0, tagged.stderr);
   const gh = await repo.gh();
   assert.deepEqual(gh.tags.at(-1), { name: "v0.2.0", sha: head });
+
+  const filterRun = await repo.bot("scripts/filter-pr.mjs", merged, {
+    FAKE_FILTER_SNAPSHOT: "2026-11-24T05:41:00.000Z",
+    OMW_COAUTHOR: coauthor,
+  });
+  assert.equal(filterRun.code, 0, filterRun.stderr);
+  const filterBranch = await repo.branchChange("maintenance/filter-lists", merged);
+  const filterMessage = await repo.git(repo.dev, "log", "-1", "--format=%B", filterBranch.head);
+  assert.equal(
+    filterMessage.trim(),
+    `chore(filters): refresh pinned protection lists (2026-11-24)\n\nCo-authored-by: ${coauthor}`,
+  );
 });
