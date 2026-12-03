@@ -43,6 +43,11 @@ const publishedFiles = new Set([
   ".github/workflows/package.yml",
   ".github/workflows/release.yml",
 ]);
+const workflowScripts = new Set([
+  "scripts/release.mjs",
+  "scripts/release-pr.mjs",
+  "scripts/filter-pr.mjs",
+]);
 const isFragment = (file) =>
   /^\.changeset\/[^/]+\.md$/u.test(file) && file !== ".changeset/README.md";
 
@@ -313,9 +318,10 @@ async function check(base) {
     const newFragments = (await changed("-M", "--diff-filter=A")).filter(isFragment);
     const published = files.filter(
       (f) =>
-        publishedFiles.has(f) ||
-        /^(?:cmd|internal|extension|sdk|skills|third_party|scripts)\//u.test(f) ||
-        (f.startsWith("benchmarks/") && !f.endsWith(".md")),
+        !workflowScripts.has(f) &&
+        (publishedFiles.has(f) ||
+          /^(?:cmd|internal|extension|sdk|skills|third_party|scripts)\//u.test(f) ||
+          (f.startsWith("benchmarks/") && !f.endsWith(".md"))),
     );
     const previous = JSON.parse(
       (await exec("git", ["show", `${base}:package.json`])).stdout,

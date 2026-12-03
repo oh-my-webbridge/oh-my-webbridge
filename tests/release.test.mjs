@@ -423,8 +423,10 @@ test("published build inputs require fragments while internal docs do not", asyn
   await writeFile(join(dir, "docs/internal.md"), "Internal notes\n");
   await mkdir(join(dir, "benchmarks"));
   await writeFile(join(dir, "benchmarks/README.md"), "Internal benchmark methodology\n");
+  await writeFile(join(dir, "scripts/release-pr.mjs"), "// CI workflow helper\n");
+  await writeFile(join(dir, "scripts/filter-pr.mjs"), "// CI workflow helper\n");
   await run("git", ["add", "."]);
-  await run("git", ["commit", "-m", "internal docs"]);
+  await run("git", ["commit", "-m", "internal docs and CI scripts"]);
   await check();
   for (const file of [
     "scripts/archive.mjs",
