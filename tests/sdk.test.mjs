@@ -99,15 +99,19 @@ test("SDK sends the selected browser with every command", async (t) => {
   assert.equal(firefox.browser, "firefox");
   await firefox.navigate("https://example.com");
   await firefox.snapshot();
+  await firefox.snapshot({ compact: false, maxChars: 192000 });
   await firefox.close();
   assert.deepEqual(
     commands.map(({ session, action, browser }) => ({ session, action, browser })),
     [
       { session: "fx", action: "navigate", browser: "firefox" },
       { session: "fx", action: "snapshot", browser: "firefox" },
+      { session: "fx", action: "snapshot", browser: "firefox" },
       { session: "fx", action: "close_session", browser: "firefox" },
     ],
   );
+  assert.deepEqual(commands[1].args, {});
+  assert.deepEqual(commands[2].args, { compact: false, maxChars: 192000 });
   await assert.rejects(firefox.call("save_as_pdf"), {
     code: "unsupported",
     message: "save_as_pdf is not available in Firefox",

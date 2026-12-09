@@ -322,8 +322,8 @@ export function stringArg(value: string | undefined, name: string): string {
 export type SnapshotOptions = { compact: boolean; maxLines: number; maxChars: number };
 // A bare snapshot returns the compact tree and stops near 24000 characters,
 // which typically leaves its JSON result within the roughly 30,000 characters
-// that agent shells such as Claude Code show inline. find searches the full tree, since it
-// returns at most 100 lines.
+// that agent shells such as Claude Code show inline. find searches the full
+// tree, since it returns at most 100 lines.
 export const snapshotDefaults: SnapshotOptions = {
   compact: true,
   maxLines: 4000,

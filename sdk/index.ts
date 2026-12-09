@@ -65,7 +65,13 @@ export async function connect(session: string, options: { browser?: Browser } = 
       preset: NonNullable<Args["preset"]>,
       options: Pick<Args, "zen" | "environment"> = {},
     ) => call("preset", { preset, ...options }),
-    snapshot: () => call<{ tree: string; url: string; title: string }>("snapshot"),
+    snapshot: (
+      options: Pick<
+        Args,
+        "interactive" | "compact" | "maxDepth" | "maxLines" | "maxChars" | "selector"
+      > = {},
+    ) =>
+      call<{ url: string; title: string; truncated: boolean; tree: string }>("snapshot", options),
     click: (selector: string) => call("click", { selector }),
     fill: (selector: string, value: string) => call("fill", { selector, value }),
     evaluate: <T = Json>(code: string) =>
