@@ -248,10 +248,10 @@ try {
   let safeLeakedList = [];
   const snapVariantMap = new Map([
     [
-      "snapshot_default",
+      "snapshot_full",
       {
-        label: "Default ARIA tree (compact=false, maxLines=4000)",
-        args: { compact: false },
+        label: "Full ARIA tree (compact=false, maxChars=192000)",
+        args: { compact: false, maxChars: 192000 },
         rounds: [],
         meta: null,
       },
@@ -259,8 +259,17 @@ try {
     [
       "snapshot_compact",
       {
-        label: "Folded compact ARIA tree (compact=true, maxLines=4000)",
-        args: { compact: true },
+        label: "Folded compact ARIA tree (compact=true, maxChars=192000)",
+        args: { compact: true, maxChars: 192000 },
+        rounds: [],
+        meta: null,
+      },
+    ],
+    [
+      "snapshot_default",
+      {
+        label: "Bare snapshot defaults (compact=true, maxChars=24000)",
+        args: {},
         rounds: [],
         meta: null,
       },
@@ -269,7 +278,7 @@ try {
       "snapshot_budget_250",
       {
         label: "Budgeted compact ARIA tree (compact=true, maxLines=250)",
-        args: { compact: true, maxLines: 250 },
+        args: { compact: true, maxLines: 250, maxChars: 192000 },
         rounds: [],
         meta: null,
       },
@@ -533,7 +542,7 @@ try {
 
           await callOmw("navigate", { url: `${baseUrl}?dense=1`, preset: "none" });
           const dSnap = await timeLoop(
-            () => callOmw("snapshot", { compact: true }),
+            () => callOmw("snapshot", { compact: true, maxChars: 192000 }),
             densePerRound,
             1,
           );

@@ -39,17 +39,17 @@ const task = await connect("research", { browser: "firefox" });
 
 ## Task 方法 [#task-methods]
 
-| 方法                              | 送出                    | 解析為                                                                            |
-| --------------------------------- | ----------------------- | --------------------------------------------------------------------------------- |
-| `call(action, args, options)`     | 帶有 `args` 的 `action` | 指令結果；除非傳入型別引數，否則沒有型別。                                        |
-| `navigate(url, newTab = false)`   | `navigate`              | `{ success, tabId, url }`                                                         |
-| `preset(preset, options)`         | `preset`                | `{ config, tabs }`，含每個任務分頁的狀態。`options` 接受 `zen` 與 `environment`。 |
-| `snapshot()`                      | `snapshot`              | `{ tree, truncated, url, title }`                                                 |
-| `click(selector)`                 | `click`                 | `{ success: true }`                                                               |
-| `fill(selector, value)`           | `fill`                  | `{ success: true }`                                                               |
-| `evaluate(code)`                  | `evaluate`              | 運算式的值，而不是包裝物件。                                                      |
-| `cdp(method, params, sessionId?)` | `cdp`                   | CDP 指令的結果。                                                                  |
-| `close()`                         | `close_session`         | `{ success, closed }`，`closed` 為已關閉的分頁數量。                              |
+| 方法                              | 送出                    | 解析為                                                                                 |
+| --------------------------------- | ----------------------- | -------------------------------------------------------------------------------------- |
+| `call(action, args, options)`     | 帶有 `args` 的 `action` | 指令結果；除非傳入型別引數，否則沒有型別。                                             |
+| `navigate(url, newTab = false)`   | `navigate`              | `{ success, tabId, url }`                                                              |
+| `preset(preset, options)`         | `preset`                | `{ config, tabs }`，含每個任務分頁的狀態。`options` 接受 `zen` 與 `environment`。      |
+| `snapshot(options)`               | `snapshot`              | `{ url, title, truncated, tree }`。`options` 接受 `snapshot` 的參數，例如 `maxChars`。 |
+| `click(selector)`                 | `click`                 | `{ success: true }`                                                                    |
+| `fill(selector, value)`           | `fill`                  | `{ success: true }`                                                                    |
+| `evaluate(code)`                  | `evaluate`              | 運算式的值，而不是包裝物件。                                                           |
+| `cdp(method, params, sessionId?)` | `cdp`                   | CDP 指令的結果。                                                                       |
+| `close()`                         | `close_session`         | `{ success, closed }`，`closed` 為已關閉的分頁數量。                                   |
 
 `evaluate` 在頁面中執行 JavaScript 運算式。把非同步程式碼包在 IIFE 中：
 

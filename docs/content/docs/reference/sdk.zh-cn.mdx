@@ -41,17 +41,17 @@ const task = await connect("research", { browser: "firefox" });
 
 ## Task 方法 [#task-methods]
 
-| 方法                              | 发送                    | 解析为                                                                              |
-| --------------------------------- | ----------------------- | ----------------------------------------------------------------------------------- |
-| `call(action, args, options)`     | 带有 `args` 的 `action` | 命令结果；除非传入类型参数，否则没有类型。                                          |
-| `navigate(url, newTab = false)`   | `navigate`              | `{ success, tabId, url }`                                                           |
-| `preset(preset, options)`         | `preset`                | `{ config, tabs }`，含每个任务标签页的状态。`options` 接受 `zen` 与 `environment`。 |
-| `snapshot()`                      | `snapshot`              | `{ tree, truncated, url, title }`                                                   |
-| `click(selector)`                 | `click`                 | `{ success: true }`                                                                 |
-| `fill(selector, value)`           | `fill`                  | `{ success: true }`                                                                 |
-| `evaluate(code)`                  | `evaluate`              | 表达式的值，而不是包装对象。                                                        |
-| `cdp(method, params, sessionId?)` | `cdp`                   | CDP 命令的结果。                                                                    |
-| `close()`                         | `close_session`         | `{ success, closed }`，`closed` 为已关闭的标签页数量。                              |
+| 方法                              | 发送                    | 解析为                                                                                 |
+| --------------------------------- | ----------------------- | -------------------------------------------------------------------------------------- |
+| `call(action, args, options)`     | 带有 `args` 的 `action` | 命令结果；除非传入类型参数，否则没有类型。                                             |
+| `navigate(url, newTab = false)`   | `navigate`              | `{ success, tabId, url }`                                                              |
+| `preset(preset, options)`         | `preset`                | `{ config, tabs }`，含每个任务标签页的状态。`options` 接受 `zen` 与 `environment`。    |
+| `snapshot(options)`               | `snapshot`              | `{ url, title, truncated, tree }`。`options` 接受 `snapshot` 的参数，例如 `maxChars`。 |
+| `click(selector)`                 | `click`                 | `{ success: true }`                                                                    |
+| `fill(selector, value)`           | `fill`                  | `{ success: true }`                                                                    |
+| `evaluate(code)`                  | `evaluate`              | 表达式的值，而不是包装对象。                                                           |
+| `cdp(method, params, sessionId?)` | `cdp`                   | CDP 命令的结果。                                                                       |
+| `close()`                         | `close_session`         | `{ success, closed }`，`closed` 为已关闭的标签页数量。                                 |
 
 `evaluate` 在页面中运行 JavaScript 表达式。把异步代码包在 IIFE 中：
 

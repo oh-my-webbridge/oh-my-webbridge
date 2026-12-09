@@ -8,7 +8,17 @@
 import { snapshotGeneration } from "../id.js";
 import { readChunk, readRange, visiblePageText } from "../page-read.js";
 import { resolveElements } from "../locators.js";
-import { fail, fault, idleWindow, snapshotLimits, stringArg, type Json } from "../protocol.js";
+import {
+  fail,
+  fault,
+  findDefaults,
+  idleWindow,
+  snapshotDefaults,
+  snapshotOptions,
+  stringArg,
+  type Json,
+  type SnapshotOptions,
+} from "../protocol.js";
 import {
   checkGetProperty,
   checkStorageCommand,
@@ -859,9 +869,14 @@ function propsOf(element: Element, role: string): string {
   return props.join(" ");
 }
 
-// Same line format, reference numbering and limits as extension/src/snapshot.ts.
-function snapshot(args: PageArgs, keepRefs = false): { tree: string; truncated: boolean } {
-  const [lineLimit, charLimit] = snapshotLimits(args);
+// Same line format, reference numbering, limits and key order as
+// extension/src/snapshot.ts.
+function snapshot(
+  args: PageArgs,
+  defaults: SnapshotOptions,
+  keepRefs = false,
+): { truncated: boolean; tree: string } {
+  const { compact, maxLines: lineLimit, maxChars: charLimit } = snapshotOptions(args, defaults);
   const root = args.selector ? located(args.selector)[0] : undefined;
   if (args.selector && !root) fail("element_missing", "snapshot root not found");
   if (!args.selector && !keepRefs) clearRefs();
@@ -904,13 +919,13 @@ function snapshot(args: PageArgs, keepRefs = false): { tree: string; truncated: 
       return true;
     },
     root,
-    Boolean(args.compact),
+    compact,
   );
-  return { tree: lines.join("\n"), truncated };
+  return { truncated, tree: lines.join("\n") };
 }
 function find(args: PageArgs): Json {
   const query = stringArg(args.query, "query").toLocaleLowerCase();
-  const snap = snapshot(args, true);
+  const snap = snapshot(args, findDefaults, true);
   return {
     matches: snap.tree
       .split("\n")
@@ -1653,7 +1668,7 @@ function frame(args: PageArgs): Json {
 function run(op: string, args: PageArgs): Json | Promise<Json> {
   switch (op) {
     case "snapshot":
-      return snapshot(args);
+      return snapshot(args, snapshotDefaults);
     case "find":
       return find(args);
     case "read_page":

@@ -1,5 +1,5 @@
 import { addRef, clearFrameRefs, enablePageEvents, node, send } from "./cdp.js";
-import { fail, snapshotLimits, type Args } from "./protocol.js";
+import { fail, snapshotOptions, type Args, type SnapshotOptions } from "./protocol.js";
 import { scopes } from "./frames.js";
 import { snapshotGeneration } from "./id.js";
 
@@ -74,12 +74,14 @@ function visibleChildren(byId: Map<string, AXNode>, ids: string[] = [], depth = 
   return out;
 }
 
+// truncated precedes tree, so a caller that cuts a long result still sees it.
 export async function snapshot(
   tabId: number,
-  options: Args = {},
+  options: Args,
+  defaults: SnapshotOptions,
   keepRefs = false,
-): Promise<{ tree: string; truncated: boolean }> {
-  const [lineLimit, charLimit] = snapshotLimits(options);
+): Promise<{ truncated: boolean; tree: string }> {
+  const { compact, maxLines: lineLimit, maxChars: charLimit } = snapshotOptions(options, defaults);
   const scope = scopes.get(tabId);
   // The references expire on the main frame's Page.frameNavigated (refEvent).
   await enablePageEvents(tabId);
@@ -120,7 +122,7 @@ export async function snapshot(
         .join(" ") ?? "";
     let skipChildren = false;
     let foldedBackendId: number | undefined;
-    if (options.compact) {
+    if (compact) {
       if (wrapperRoles.has(role) && !name && !n.value && !props) {
         for (const child of n.childIds ?? []) visit(child, depth, parentName);
         return;
@@ -159,5 +161,5 @@ export async function snapshot(
     }
   };
   if (root) visit(root.nodeId, 0);
-  return { tree: lines.join("\n"), truncated };
+  return { truncated, tree: lines.join("\n") };
 }

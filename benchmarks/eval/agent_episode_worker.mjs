@@ -209,8 +209,9 @@ try {
         const r = await call("read_page");
         return output(r.benchmarkValue.text ?? r.benchmarkValue, r);
       },
+      // The ledger task reads row 1,420 of 1,500, past a bare snapshot's 24000 characters.
       snapshot: async () => {
-        const r = await call("snapshot", { compact: true });
+        const r = await call("snapshot", { compact: true, maxChars: 192000 });
         return output(r.benchmarkValue.tree ?? r.benchmarkValue, r);
       },
       form: async (val) => {

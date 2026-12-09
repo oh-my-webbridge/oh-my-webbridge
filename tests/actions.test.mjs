@@ -2474,6 +2474,59 @@ test("compact snapshot folds single-StaticText leaf containers, inherits child b
   );
 });
 
+test("bare snapshot returns the compact tree and stops at 24000 characters while find searches the full tree", async (t) => {
+  const f = await borrowFixture(t);
+  await f.borrow("task");
+  const rows = 600;
+  const nodes = [
+    {
+      nodeId: "root",
+      ignored: false,
+      role: { value: "RootWebArea" },
+      name: { value: "Ledger" },
+      backendDOMNodeId: 1,
+      childIds: Array.from({ length: rows }, (_, i) => `p${i}`),
+    },
+  ];
+  for (let i = 0; i < rows; i++) {
+    nodes.push(
+      {
+        nodeId: `p${i}`,
+        ignored: false,
+        role: { value: "paragraph" },
+        backendDOMNodeId: 10 + 2 * i,
+        childIds: [`t${i}`],
+      },
+      {
+        nodeId: `t${i}`,
+        ignored: false,
+        role: { value: "StaticText" },
+        name: { value: `Row ${String(i).padStart(3, "0")} ${"x".repeat(40)}` },
+        backendDOMNodeId: 11 + 2 * i,
+      },
+    );
+  }
+  reply({ "Accessibility.getFullAXTree": () => ({ nodes }) });
+  const size = (tree) => tree.split("\n").reduce((total, line) => total + line.length, 0);
+
+  const bare = await f.run("task", "snapshot");
+  assert.deepEqual(Object.keys(bare), ["url", "title", "truncated", "tree"]);
+  assert.equal(bare.truncated, true);
+  assert.ok(size(bare.tree) >= 24000 && size(bare.tree) < 24100, String(size(bare.tree)));
+  assert.doesNotMatch(bare.tree, /StaticText/u);
+  assert.match(bare.tree.split("\n")[1], /^ {2}@e\S+ paragraph "Row 000 x{40}"$/u);
+
+  const full = await f.run("task", "snapshot", { compact: false, maxChars: 192000 });
+  assert.equal(full.truncated, false);
+  assert.equal(full.tree.split("\n").length, 1 + 2 * rows);
+  assert.match(full.tree, /StaticText "Row 599 x{40}"$/u);
+
+  const found = await f.run("task", "find", { query: "row 599" });
+  assert.equal(found.truncated, false);
+  assert.equal(found.matches.length, 1);
+  assert.match(found.matches[0], /StaticText "Row 599 x{40}"$/u);
+});
+
 test("Chrome same-document fragment navigate waits for the fragment update and preserves @e references", async (t) => {
   const f = await borrowFixture(t);
   await f.borrow("task");

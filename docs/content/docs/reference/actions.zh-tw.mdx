@@ -69,18 +69,20 @@ description: 指令端點、每個瀏覽器動作、選擇器語法與錯誤碼�
 
 `read_page` 接受 UTF-16 的 `offset` 與 `pageSize`（2 至 192000，預設 192000）。用回傳的 `nextOffset` 繼續讀取，直到 `complete` 為 true、`nextOffset` 為 null。回傳的分段不會拆開代理字元對。每次呼叫都讀取所選訊框的目前文件；編輯可能改變偏移量。導覽或更換訊框後，從零開始讀取新頁面。若起始偏移落在代理字元對中間，會從該字元對的開頭讀取。
 
-傳入 `selector` 可讀取符合元素的無障礙子樹，也可用 `@e` 參照指定元素。`compact: true` 會略過未命名的容器與重複文字。`interactive: true` 會列出控制項，包括 ARIA 選項、開關與樹狀清單項目。
+傳入 `selector` 可讀取符合元素的無障礙子樹，也可用 `@e` 參照指定元素。除非 `compact` 為 `false`，`snapshot` 會略過未命名的容器與重複文字。`interactive: true` 會列出控制項，包括 ARIA 選項、開關與樹狀清單項目。
 
-| 動作            | 引數                                                                     | 備註                                                                                                                                                      |
-| --------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `snapshot`      | `interactive`、`compact`、`maxDepth`、`maxLines`、`maxChars`、`selector` | 帶有 `@e` 參照的無障礙樹，另含 `url`、`title`、`truncated`。深度上限為 64。輸出在 `maxLines`（預設 4000）個節點或 `maxChars`（預設 192000）個字元時停止。 |
-| `find`          | `query`、快照欄位                                                        | 對快照各行做不分大小寫的搜尋。最多 100 筆符合。                                                                                                           |
-| `read_page`     | `offset`、`pageSize`                                                     | 回傳 `url`、`title`、頁面可見 `text` 片段（略過隱藏的 CSS/ARIA 元素）、`complete` 與 `nextOffset`。                                                       |
-| `evaluate`      | `code`、`contextId`                                                      | 執行一個運算式，並回傳 `{ type: "value", value }`。需要 `await` 時，使用非同步 IIFE。                                                                     |
-| `get`           | `selector`、`property`、`attribute`                                      | `text`、`html`、`value`、`attr`、`count`、`box`、`styles`、`title`、`url`。                                                                               |
-| `is`            | `selector`、`property`                                                   | `visible`、`enabled`、`checked`、`editable`。回傳布林值 `value`。                                                                                         |
-| `locate`        | `by`、`value`、`name`、`nth`、`cmd`、`text`、`property`                  | 依 `by`（`role`、`text`、`label`、`placeholder`、`alt`、`title`、`testid`、`css`、`xpath`）建立選擇器，並執行 `cmd`，這是一個元素動作，預設為 `get`。     |
-| `dialog_status` | 無                                                                       | 以 `dialog` 回傳待處理的 JavaScript 對話框，或回傳 `null`。                                                                                               |
+不帶參數的 `snapshot` 在樹狀文字達 24000 個字元時停止。此時 JSON 結果通常不超過 Claude Code 預設直接顯示的 30,000 個字元。結果中的 `truncated` 位於 `tree` 之前。`truncated` 為 true 時，可用 `selector`、`maxDepth` 或 `interactive` 縮小範圍，用 `find` 搜尋，或把 `maxChars` 提高到 192000。
+
+| 動作            | 引數                                                                     | 備註                                                                                                                                                                  |
+| --------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `snapshot`      | `interactive`、`compact`、`maxDepth`、`maxLines`、`maxChars`、`selector` | 帶有 `@e` 參照的無障礙樹，另含 `url`、`title`、`truncated`。深度上限為 64。輸出在 `maxLines`（預設 4000）個節點或 `maxChars`（預設 24000，最多 192000）個字元時停止。 |
+| `find`          | `query`、快照欄位                                                        | 對快照各行做不分大小寫的搜尋。未指定時搜尋完整的樹（`compact` 為 false，`maxChars` 為 192000）。最多 100 筆符合。                                                     |
+| `read_page`     | `offset`、`pageSize`                                                     | 回傳 `url`、`title`、頁面可見 `text` 片段（略過隱藏的 CSS/ARIA 元素）、`complete` 與 `nextOffset`。                                                                   |
+| `evaluate`      | `code`、`contextId`                                                      | 執行一個運算式，並回傳 `{ type: "value", value }`。需要 `await` 時，使用非同步 IIFE。                                                                                 |
+| `get`           | `selector`、`property`、`attribute`                                      | `text`、`html`、`value`、`attr`、`count`、`box`、`styles`、`title`、`url`。                                                                                           |
+| `is`            | `selector`、`property`                                                   | `visible`、`enabled`、`checked`、`editable`。回傳布林值 `value`。                                                                                                     |
+| `locate`        | `by`、`value`、`name`、`nth`、`cmd`、`text`、`property`                  | 依 `by`（`role`、`text`、`label`、`placeholder`、`alt`、`title`、`testid`、`css`、`xpath`）建立選擇器，並執行 `cmd`，這是一個元素動作，預設為 `get`。                 |
+| `dialog_status` | 無                                                                       | 以 `dialog` 回傳待處理的 JavaScript 對話框，或回傳 `null`。                                                                                                           |
 
 ## 輸入 [#input]
 

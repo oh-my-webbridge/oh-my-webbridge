@@ -32,10 +32,10 @@ Give each independent task a session. Reuse it across sites. To use a named brow
 
 ## Read and interact
 
-Choose the first observation by what you need next. Check [the action reference](references/reference/actions.mdx) for exact action names and keys (`click` takes `selector`, `evaluate` takes `code`, `fill` takes `selector` and `value`, `read_page` takes `offset`/`pageSize`, `find` takes `query`). Prefer filtered `snapshot` options (`interactive`, `compact`, `maxDepth`, `selector`) on large pages instead of dumping the full tree:
+Choose the first observation by what you need next. Check [the action reference](references/reference/actions.mdx) for exact action names and keys (`click` takes `selector`, `evaluate` takes `code`, `fill` takes `selector` and `value`, `read_page` takes `offset`/`pageSize`, `find` takes `query`). A bare `snapshot` returns a compact tree and stops at 24000 characters. When it reports `truncated: true`, narrow it with `selector`, `maxDepth` or `interactive`, search it with `find`, or raise `maxChars` (up to 192000) instead of repeating the same call:
 
 ```sh
-omw call --browser firefox research batch '{"steps":[{"action":"navigate","args":{"url":"https://example.com"}},{"action":"snapshot","args":{"interactive":true,"compact":true}}]}'
+omw call --browser firefox research batch '{"steps":[{"action":"navigate","args":{"url":"https://example.com"}},{"action":"snapshot","args":{"interactive":true}}]}'
 ```
 
 Use the returned text or handles directly. For paginated text, follow `nextOffset` as `offset` until `complete`. For a control, use a current `@e` reference or semantic selector such as `label=Email`. A click can return while the old document is still visible. When the destination URL or a marker unique to the new state is known, batch the click, a `wait` for that URL, text or selector, and the observation you need. For inline SPA transitions without a fixed marker, use `wait {"idle":true}` or a short `wait {"ms":300}`, and pass `timeoutMs` on `wait` (within the outer `--timeout-ms`) so a slow step fails with `wait_timeout` instead of hitting the request deadline. Otherwise inspect the resulting page before choosing the next action. Pass multiline or shell-sensitive input as a JSON object via stdin, e.g. `omw call research fill - < request.json`.

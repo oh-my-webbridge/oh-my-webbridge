@@ -39,17 +39,17 @@ The returned object has `session`, `browser` (undefined when no browser was give
 
 ## Task methods
 
-| Method                            | Sends                | Resolves with                                                                                |
-| --------------------------------- | -------------------- | -------------------------------------------------------------------------------------------- |
-| `call(action, args, options)`     | `action` with `args` | The command result, untyped unless you pass a type argument.                                 |
-| `navigate(url, newTab = false)`   | `navigate`           | `{ success, tabId, url }`                                                                    |
-| `preset(preset, options)`         | `preset`             | `{ config, tabs }` with the state of each task tab. `options` takes `zen` and `environment`. |
-| `snapshot()`                      | `snapshot`           | `{ tree, truncated, url, title }`                                                            |
-| `click(selector)`                 | `click`              | `{ success: true }`                                                                          |
-| `fill(selector, value)`           | `fill`               | `{ success: true }`                                                                          |
-| `evaluate(code)`                  | `evaluate`           | The expression value, not the wrapper object.                                                |
-| `cdp(method, params, sessionId?)` | `cdp`                | The CDP command result.                                                                      |
-| `close()`                         | `close_session`      | `{ success, closed }` with the number of closed tabs.                                        |
+| Method                            | Sends                | Resolves with                                                                                    |
+| --------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------ |
+| `call(action, args, options)`     | `action` with `args` | The command result, untyped unless you pass a type argument.                                     |
+| `navigate(url, newTab = false)`   | `navigate`           | `{ success, tabId, url }`                                                                        |
+| `preset(preset, options)`         | `preset`             | `{ config, tabs }` with the state of each task tab. `options` takes `zen` and `environment`.     |
+| `snapshot(options)`               | `snapshot`           | `{ url, title, truncated, tree }`. `options` takes the `snapshot` arguments, such as `maxChars`. |
+| `click(selector)`                 | `click`              | `{ success: true }`                                                                              |
+| `fill(selector, value)`           | `fill`               | `{ success: true }`                                                                              |
+| `evaluate(code)`                  | `evaluate`           | The expression value, not the wrapper object.                                                    |
+| `cdp(method, params, sessionId?)` | `cdp`                | The CDP command result.                                                                          |
+| `close()`                         | `close_session`      | `{ success, closed }` with the number of closed tabs.                                            |
 
 `evaluate` runs a JavaScript expression in the page. Wrap asynchronous code in an IIFE:
 
