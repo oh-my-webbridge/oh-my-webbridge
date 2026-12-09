@@ -99,24 +99,24 @@ The daemon still accepts `omw.v1`, authenticated by the token in the `omw-token.
 
 These are capacity guards, not a bound on RSS: concurrent screenshots and Chrome's own tab and network caches still add memory.
 
-| Resource                                                                                 | Limit                                                                             |
-| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| HTTP request body                                                                        | 2 MiB                                                                             |
-| HTTP requests being read or served                                                       | 288                                                                               |
-| Ordinary commands per browser                                                            | 128                                                                               |
-| Reserved slots per browser for `close_session`, `dialog`, `cdp_detach`, `artifact_close` | 16                                                                                |
-| Waiting commands per session in the extension                                            | 32                                                                                |
-| Sessions per browser                                                                     | 128                                                                               |
-| Tabs per session                                                                         | 32                                                                                |
-| WebSocket message                                                                        | 32 MiB                                                                            |
-| Buffered responses in the daemon                                                         | 64 MiB, past that the command returns `outcome_unknown`                           |
-| Extension send buffer                                                                    | 4 MiB before frames queue, 64 MiB queued, closed after 30 seconds without sending |
-| Screenshot and PDF jobs                                                                  | 2 at a time                                                                       |
-| Command timeout                                                                          | 30 seconds default, 120 seconds maximum                                           |
-| `snapshot` output                                                                        | 4000 nodes or 192000 characters, with `truncated` set                             |
-| Page CDP subscription queue                                                              | 32 events, 256 KiB per event                                                      |
-| Network capture                                                                          | 500 entries per tab, 8 MiB of buffered bodies in Chrome                           |
-| Firefox network bodies                                                                   | 1 MiB per response, 8 MiB per tab                                                 |
-| Firefox upload                                                                           | 16 MiB per command, 64 MiB across commands in flight                              |
-| PDF output                                                                               | 100 MiB                                                                           |
-| Artifact files                                                                           | written with mode 0600 through a temporary file, never over an existing path      |
+| Resource                                                                                 | Limit                                                                                      |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| HTTP request body                                                                        | 2 MiB                                                                                      |
+| HTTP requests being read or served                                                       | 288                                                                                        |
+| Ordinary commands per browser                                                            | 128                                                                                        |
+| Reserved slots per browser for `close_session`, `dialog`, `cdp_detach`, `artifact_close` | 16                                                                                         |
+| Waiting commands per session in the extension                                            | 32                                                                                         |
+| Sessions per browser                                                                     | 128                                                                                        |
+| Tabs per session                                                                         | 32                                                                                         |
+| WebSocket message                                                                        | 32 MiB                                                                                     |
+| Buffered responses in the daemon                                                         | 64 MiB, past that the command returns `outcome_unknown`                                    |
+| Extension send buffer                                                                    | 4 MiB before frames queue, 64 MiB queued, closed after 30 seconds without sending          |
+| Screenshot and PDF jobs                                                                  | 2 at a time                                                                                |
+| Command timeout                                                                          | 30 seconds default, 120 seconds maximum                                                    |
+| `snapshot` output                                                                        | 24000 characters by default, at most 4000 nodes or 192000 characters, with `truncated` set |
+| Page CDP subscription queue                                                              | 32 events, 256 KiB per event                                                               |
+| Network capture                                                                          | 500 entries per tab, 8 MiB of buffered bodies in Chrome                                    |
+| Firefox network bodies                                                                   | 1 MiB per response, 8 MiB per tab                                                          |
+| Firefox upload                                                                           | 16 MiB per command, 64 MiB across commands in flight                                       |
+| PDF output                                                                               | 100 MiB                                                                                    |
+| Artifact files                                                                           | written with mode 0600 through a temporary file, never over an existing path               |

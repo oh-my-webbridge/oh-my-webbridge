@@ -43,8 +43,10 @@ import {
   executeChecked,
   fail,
   fault,
+  findDefaults,
   nextPoll,
   pause,
+  snapshotDefaults,
   stringArg,
   validateWaitArgs,
   waitBudget,
@@ -876,7 +878,7 @@ async function run(command: Command, budget: Budget): Promise<object> {
       return {
         url: tab.url,
         title: tab.title,
-        ...(await snapshot(tabId, args)),
+        ...(await snapshot(tabId, args, snapshotDefaults)),
       };
     case "read_page": {
       const [offset, size] = readRange(args);
@@ -887,7 +889,7 @@ async function run(command: Command, budget: Budget): Promise<object> {
     }
     case "find": {
       const query = stringArg(args.query, "query").toLocaleLowerCase();
-      const snap = await snapshot(tabId, args, true);
+      const snap = await snapshot(tabId, args, findDefaults, true);
       return {
         matches: snap.tree
           .split("\n")

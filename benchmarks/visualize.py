@@ -313,7 +313,7 @@ def render_fig2_token_economics_and_recall(
         items.append((name, toks / 1000.0, recall, color))
 
     for var in ablation.get("denseSnapshotVariants", []):
-        if var["id"] == "snapshot_default":
+        if var["id"] == "snapshot_full":
             items.append(
                 (
                     "omw (uncompacted)",
@@ -326,6 +326,15 @@ def render_fig2_token_economics_and_recall(
             items.append(
                 (
                     "omw (maxLines=250)",
+                    var["wireTokens"] / 1000.0,
+                    var["rowRecall"] * 100.0,
+                    PALETTE["warn"],
+                )
+            )
+        elif var["id"] == "snapshot_default":
+            items.append(
+                (
+                    "omw (bare defaults)",
                     var["wireTokens"] / 1000.0,
                     var["rowRecall"] * 100.0,
                     PALETTE["warn"],

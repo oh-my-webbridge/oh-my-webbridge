@@ -319,13 +319,28 @@ export function stringArg(value: string | undefined, name: string): string {
   if (typeof value !== "string" || !value) fail("invalid_args", `${name} is required`);
   return value;
 }
-export function snapshotLimits(args: Args): [number, number] {
-  const { maxLines = 4000, maxChars = 192_000 } = args;
+export type SnapshotOptions = { compact: boolean; maxLines: number; maxChars: number };
+// A bare snapshot returns the compact tree and stops near 24000 characters,
+// which leaves its JSON result within the roughly 30,000 characters that agent
+// shells such as Claude Code show inline. find searches the full tree, since it
+// returns at most 100 lines.
+export const snapshotDefaults: SnapshotOptions = {
+  compact: true,
+  maxLines: 4000,
+  maxChars: 24_000,
+};
+export const findDefaults: SnapshotOptions = { compact: false, maxLines: 4000, maxChars: 192_000 };
+export function snapshotOptions(args: Args, defaults: SnapshotOptions): SnapshotOptions {
+  const {
+    compact = defaults.compact,
+    maxLines = defaults.maxLines,
+    maxChars = defaults.maxChars,
+  } = args;
   if (!Number.isSafeInteger(maxLines) || maxLines < 1 || maxLines > 4000)
     fail("invalid_args", "maxLines must be an integer from 1 to 4000");
   if (!Number.isSafeInteger(maxChars) || maxChars < 256 || maxChars > 192_000)
     fail("invalid_args", "maxChars must be an integer from 256 to 192000");
-  return [maxLines, maxChars];
+  return { compact, maxLines, maxChars };
 }
 export function idleWindow(idle: Args["idle"]): number | undefined {
   if (idle === undefined) return undefined;
@@ -393,11 +408,11 @@ export function batchSteps(steps: Args["steps"]): NonNullable<Args["steps"]> {
           stringArg(args.to, "to");
           break;
         case "snapshot":
-          snapshotLimits(args);
+          snapshotOptions(args, snapshotDefaults);
           break;
         case "find":
           stringArg(args.query, "query");
-          snapshotLimits(args);
+          snapshotOptions(args, findDefaults);
           break;
         case "send_keys":
           stringArg(args.keys ?? args.key, "keys");

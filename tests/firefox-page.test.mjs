@@ -295,7 +295,7 @@ const refFor = (tree, text) =>
 
 test("snapshot derives roles, names, values and states in Chrome's line format", async (t) => {
   const tab = await open(t, "/snapshot");
-  const snap = await ok(tab, "snapshot");
+  const snap = await ok(tab, "snapshot", { compact: false });
   assert.equal(snap.truncated, false);
   assert.equal(new Set(snap.tree.match(/@e[0-9a-z]{1,13}(?=\.)/gu)).size, 1);
   const password = JSON.stringify("\u2022".repeat(6));
@@ -363,9 +363,14 @@ test("snapshot derives roles, names, values and states in Chrome's line format",
       '    @eG.58 StaticText "Footer text"',
     ].join("\n"),
   );
+  // A bare snapshot is the compact tree, with truncated ahead of tree.
+  const bare = await ok(tab, "snapshot");
+  assert.deepEqual(Object.keys(bare), ["truncated", "tree"]);
+  assert.equal(generic(bare.tree), generic((await ok(tab, "snapshot", { compact: true })).tree));
+  assert.doesNotMatch(bare.tree, /StaticText "Home"/u);
   // interactive keeps the tree depth of each control.
   assert.equal(
-    generic((await ok(tab, "snapshot", { interactive: true })).tree),
+    generic((await ok(tab, "snapshot", { interactive: true, compact: false })).tree),
     [
       '      @eG.0 link "Home"',
       '      @eG.1 textbox "User name" value="avery" [required=true]',
@@ -387,7 +392,7 @@ test("snapshot derives roles, names, values and states in Chrome's line format",
     ].join("\n"),
   );
   assert.equal(
-    generic((await ok(tab, "snapshot", { maxDepth: 1 })).tree),
+    generic((await ok(tab, "snapshot", { maxDepth: 1, compact: false })).tree),
     [
       '@eG.0 RootWebArea "Snapshot fixture"',
       "  @eG.1 banner",
@@ -434,20 +439,27 @@ test("snapshot derives roles, names, values and states in Chrome's line format",
   await failure(tab, "find", {}, "invalid_args", /query is required/u);
 });
 
-test("snapshot stops at 4000 lines or 192000 bytes", async (t) => {
+test("snapshot stops at 24000 characters by default, or at 4000 lines or 192000 characters", async (t) => {
   const many = await open(t, "/many");
-  const lines = await ok(many, "snapshot");
+  const lines = await ok(many, "snapshot", { maxChars: 192000 });
   assert.equal(lines.truncated, true);
   assert.equal(lines.tree.split("\n").length, 4000);
   const found = await ok(many, "find", { query: "mark" });
   assert.equal(found.matches.length, 100);
   assert.equal(found.truncated, true);
   const long = await open(t, "/long");
-  const bytes = await ok(long, "snapshot");
+  const size = (tree) => tree.split("\n").reduce((total, row) => total + row.length, 0);
+  const bare = await ok(long, "snapshot");
+  assert.equal(bare.truncated, true);
+  assert.ok(size(bare.tree) >= 24000 && size(bare.tree) < 24000 + 1100, String(size(bare.tree)));
+  assert.match(bare.tree.split("\n")[1], /paragraph "x{1000}"$/u);
+  const bytes = await ok(long, "snapshot", { compact: false, maxChars: 192000 });
   assert.equal(bytes.truncated, true);
   const rows = bytes.tree.split("\n");
-  const size = rows.reduce((total, row) => total + row.length, 0);
-  assert.ok(size >= 192000 && size < 192000 + 1100, String(size));
+  assert.ok(
+    size(bytes.tree) >= 192000 && size(bytes.tree) < 192000 + 1100,
+    String(size(bytes.tree)),
+  );
   assert.ok(rows.every((row) => row.length < 1100));
   assert.match(rows[2], /StaticText "x{1000}"$/u);
 });

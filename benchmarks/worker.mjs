@@ -480,8 +480,9 @@ try {
         return { benchmarkValue: r.benchmarkValue.value, wireBytes: r.wireBytes };
       },
       read: () => call("read_page"),
+      // The dense workload reads all 2,000 rows, past a bare snapshot's 24000 characters.
       snapshot: async () => {
-        const r = await call("snapshot", { compact: true });
+        const r = await call("snapshot", { compact: true, maxChars: 192000 });
         return output(r.benchmarkValue.tree ?? r.benchmarkValue, {
           result: r.benchmarkValue,
           wireBytes: r.wireBytes,
