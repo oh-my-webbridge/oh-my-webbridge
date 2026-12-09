@@ -278,7 +278,7 @@ try {
       "snapshot_budget_250",
       {
         label: "Budgeted compact ARIA tree (compact=true, maxLines=250)",
-        args: { compact: true, maxLines: 250 },
+        args: { compact: true, maxLines: 250, maxChars: 192000 },
         rounds: [],
         meta: null,
       },

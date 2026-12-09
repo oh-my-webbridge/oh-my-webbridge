@@ -32,7 +32,7 @@ Give each independent task a session. Reuse it across sites. To use a named brow
 
 ## Read and interact
 
-Choose the first observation by what you need next. Check [the action reference](references/reference/actions.mdx) for exact action names and keys (`click` takes `selector`, `evaluate` takes `code`, `fill` takes `selector` and `value`, `read_page` takes `offset`/`pageSize`, `find` takes `query`). A bare `snapshot` returns a compact tree of at most 24000 characters. When it reports `truncated: true`, narrow it with `selector`, `maxDepth` or `interactive`, search it with `find`, or raise `maxChars` (up to 192000) instead of repeating the same call:
+Choose the first observation by what you need next. Check [the action reference](references/reference/actions.mdx) for exact action names and keys (`click` takes `selector`, `evaluate` takes `code`, `fill` takes `selector` and `value`, `read_page` takes `offset`/`pageSize`, `find` takes `query`). A bare `snapshot` returns a compact tree and stops at 24000 characters. When it reports `truncated: true`, narrow it with `selector`, `maxDepth` or `interactive`, search it with `find`, or raise `maxChars` (up to 192000) instead of repeating the same call:
 
 ```sh
 omw call --browser firefox research batch '{"steps":[{"action":"navigate","args":{"url":"https://example.com"}},{"action":"snapshot","args":{"interactive":true}}]}'

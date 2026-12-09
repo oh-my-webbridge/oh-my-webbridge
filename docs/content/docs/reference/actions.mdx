@@ -71,7 +71,7 @@ A session holds at most 32 tabs across task and borrowed ones.
 
 Pass `selector` to `snapshot` to read the subtree rooted at a matching element, including one named by an `@e` reference. `snapshot` collapses unnamed wrappers and omits repeated text unless `compact` is `false`. Set `interactive: true` to list controls, including ARIA options, switches and tree items.
 
-A bare `snapshot` stops at 24000 characters, which keeps its JSON result within what agent shells show inline. The result lists `truncated` before `tree`. When `truncated` is true, narrow the tree with `selector`, `maxDepth` or `interactive`, search it with `find`, or raise `maxChars` up to 192000.
+A bare `snapshot` stops at 24000 characters of tree text. Its JSON result then typically stays under the 30,000 characters that Claude Code shows inline by default. The result lists `truncated` before `tree`. When `truncated` is true, narrow the tree with `selector`, `maxDepth` or `interactive`, search it with `find`, or raise `maxChars` up to 192000.
 
 | Action          | Arguments                                                                | Notes                                                                                                                                                                                                       |
 | --------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
