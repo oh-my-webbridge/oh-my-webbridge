@@ -2474,7 +2474,7 @@ test("compact snapshot folds single-StaticText leaf containers, inherits child b
   );
 });
 
-test("bare snapshot returns the compact tree within 24000 characters while find searches the full tree", async (t) => {
+test("bare snapshot returns the compact tree and stops at 24000 characters while find searches the full tree", async (t) => {
   const f = await borrowFixture(t);
   await f.borrow("task");
   const rows = 600;
