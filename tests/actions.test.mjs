@@ -2505,6 +2505,7 @@ test("cookies check cmd and the cookie before reading the page, and set passes o
     [{ cmd: "remove" }, "cookies cmd must be list, set, delete or clear"],
     [{ cmd: "delete" }, "name is required"],
     [{ cmd: "set" }, "cookie name is required"],
+    [{ cmd: "set", data: "a=1" }, "cookies set data must be an object of cookie fields"],
     [{ cmd: "set", data: { value: "1" } }, "cookie name is required"],
     [{ cmd: "set", data: { name: "a", secure: "yes" } }, "cookie secure must be a boolean"],
     [

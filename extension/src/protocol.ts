@@ -433,6 +433,8 @@ export function cookiesArgs(args: Args): CookiesCommand {
   if (cmd === "delete") return { cmd, name: stringArg(args.name, "name") };
   if (cmd !== "set") return { cmd };
   const data = args.data ?? {};
+  if (typeof data !== "object" || data === null || Array.isArray(data))
+    fail("invalid_args", "cookies set data must be an object of cookie fields");
   const sameSite = cookieField(data, "sameSite", "string");
   const cookie: Cookie = {
     name: stringArg(cookieField(data, "name", "string"), "cookie name"),
