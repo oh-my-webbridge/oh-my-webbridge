@@ -156,6 +156,9 @@ export async function network(tabId: number, args: Args): Promise<object> {
     const { requestId } = command;
     if (!recording)
       fail("request_missing", "network is not recording; start it, then repeat the request");
+    // A stopped recording's session no longer keeps response bodies, or is gone.
+    if (!recording.live)
+      fail("request_missing", "network recording stopped; start it, then repeat the request");
     const entry = recording.requests.get(requestId);
     if (!entry) fail("request_missing", "request was not captured or has been evicted");
     if (!entry.complete)

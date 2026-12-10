@@ -2448,6 +2448,10 @@ test("network list tells a quiet recording from no recording, and Network.disabl
     ended.requests.map((r) => r.requestId),
     ["kept"],
   );
+  await assert.rejects(f.run("task", "network", { cmd: "detail", requestId: "kept" }), {
+    code: "request_missing",
+    message: "network recording stopped; start it, then repeat the request",
+  });
   // stop sends nothing to a session whose Network events already stopped.
   const sent = f.calls.length;
   assert.deepEqual(await f.run("task", "network", { cmd: "stop" }), { recording: false });

@@ -66,7 +66,8 @@ export function forgetObservations(tabId: number): void {
   dialogs.delete(tabId);
 }
 // Runtime.disable sent through the cdp action to the tab's root session stops
-// the console events of the main frame, which ends the recording.
+// the console events of the main frame, and so the recording; its entries stay
+// until stop, clear or start.
 export function consoleDisabled(tabId: number): void {
   const log = logs.get(tabId);
   if (log) log.live = false;
