@@ -104,6 +104,13 @@ test(
         res.end('{"ok":true}');
         return;
       }
+      if (req.url === "/console-load") {
+        res.setHeader("Content-Type", "text/html");
+        res.end(
+          "<!doctype html><title>Console fixture</title><script>throw new Error('omw load fixture')</script>",
+        );
+        return;
+      }
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.end(`<!doctype html><title>Bridge fixture</title>
       <style>body{font:16px system-ui;padding:30px}input,textarea,select,button,[contenteditable]{display:block;margin:12px}#editor{min-height:30px;border:1px solid #999}</style>
@@ -680,12 +687,24 @@ test(
           (c) => c.name === "omw_fixture" && c.value === "cookie",
         ),
       );
-      await call("console", { cmd: "start" });
-      await value("console.log('omw console fixture')");
-      assert.ok(
-        (await call("console")).entries.some((e) => e.text.includes("omw console fixture")),
+      // The first start in the tab's debugger session also records what the
+      // document threw before it, and a recording continues across navigations.
+      assert.deepEqual(await call("console"), { recording: false, entries: [] });
+      await value(
+        "(()=>{setTimeout(()=>{globalThis.omwThrown=true;throw new Error('omw early fixture')});return true})()",
       );
+      await until(() => value("globalThis.omwThrown === true"), "early fixture exception");
+      await call("console", { cmd: "start" });
+      const logged = (text) => async () =>
+        (await call("console")).entries.some((e) => e.text.includes(text));
+      await until(logged("omw early fixture"), "exception thrown before start");
+      await value("console.log('omw console fixture')");
+      await until(logged("omw console fixture"), "console message");
+      await call("navigate", { url: `${url}console-load` });
+      await until(logged("omw load fixture"), "exception thrown while the page loads");
+      assert.equal((await call("console")).recording, true);
       await call("console", { cmd: "stop" });
+      await call("navigate", { url });
       await call("emulate", { width: 900, height: 700, colorScheme: "dark" });
       assert.equal(await value("innerWidth"), 900);
       assert.equal(await value("matchMedia('(prefers-color-scheme: dark)').matches"), true);

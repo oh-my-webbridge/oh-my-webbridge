@@ -16,7 +16,21 @@ import {
   resetScope,
   selectScope,
 } from "./frames.js";
-import { fail, pause, stringArg, type Args, type Budget, type JsonObject } from "./protocol.js";
+import {
+  consoleCommand,
+  cookiesArgs,
+  emulation,
+  fail,
+  frameCommand,
+  getArgs,
+  mouseArgs,
+  pause,
+  storageArgs,
+  stringArg,
+  type Args,
+  type Budget,
+  type JsonObject,
+} from "./protocol.js";
 
 const logs = new Map<number, { level: string; text: string; timestamp: number }[]>();
 const dialogs = new Map<number, JsonObject>();
@@ -47,6 +61,11 @@ export function forgetObservations(tabId: number): void {
   logs.delete(tabId);
   dialogs.delete(tabId);
 }
+// Runtime.disable sent through the cdp action to the tab's root session stops
+// the console events of the main frame, which ends the recording.
+export function consoleDisabled(tabId: number): void {
+  logs.delete(tabId);
+}
 async function tick(budget: Budget): Promise<void> {
   budget.check();
   await pause(50, budget.signal);
@@ -60,16 +79,7 @@ export async function feature(
   const selector = args.selector;
   switch (action) {
     case "get": {
-      const property = args.property ?? "text";
-      if (
-        !["text", "html", "value", "attr", "box", "styles", "title", "url", "count"].includes(
-          property,
-        )
-      )
-        fail(
-          "invalid_args",
-          "get property must be text/html/value/attr/box/styles/title/url/count",
-        );
+      const { property, attribute } = getArgs(args);
       if (property === "title" || property === "url")
         return {
           value: await evaluate(tabId, property === "title" ? "document.title" : "location.href"),
@@ -82,7 +92,7 @@ export async function feature(
         tabId,
         stringArg(selector, "selector"),
         `function(property,attribute){switch(property){case'text':return this.innerText??this.textContent;case'html':return this.innerHTML;case'value':return this.value??null;case'attr':return this.getAttribute(attribute);case'box':{const r=this.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}}case'styles':return Object.fromEntries(Array.from(getComputedStyle(this)).map(k=>[k,getComputedStyle(this).getPropertyValue(k)]))}}`,
-        [property, args.attribute ?? ""],
+        [property, attribute],
       );
       return { value };
     }
@@ -207,56 +217,35 @@ export async function feature(
       return { success: true };
     }
     case "mouse": {
-      if (!["move", "down", "up", "wheel"].includes(args.cmd ?? ""))
-        fail("invalid_args", "mouse cmd must be move/down/up/wheel");
+      const { cmd, x, y, button, amount } = mouseArgs(args);
+      const types = {
+        move: "mouseMoved",
+        down: "mousePressed",
+        up: "mouseReleased",
+        wheel: "mouseWheel",
+      };
       await sendRoot(tabId, "Input.dispatchMouseEvent", {
-        type:
-          args.cmd === "move"
-            ? "mouseMoved"
-            : args.cmd === "down"
-              ? "mousePressed"
-              : args.cmd === "up"
-                ? "mouseReleased"
-                : "mouseWheel",
-        x: args.x ?? 0,
-        y: args.y ?? 0,
-        button: args.cmd === "move" ? "none" : (args.button ?? "left"),
-        clickCount: args.cmd === "down" || args.cmd === "up" ? 1 : 0,
-        ...(args.cmd === "wheel" ? { deltaY: args.amount ?? 100, deltaX: 0 } : {}),
+        type: types[cmd],
+        x,
+        y,
+        button: cmd === "move" ? "none" : button,
+        clickCount: cmd === "down" || cmd === "up" ? 1 : 0,
+        ...(cmd === "wheel" ? { deltaY: amount, deltaX: 0 } : {}),
       });
       return { success: true };
     }
     case "emulate": {
-      if (args.width !== undefined || args.height !== undefined) {
-        if (
-          !args.width ||
-          !args.height ||
-          args.width > 16384 ||
-          args.height > 16384 ||
-          args.width < 1 ||
-          args.height < 1
-        )
-          fail("invalid_args", "width/height must be 1–16384");
-        await sendRoot(tabId, "Emulation.setDeviceMetricsOverride", {
-          width: args.width,
-          height: args.height,
-          deviceScaleFactor: args.deviceScaleFactor ?? 1,
-          mobile: args.mobile ?? false,
-        });
-      }
-      if (args.colorScheme)
+      const { metrics, colorScheme, geolocation, offline, headers } = emulation(args);
+      if (metrics) await sendRoot(tabId, "Emulation.setDeviceMetricsOverride", metrics);
+      if (colorScheme)
         await sendRoot(tabId, "Emulation.setEmulatedMedia", {
-          features: [{ name: "prefers-color-scheme", value: args.colorScheme }],
+          features: [{ name: "prefers-color-scheme", value: colorScheme }],
         });
-      if (args.latitude !== undefined && args.longitude !== undefined)
-        await sendRoot(tabId, "Emulation.setGeolocationOverride", {
-          latitude: args.latitude,
-          longitude: args.longitude,
-          accuracy: 1,
-        });
-      if (args.offline !== undefined) {
+      if (geolocation)
+        await sendRoot(tabId, "Emulation.setGeolocationOverride", { ...geolocation, accuracy: 1 });
+      if (offline !== undefined) {
         const conditions = {
-          offline: args.offline,
+          offline,
           latency: 0,
           downloadThroughput: -1,
           uploadThroughput: -1,
@@ -266,33 +255,31 @@ export async function feature(
         });
         await sendRoot(tabId, "Network.overrideNetworkState", conditions);
       }
-      if (args.data) {
-        const entries = Object.entries(args.data);
-        if (
-          entries.length > 128 ||
-          entries.some(
-            ([key, value]) =>
-              /[\r\n]/u.test(key) || typeof value !== "string" || /[\r\n]/u.test(value),
-          ) ||
-          JSON.stringify(args.data).length > 32768
-        )
-          fail(
-            "invalid_args",
-            "headers must be at most 128 string values / 32 KiB without CR or LF",
-          );
-        await sendRoot(tabId, "Network.setExtraHTTPHeaders", { headers: args.data });
-      }
+      if (headers)
+        await sendRoot(tabId, "Network.setExtraHTTPHeaders", {
+          headers: Object.fromEntries(headers),
+        });
       return { success: true };
     }
     case "cookies": {
+      const command = cookiesArgs(args);
       const url = await evaluate<string>(tabId, "location.href");
-      if (args.cmd === "set") {
-        return send(tabId, "Network.setCookie", { ...args.data, url });
+      // data can carry other Network.setCookie fields, such as priority.
+      if (command.cmd === "set")
+        return send(tabId, "Network.setCookie", {
+          ...args.data,
+          name: command.cookie.name,
+          value: command.cookie.value,
+          url,
+        });
+      if (command.cmd === "delete") {
+        await send(tabId, "Network.deleteCookies", { name: command.name, url });
+        return { success: true };
       }
       const result = await send<{
         cookies: { name: string; value: string; domain: string; path: string }[];
       }>(tabId, "Network.getCookies", { urls: [url] });
-      if (args.cmd === "clear") {
+      if (command.cmd === "clear") {
         for (const cookie of result.cookies)
           await send(tabId, "Network.deleteCookies", {
             name: cookie.name,
@@ -301,48 +288,53 @@ export async function feature(
           });
         return { success: true };
       }
-      if (args.cmd === "delete") {
-        await send(tabId, "Network.deleteCookies", { name: stringArg(args.name, "name"), url });
-        return { success: true };
-      }
-      if (args.cmd && args.cmd !== "list")
-        fail("invalid_args", "cookies cmd must be list/set/delete/clear");
       return result;
     }
     case "storage": {
-      if (!["list", "get", "set", "remove", "clear"].includes(args.cmd ?? "list"))
-        fail("invalid_args", "storage cmd must be list/get/set/remove/clear");
+      const { cmd, kind, name, value } = storageArgs(args);
       const result = await evaluate(
         tabId,
         `(() => {
-        const storage = ${args.kind === "session" ? "sessionStorage" : "localStorage"};
-        const cmd = ${JSON.stringify(args.cmd ?? "list")};
-        const name = ${JSON.stringify(args.name ?? "")};
-        if (cmd === "set") storage.setItem(name, ${JSON.stringify(args.value ?? "")});
+        const storage = ${kind === "session" ? "sessionStorage" : "localStorage"};
+        const cmd = ${JSON.stringify(cmd)};
+        const name = ${JSON.stringify(name)};
+        if (cmd === "set") storage.setItem(name, ${JSON.stringify(value)});
         else if (cmd === "remove") storage.removeItem(name);
         else if (cmd === "clear") storage.clear();
-        return {origin: location.origin, kind: ${JSON.stringify(args.kind ?? "local")}, value: cmd === 'get' ? storage.getItem(name) : Object.fromEntries(Array.from({length:storage.length},(_,i)=>{const key=storage.key(i);return [key,storage.getItem(key)]}))};
+        return {origin: location.origin, kind: ${JSON.stringify(kind)}, value: cmd === 'get' ? storage.getItem(name) : Object.fromEntries(Array.from({length:storage.length},(_,i)=>{const key=storage.key(i);return [key,storage.getItem(key)]}))};
       })()`,
       );
       return result as object;
     }
     case "console": {
-      if (args.cmd === "start") {
+      const cmd = consoleCommand(args);
+      if (cmd === "start") {
+        // The first Runtime.enable of a debugger session reports what the
+        // current document already logged and threw, before it answers.
         logs.set(tabId, []);
-        await sendRoot(tabId, "Runtime.enable");
+        try {
+          await sendRoot(tabId, "Runtime.enable");
+        } catch (error) {
+          logs.delete(tabId);
+          throw error;
+        }
         return { recording: true };
       }
-      if (args.cmd === "stop") {
+      if (cmd === "stop") {
         logs.delete(tabId);
         return { recording: false };
       }
-      if (args.cmd === "clear") logs.set(tabId, []);
-      return { entries: logs.get(tabId) ?? [] };
+      // Without a recording there is nothing to clear, and list answers
+      // recording: false rather than an empty buffer that looks quiet.
+      const entries = logs.get(tabId);
+      if (cmd === "clear") entries?.splice(0);
+      return { recording: entries !== undefined, entries: entries ?? [] };
     }
     case "dialog_status":
       return { dialog: dialogs.get(tabId) ?? null };
     case "frame": {
-      if (args.selector === "main" || args.cmd === "main") {
+      const cmd = frameCommand(args);
+      if (cmd === "main") {
         resetScope(tabId);
         return { frame: "main" };
       }
@@ -369,7 +361,7 @@ export async function feature(
       }
       const unique = new Map(frames.map((f) => [f.frame.id, f]));
       frames.splice(0, frames.length, ...unique.values());
-      if (args.cmd === "list") return { frames: frames.map((f) => f.frame) };
+      if (cmd === "list") return { frames: frames.map((f) => f.frame) };
       // A selector is resolved in the selected frame, or in the main frame once
       // the selected one is lost.
       clearLost(tabId);

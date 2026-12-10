@@ -5,11 +5,17 @@ import { snowflake } from "../id.js";
 import {
   batchStepFailure,
   batchSteps,
+  cookiesArgs,
+  emulationKeys,
   executeChecked,
   fail,
   fault,
+  frameCommand,
+  getArgs,
+  headerEntries,
   nextPoll,
   pause,
+  storageArgs,
   stringArg,
   validateWaitArgs,
   waitBudget,
@@ -47,7 +53,7 @@ import {
 } from "./inject.js";
 import { createBlank, load, reload, traverse } from "./navigation.js";
 import { forgetNetwork, network, watchNetworkIdle } from "./network.js";
-import { checkGetProperty, checkStorageCommand, type PageArgs, type PageFile } from "./page-api.js";
+import type { PageArgs, PageFile } from "./page-api.js";
 import { configurePreset, forgetPreset, presetCurrent, presetStatus } from "./presets.js";
 import { closedTabId } from "./tabs.js";
 
@@ -86,16 +92,9 @@ const pageActions = new Set([
   "hover",
   "scroll",
 ]);
-const emulation = [
-  "width",
-  "height",
-  "deviceScaleFactor",
-  "mobile",
-  "colorScheme",
-  "latitude",
-  "longitude",
-  "offline",
-] as const;
+// The emulate fields that a Firefox extension cannot apply: it can only add
+// request headers, which data sets.
+const browserEmulation = emulationKeys.filter((key) => key !== "data");
 function unsupported(what: string, reason: string): never {
   fail("unsupported", `${what} is not available in Firefox: ${reason}`);
 }
@@ -220,7 +219,7 @@ async function open(
   await persist();
   budget.check();
   await configurePreset(tabId, config);
-  if (s.settings?.data) setExtraHeaders(tabId, s.settings.data);
+  if (s.settings?.data) setExtraHeaders(tabId, headerEntries(s.settings.data));
   await blank(budget);
   budget.check();
   // Session settings change only once the request has started navigating.
@@ -469,9 +468,9 @@ async function act(command: Command, budget: Budget): Promise<object> {
   }
   const tabId = await tabFor(name, s, args);
   if (pageActions.has(action)) {
-    if (action === "get" || (action === "locate" && (args.cmd ?? "get") === "get"))
-      checkGetProperty(args.property ?? "text");
-    if (action === "storage") checkStorageCommand(args.cmd ?? "list");
+    // page.js checks these arguments again before it reads the page.
+    if (action === "get" || (action === "locate" && (args.cmd ?? "get") === "get")) getArgs(args);
+    if (action === "storage") storageArgs(args);
     return record(await callPage(tabId, action, pageArgs(args)), action);
   }
   switch (action) {
@@ -563,23 +562,24 @@ async function act(command: Command, budget: Budget): Promise<object> {
       return { success: true, url: await traverse(tabId, cmd, budget) };
     }
     case "emulate": {
-      const fields = emulation.filter((key) => args[key] !== undefined);
+      const fields = browserEmulation.filter((key) => args[key] !== undefined);
       if (fields.length)
         unsupported(
           `emulate ${fields.join(", ")}`,
           "Firefox extensions can only add request headers (data)",
         );
-      if (args.data) {
-        await requireSiteAccess(action);
-        setExtraHeaders(tabId, args.data);
-        const previous = s.settings;
-        s.settings = { ...previous, data: args.data };
-        try {
-          await persist();
-        } catch (error) {
-          s.settings = previous;
-          throw error;
-        }
+      if (args.data === undefined)
+        fail("invalid_args", "emulate in Firefox needs data, the request headers to add");
+      const headers = headerEntries(args.data);
+      await requireSiteAccess(action);
+      setExtraHeaders(tabId, headers);
+      const previous = s.settings;
+      s.settings = { ...previous, data: args.data };
+      try {
+        await persist();
+      } catch (error) {
+        s.settings = previous;
+        throw error;
       }
       return { success: true };
     }
@@ -589,12 +589,13 @@ async function act(command: Command, budget: Budget): Promise<object> {
       return { dialog: tab.attention ? { url: tab.url } : null };
     }
     case "frame": {
-      if (args.selector === "main" || args.cmd === "main") {
+      const cmd = frameCommand(args);
+      if (cmd === "main") {
         resetScope(tabId);
         return { frame: "main" };
       }
       const frames = (await chrome.webNavigation.getAllFrames({ tabId })) ?? [];
-      if (args.cmd === "list")
+      if (cmd === "list")
         return {
           frames: frames.map((f) => ({
             id: String(f.frameId),
@@ -615,10 +616,12 @@ async function act(command: Command, budget: Budget): Promise<object> {
       await selectFrame(tabId, frameId);
       return { frameId: String(frameId) };
     }
-    case "cookies":
+    case "cookies": {
+      const command = cookiesArgs(args);
       // Without site access cookies.getAll answers with an empty list.
       await requireSiteAccess(action);
-      return cookies(await frameUrl(tabId), await cookieStore(tabId), args);
+      return cookies(await frameUrl(tabId), await cookieStore(tabId), command);
+    }
     case "download": {
       const url = parseURL(stringArg(args.url, "url"), await frameUrl(tabId));
       if (!["http:", "https:"].includes(url.protocol))
@@ -653,7 +656,7 @@ async function act(command: Command, budget: Budget): Promise<object> {
     }
     case "network":
       if (args.cmd === "start") await requireSiteAccess(action);
-      return network(tabId, args.cmd, args.filter, args.requestId);
+      return network(tabId, args);
     case "upload":
       return record(
         await callPage(tabId, "upload", {

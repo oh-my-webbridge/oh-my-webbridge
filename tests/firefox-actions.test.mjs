@@ -291,6 +291,16 @@ test("emulate adds request headers and reports every other field as unsupported"
     code: "unsupported",
     message: /^emulate width, offline is not available in Firefox/,
   });
+  await assert.rejects(f.run("emulate", {}), {
+    code: "invalid_args",
+    message: "emulate in Firefox needs data, the request headers to add",
+  });
+  await assert.rejects(f.run("emulate", { data: { "X-Test": 1 } }), {
+    code: "invalid_args",
+    message: "headers must be at most 128 string values / 32 KiB without CR or LF",
+  });
+  assert.deepEqual(f.chrome.webRequest.onBeforeSendHeaders.listeners, []);
+  assert.equal(f.state.sessions.task.settings, undefined);
   assert.deepEqual(await f.run("emulate", { data: { "X-Test": "1" } }), { success: true });
   const [listener] = f.chrome.webRequest.onBeforeSendHeaders.listeners;
   assert.deepEqual(listener.filter, { urls: ["<all_urls>"], tabId: 5 });
@@ -708,6 +718,11 @@ test("a download cancelled at the deadline keeps outcome_unknown when it complet
 
 test("network records webRequest events and returns a captured body", async (t) => {
   const f = await fixture(t);
+  assert.deepEqual(await f.run("network", {}), { recording: false, requests: [] });
+  await assert.rejects(f.run("network", { cmd: "detail", requestId: "r1" }), {
+    code: "request_missing",
+    message: "network is not recording; start it, then repeat the request",
+  });
   assert.deepEqual(await f.run("network", { cmd: "start" }), { recording: true, capacity: 500 });
   const request = f.chrome.webRequest.onBeforeRequest.listeners[0];
   assert.deepEqual(request.filter, { urls: ["<all_urls>"], tabId: 5 });
@@ -740,7 +755,9 @@ test("network records webRequest events and returns a captured body", async (t) 
     body: '{"ok":true}',
     base64Encoded: false,
   });
-  assert.equal((await f.run("network", { cmd: "list", filter: "/api" })).requests.length, 1);
+  const listed = await f.run("network", { cmd: "list", filter: "/api" });
+  assert.equal(listed.recording, true);
+  assert.equal(listed.requests.length, 1);
   assert.deepEqual(await f.run("network", { cmd: "stop" }), { recording: false });
   assert.equal(f.chrome.webRequest.onBeforeRequest.listeners.length, 0);
 });
@@ -849,7 +866,7 @@ test("screenshot, cookies, network start and emulate data need access to all web
   assert.deepEqual(f.state.cookieQueries, []);
   assert.equal(listeners(), before);
   assert.equal(f.state.sessions.task.settings, undefined);
-  assert.deepEqual(await f.run("network", { cmd: "list" }), { requests: [] });
+  assert.deepEqual(await f.run("network", { cmd: "list" }), { recording: false, requests: [] });
 });
 
 // Firefox's rejection when no targeted document ran the script.
@@ -1047,15 +1064,26 @@ test("a failed batch step keeps its code and names its position", async (t) => {
   assert.equal(f.state.executed.filter((e) => e.args?.[0] === "click").length, 2);
 });
 
-test("get properties and storage commands are checked before page.js runs", async (t) => {
+test("get, storage, frame, cookies and wait arguments are checked before page.js runs", async (t) => {
   const f = await fixture(t);
-  for (const [action, args] of [
-    ["get", { selector: "h1", property: "bogus" }],
-    ["locate", { by: "css", value: "h1", property: "bogus" }],
-    ["storage", { cmd: "drop" }],
+  for (const [action, args, message] of [
+    ["get", { selector: "h1", property: "bogus" }, /^get property must be text, html, /u],
+    ["locate", { by: "css", value: "h1", property: "bogus" }, /^get property must be /u],
+    ["get", { selector: "h1", property: "attr" }, "attribute is required"],
+    ["storage", { cmd: "drop" }, "storage cmd must be list, get, set, remove or clear"],
+    ["storage", { kind: "sesion" }, "storage kind must be local or session"],
+    ["storage", { cmd: "remove" }, "name is required"],
+    ["storage", { cmd: "set", name: "token" }, "storage set needs a string value"],
+    ["frame", { cmd: "reset" }, "frame cmd must be list or main"],
+    ["frame", {}, "frame needs cmd list or main, or one of selector, frameId, name, url"],
+    ["cookies", { cmd: "remove" }, "cookies cmd must be list, set, delete or clear"],
+    ["cookies", { cmd: "set", data: { value: "1" } }, "cookie name is required"],
+    ["wait", { load: "networkidle" }, "wait load must be load or domcontentloaded"],
   ])
-    await assert.rejects(f.run(action, args), { code: "invalid_args" }, action);
+    await assert.rejects(f.run(action, args), { code: "invalid_args", message }, action);
   assert.deepEqual(f.state.executed, []);
+  assert.deepEqual(f.state.cookieQueries, []);
+  assert.deepEqual(f.state.cookieWrites, []);
 });
 
 test("evaluate results that cannot be returned fail with evaluation_failed", async (t) => {

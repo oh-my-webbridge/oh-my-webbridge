@@ -1,4 +1,4 @@
-import { fail } from "../protocol.js";
+import { fail, networkCommand, type Args } from "../protocol.js";
 
 type Entry = {
   requestId: string;
@@ -230,21 +230,23 @@ export function watchNetworkIdle(tabId: number): {
     },
   };
 }
-export function network(tabId: number, cmd = "list", filter?: string, requestId?: string): object {
-  if (cmd === "start") {
+export function network(tabId: number, args: Args): object {
+  const command = networkCommand(args);
+  if (command.cmd === "start") {
     stopRecording(tabId);
     recordings.set(tabId, start(tabId));
     return { recording: true, capacity: ENTRY_LIMIT };
   }
-  if (cmd === "stop") {
+  if (command.cmd === "stop") {
     stopRecording(tabId);
     return { recording: false };
   }
   const r = recordings.get(tabId);
-  if (cmd === "detail") {
-    if (!requestId) fail("invalid_args", "requestId is required");
-    const found = r?.entries.get(requestId);
-    if (!r || !found) fail("request_missing", "request was not captured or has been evicted");
+  if (command.cmd === "detail") {
+    const { requestId } = command;
+    if (!r) fail("request_missing", "network is not recording; start it, then repeat the request");
+    const found = r.entries.get(requestId);
+    if (!found) fail("request_missing", "request was not captured or has been evicted");
     if (!found.complete)
       fail("request_pending", "response body is not complete; wait for complete:true");
     if (found.error) fail("request_failed", found.error);
@@ -263,10 +265,11 @@ export function network(tabId: number, cmd = "list", filter?: string, requestId?
     }
     return { ...found, ...decode(bytes, found.mimeType) };
   }
-  if (cmd !== "list") fail("invalid_args", "network cmd must be start, stop, list or detail");
+  // recording tells an idle recording from no recording at all.
   return {
+    recording: r !== undefined,
     requests: [...(r?.entries.values() ?? [])].filter(
-      (item) => !filter || item.url?.includes(filter),
+      (item) => !args.filter || item.url?.includes(args.filter),
     ),
   };
 }

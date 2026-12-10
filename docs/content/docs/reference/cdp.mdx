@@ -112,10 +112,11 @@ const { frameTree } = await task.cdp("Page.getFrameTree");
 
 The action is available in Chrome only. Firefox answers `unsupported` with HTTP 501 and the message `cdp is not available in Firefox: Firefox has no Chrome DevTools Protocol`.
 
-Two methods interact with the rest of the bridge:
+Three methods interact with the rest of the bridge:
 
 - `Page.disable` on the root session clears the `@e` references of that tab. The next `snapshot` or `navigate` enables Page events again.
-- `Runtime.disable` ends a frame selection belonging to the affected CDP session. The next action that would run in that frame fails once with `frame_unavailable`; later actions use the main frame. Select the frame again with `frame` to continue there.
+- `Runtime.disable` ends a frame selection belonging to the affected CDP session. The next action that would run in that frame fails once with `frame_unavailable`; later actions use the main frame. Select the frame again with `frame` to continue there. On the root session it also ends the `console` recording.
+- `Network.disable` ends a `network` recording made in the affected CDP session.
 
 ## Native mode
 

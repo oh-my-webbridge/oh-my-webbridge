@@ -12,20 +12,16 @@ import {
   fail,
   fault,
   findDefaults,
+  getArgs,
   idleWindow,
   snapshotDefaults,
   snapshotOptions,
+  storageArgs,
   stringArg,
   type Json,
   type SnapshotOptions,
 } from "../protocol.js";
-import {
-  checkGetProperty,
-  checkStorageCommand,
-  type PageArgs,
-  type PageFile,
-  type PageResult,
-} from "./page-api.js";
+import type { PageArgs, PageFile, PageResult } from "./page-api.js";
 
 const interactiveRoles = new Set([
   "button",
@@ -1027,8 +1023,7 @@ function locate(args: PageArgs): Json | Promise<Json> {
 }
 
 function get(args: PageArgs): Json {
-  const property = args.property ?? "text";
-  checkGetProperty(property);
+  const { property, attribute } = getArgs(args);
   if (property === "title") return { value: document.title };
   if (property === "url") return { value: location.href };
   const selector = stringArg(args.selector, "selector");
@@ -1044,7 +1039,7 @@ function get(args: PageArgs): Json {
       return { value: typeof value === "string" || typeof value === "number" ? value : null };
     }
     case "attr":
-      return { value: element.getAttribute(args.attribute ?? "") };
+      return { value: element.getAttribute(attribute) };
     case "box": {
       const box = element.getBoundingClientRect();
       return { value: { x: box.x, y: box.y, width: box.width, height: box.height } };
@@ -1181,11 +1176,9 @@ async function selectOption(args: PageArgs): Promise<Json> {
   return { success: true, value: picked };
 }
 function storage(args: PageArgs): Json {
-  const cmd = args.cmd ?? "list";
-  checkStorageCommand(cmd);
-  const store = args.kind === "session" ? sessionStorage : localStorage;
-  const name = args.name ?? "";
-  if (cmd === "set") store.setItem(name, args.value ?? "");
+  const { cmd, kind, name, value } = storageArgs(args);
+  const store = kind === "session" ? sessionStorage : localStorage;
+  if (cmd === "set") store.setItem(name, value);
   else if (cmd === "remove") store.removeItem(name);
   else if (cmd === "clear") store.clear();
   const entries = Array.from({ length: store.length }, (_, index): [string, string] => {
@@ -1194,7 +1187,7 @@ function storage(args: PageArgs): Json {
   });
   return {
     origin: location.origin,
-    kind: args.kind ?? "local",
+    kind,
     value: cmd === "get" ? store.getItem(name) : Object.fromEntries(entries),
   };
 }

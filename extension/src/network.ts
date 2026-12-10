@@ -1,6 +1,6 @@
 import { sendRoot } from "./cdp.js";
 import { selectedScope } from "./frames.js";
-import { fail, type JsonObject } from "./protocol.js";
+import { fail, networkCommand, type Args, type JsonObject } from "./protocol.js";
 
 type Entry = {
   requestId: string;
@@ -71,6 +71,10 @@ export function forget(tabId: number): void {
   recordings.delete(tabId);
   idleTrackers.delete(tabId);
 }
+// Network.disable sent through the cdp action ends the recording in its session.
+export function networkDisabled(tabId: number, sessionId?: string): void {
+  if (recordings.get(tabId)?.sessionId === sessionId) recordings.delete(tabId);
+}
 export async function watchNetworkIdle(
   tabId: number,
 ): Promise<{ state: () => { inflight: number; lastActivity: number }; stop: () => Promise<void> }> {
@@ -106,13 +110,9 @@ export async function watchNetworkIdle(
     },
   };
 }
-export async function network(
-  tabId: number,
-  cmd = "list",
-  filter?: string,
-  requestId?: string,
-): Promise<object> {
-  if (cmd === "start") {
+export async function network(tabId: number, args: Args): Promise<object> {
+  const command = networkCommand(args);
+  if (command.cmd === "start") {
     const sessionId = selectedScope(tabId)?.sessionId;
     await sendRoot(
       tabId,
@@ -123,7 +123,7 @@ export async function network(
     recordings.set(tabId, { sessionId, requests: new Map() });
     return { recording: true, capacity: 500 };
   }
-  if (cmd === "stop") {
+  if (command.cmd === "stop") {
     // Without a recording, Network.disable goes to the selected frame's session.
     const { sessionId } = recordings.get(tabId) ?? { sessionId: selectedScope(tabId)?.sessionId };
     // Forgotten first: a recording whose frame went away still ends.
@@ -134,11 +134,12 @@ export async function network(
     return { recording: false };
   }
   const recording = recordings.get(tabId);
-  if (cmd === "detail") {
-    if (!requestId) fail("invalid_args", "requestId is required");
-    const entry = recording?.requests.get(requestId);
-    if (!recording || !entry)
-      fail("request_missing", "request was not captured or has been evicted");
+  if (command.cmd === "detail") {
+    const { requestId } = command;
+    if (!recording)
+      fail("request_missing", "network is not recording; start it, then repeat the request");
+    const entry = recording.requests.get(requestId);
+    if (!entry) fail("request_missing", "request was not captured or has been evicted");
     if (!entry.complete)
       fail("request_pending", "response body is not complete; wait for complete:true");
     if (entry.error) fail("request_failed", entry.error);
@@ -152,10 +153,11 @@ export async function network(
       fail("result_too_large", "response body exceeds 2 Mi characters");
     return { ...entry, ...body };
   }
-  if (cmd !== "list") fail("invalid_args", "network cmd must be start, stop, list or detail");
+  // recording tells an idle recording from no recording at all.
   return {
+    recording: recording !== undefined,
     requests: [...(recording?.requests.values() ?? [])].filter(
-      (entry) => !filter || entry.url?.includes(filter),
+      (entry) => !args.filter || entry.url?.includes(args.filter),
     ),
   };
 }

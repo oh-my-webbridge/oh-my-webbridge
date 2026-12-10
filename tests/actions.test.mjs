@@ -762,6 +762,7 @@ async function borrowFixture(t, { stored = {}, inherited = [] } = {}) {
       'export { detached, refEvent } from "./extension/src/cdp.ts";',
       'export { frameEvent, resetScope } from "./extension/src/frames.ts";',
       'export { event as networkEvent } from "./extension/src/network.ts";',
+      'export { observe } from "./extension/src/features.ts";',
       'export { owner, removed } from "./extension/src/state.ts";',
     ].join("\n"),
   );
@@ -1990,12 +1991,21 @@ test("arguments are checked before page scripts run, and page errors keep their 
   await assert.rejects(f.run("task", "get", { selector: "#name", property: "bogus" }), {
     code: "invalid_args",
   });
-  await assert.rejects(f.run("task", "storage", { cmd: "drop" }), { code: "invalid_args" });
-  assert.deepEqual(
-    f.calls.slice(sent).filter((c) => c.method.startsWith("Runtime.")),
-    [],
-    "no page script runs",
-  );
+  for (const [action, args, message] of [
+    ["storage", { cmd: "drop" }, "storage cmd must be list, get, set, remove or clear"],
+    ["storage", { kind: "sesion" }, "storage kind must be local or session"],
+    ["storage", { cmd: "get" }, "name is required"],
+    ["storage", { cmd: "set", name: "token" }, "storage set needs a string value"],
+    ["get", { selector: "#name", property: "attr" }, "attribute is required"],
+    ["mouse", { cmd: "down" }, "mouse down needs finite x and y"],
+    ["mouse", { cmd: "move", x: 1, y: 2, button: "back" }, "button must be left, right or middle"],
+    ["click", { x: 1, y: 2, button: "back" }, "button must be left, right or middle"],
+    ["scroll", { direction: "sideways" }, "direction must be up, down, left or right"],
+    ["wait", { load: "networkidle" }, "wait load must be load or domcontentloaded"],
+    ["wait", { selector: "#name", state: "gone" }, "wait state must be visible or hidden"],
+  ])
+    await assert.rejects(f.run("task", action, args), { code: "invalid_args", message }, action);
+  assert.deepEqual(f.calls.slice(sent), [], "no page script or input runs");
   // The locator throws for a selector that is not valid CSS.
   reply({
     "Runtime.evaluate": () => ({
@@ -2261,6 +2271,52 @@ test("batch rejects a wait without a condition before clicking", async (t) => {
   assert.ok(!f.calls.some((c) => c.method === "Input.dispatchMouseEvent"));
 });
 
+test("batch checks the arguments of later steps before clicking", async (t) => {
+  const f = await borrowFixture(t);
+  await f.borrow("task");
+  for (const [step, message] of [
+    [{ action: "storage", args: { cmd: "get" } }, "batch step 2 of 2 (storage): name is required"],
+    [
+      { action: "emulate", args: { latitude: 1 } },
+      "batch step 2 of 2 (emulate): geolocation needs latitude from -90 to 90 and longitude from -180 to 180",
+    ],
+    [
+      { action: "cookies", args: { cmd: "set", data: {} } },
+      "batch step 2 of 2 (cookies): cookie name is required",
+    ],
+    [
+      { action: "console", args: { cmd: "reset" } },
+      "batch step 2 of 2 (console): console cmd must be start, list, clear or stop",
+    ],
+    [
+      { action: "network", args: { cmd: "detail" } },
+      "batch step 2 of 2 (network): requestId is required",
+    ],
+    [{ action: "frame", args: {} }, /^batch step 2 of 2 \(frame\): frame needs cmd list or main/u],
+    [
+      { action: "get", args: { selector: "#name", property: "attr" } },
+      "batch step 2 of 2 (get): attribute is required",
+    ],
+    [
+      { action: "mouse", args: { cmd: "up" } },
+      "batch step 2 of 2 (mouse): mouse up needs finite x and y",
+    ],
+  ])
+    await assert.rejects(
+      f.run("task", "batch", { steps: [{ action: "click", args: { x: 4, y: 5 } }, step] }),
+      { code: "invalid_args", message },
+      step.action,
+    );
+  await assert.rejects(
+    f.run("task", "batch", { steps: [{ action: "click", args: { x: 4, y: 5, button: "back" } }] }),
+    {
+      code: "invalid_args",
+      message: "batch step 1 of 1 (click): button must be left, right or middle",
+    },
+  );
+  assert.ok(!f.calls.some((c) => c.method === "Input.dispatchMouseEvent"));
+});
+
 test("a failed batch step keeps its code and names the step", async (t) => {
   const f = await borrowFixture(t);
   await f.borrow("task");
@@ -2272,7 +2328,7 @@ test("a failed batch step keeps its code and names the step", async (t) => {
   await assert.rejects(f.run("task", "batch", { steps }), {
     code: "invalid_args",
     message:
-      "batch step 2 of 3 (get): get property must be text/html/value/attr/box/styles/title/url/count",
+      "batch step 2 of 3 (get): get property must be text, html, value, attr, count, box, styles, title or url",
   });
   reply({
     "Runtime.evaluate": () => {
@@ -2282,6 +2338,188 @@ test("a failed batch step keeps its code and names the step", async (t) => {
   await assert.rejects(f.run("task", "batch", { steps: steps.slice(0, 1) }), {
     code: "browser_error",
     message: 'batch step 1 of 1 (evaluate): {"code":-32603,"message":"Internal error"}',
+  });
+});
+
+test("console list tells a quiet recording from no recording, and Runtime.disable ends it", async (t) => {
+  const f = await borrowFixture(t);
+  await f.borrow("task");
+  const logged = (text) =>
+    f.m.observe(5, "Runtime.consoleAPICalled", { type: "error", args: [{ value: text }] });
+  assert.deepEqual(await f.run("task", "console"), { recording: false, entries: [] });
+  // clear without a recording starts none, so later events are not kept.
+  assert.deepEqual(await f.run("task", "console", { cmd: "clear" }), {
+    recording: false,
+    entries: [],
+  });
+  logged("before start");
+  assert.deepEqual(await f.run("task", "console", { cmd: "list" }), {
+    recording: false,
+    entries: [],
+  });
+  assert.deepEqual(await f.run("task", "console", { cmd: "start" }), { recording: true });
+  assert.equal(f.calls.findLast((c) => c.method === "Runtime.enable").sessionId, undefined);
+  assert.deepEqual(await f.run("task", "console"), { recording: true, entries: [] });
+  logged("after start");
+  const { recording, entries } = await f.run("task", "console");
+  assert.equal(recording, true);
+  assert.deepEqual(
+    entries.map((e) => [e.level, e.text]),
+    [["error", '"after start"']],
+  );
+  assert.deepEqual(await f.run("task", "console", { cmd: "clear" }), {
+    recording: true,
+    entries: [],
+  });
+  // Runtime of a child session leaves the main frame's console events.
+  await f.run("task", "cdp", { method: "Runtime.disable", sessionId: "oopif-session" });
+  assert.equal((await f.run("task", "console")).recording, true);
+  await f.run("task", "cdp", { method: "Runtime.disable" });
+  assert.deepEqual(await f.run("task", "console"), { recording: false, entries: [] });
+  assert.deepEqual(await f.run("task", "console", { cmd: "stop" }), { recording: false });
+});
+
+test("console rejects an unknown cmd, and a failed start leaves no recording", async (t) => {
+  const f = await borrowFixture(t);
+  await f.borrow("task");
+  const sent = f.calls.length;
+  for (const cmd of ["reset", "List"])
+    await assert.rejects(f.run("task", "console", { cmd }), {
+      code: "invalid_args",
+      message: "console cmd must be start, list, clear or stop",
+    });
+  assert.deepEqual(f.calls.slice(sent), []);
+  reply({
+    "Runtime.enable": () => {
+      throw protocolError("Internal error", -32603);
+    },
+  });
+  await assert.rejects(f.run("task", "console", { cmd: "start" }), { code: "browser_error" });
+  assert.deepEqual(await f.run("task", "console"), { recording: false, entries: [] });
+});
+
+test("network list tells a quiet recording from no recording, and Network.disable ends it", async (t) => {
+  const f = await borrowFixture(t);
+  await f.borrow("task");
+  assert.deepEqual(await f.run("task", "network"), { recording: false, requests: [] });
+  await assert.rejects(f.run("task", "network", { cmd: "detail", requestId: "r1" }), {
+    code: "request_missing",
+    message: "network is not recording; start it, then repeat the request",
+  });
+  await assert.rejects(f.run("task", "network", { cmd: "detail" }), {
+    code: "invalid_args",
+    message: "requestId is required",
+  });
+  await assert.rejects(f.run("task", "network", { cmd: "clear" }), {
+    code: "invalid_args",
+    message: "network cmd must be start, stop, list or detail",
+  });
+  await f.run("task", "network", { cmd: "start" });
+  assert.deepEqual(await f.run("task", "network", { cmd: "list" }), {
+    recording: true,
+    requests: [],
+  });
+  await assert.rejects(f.run("task", "network", { cmd: "detail", requestId: "r1" }), {
+    code: "request_missing",
+    message: "request was not captured or has been evicted",
+  });
+  // Network of another session leaves the recording of the main frame.
+  await f.run("task", "cdp", { method: "Network.disable", sessionId: "oopif-session" });
+  assert.equal((await f.run("task", "network")).recording, true);
+  await f.run("task", "cdp", { method: "Network.disable" });
+  assert.deepEqual(await f.run("task", "network"), { recording: false, requests: [] });
+});
+
+test("frame rejects an unknown cmd and a selection that names no frame", async (t) => {
+  const f = await borrowFixture(t);
+  await f.borrow("task");
+  const sent = f.calls.length;
+  await assert.rejects(f.run("task", "frame", { cmd: "reset" }), {
+    code: "invalid_args",
+    message: "frame cmd must be list or main",
+  });
+  await assert.rejects(f.run("task", "frame", {}), {
+    code: "invalid_args",
+    message: "frame needs cmd list or main, or one of selector, frameId, name, url",
+  });
+  assert.deepEqual(f.calls.slice(sent), []);
+  assert.deepEqual(await f.run("task", "frame", { selector: "main" }), { frame: "main" });
+  await assert.rejects(f.run("task", "frame", { name: "missing" }), { code: "frame_missing" });
+});
+
+test("emulate applies every field it is given or fails without changing the session", async (t) => {
+  const f = await borrowFixture(t);
+  await f.borrow("task");
+  const sent = f.calls.length;
+  for (const [args, message] of [
+    [{}, /^emulate needs at least one of width, height, /u],
+    [{ mobile: true }, "device metrics need width and height, integers from 1 to 16384"],
+    [{ width: 800 }, "device metrics need width and height, integers from 1 to 16384"],
+    [
+      { width: 800.5, height: 600 },
+      "device metrics need width and height, integers from 1 to 16384",
+    ],
+    [
+      { width: 800, height: 600, deviceScaleFactor: 0 },
+      "deviceScaleFactor must be a positive number",
+    ],
+    [{ width: 800, height: 600, mobile: "yes" }, "mobile must be a boolean"],
+    [{ colorScheme: "sepia" }, "colorScheme must be dark or light"],
+    [
+      { latitude: 51.5 },
+      "geolocation needs latitude from -90 to 90 and longitude from -180 to 180",
+    ],
+    [
+      { latitude: 91, longitude: 0 },
+      "geolocation needs latitude from -90 to 90 and longitude from -180 to 180",
+    ],
+    [{ offline: "yes" }, "offline must be a boolean"],
+    [{ data: "X-Test: 1" }, "emulate data must be an object of header names and values"],
+    [
+      { data: { "X-Test": 1 } },
+      "headers must be at most 128 string values / 32 KiB without CR or LF",
+    ],
+  ])
+    await assert.rejects(f.run("task", "emulate", args), { code: "invalid_args", message });
+  assert.deepEqual(f.calls.slice(sent), []);
+  assert.deepEqual(await f.run("task", "emulate", { latitude: 51.5, longitude: -0.12, data: {} }), {
+    success: true,
+  });
+  assert.deepEqual(
+    f.calls
+      .slice(sent)
+      .filter((c) => /^(Emulation|Network)\./u.test(c.method))
+      .map((c) => [c.method, c.params]),
+    [
+      ["Emulation.setGeolocationOverride", { latitude: 51.5, longitude: -0.12, accuracy: 1 }],
+      ["Network.setExtraHTTPHeaders", { headers: {} }],
+    ],
+  );
+});
+
+test("cookies check cmd and the cookie before reading the page, and set passes other fields on", async (t) => {
+  const f = await borrowFixture(t);
+  await f.borrow("task");
+  const sent = f.calls.length;
+  for (const [args, message] of [
+    [{ cmd: "remove" }, "cookies cmd must be list, set, delete or clear"],
+    [{ cmd: "delete" }, "name is required"],
+    [{ cmd: "set" }, "cookie name is required"],
+    [{ cmd: "set", data: { value: "1" } }, "cookie name is required"],
+    [{ cmd: "set", data: { name: "a", secure: "yes" } }, "cookie secure must be a boolean"],
+    [
+      { cmd: "set", data: { name: "a", sameSite: "Loose" } },
+      "cookie sameSite must be Strict, Lax or None",
+    ],
+  ])
+    await assert.rejects(f.run("task", "cookies", args), { code: "invalid_args", message });
+  assert.deepEqual(f.calls.slice(sent), []);
+  await f.run("task", "cookies", { cmd: "set", data: { name: "a", priority: "High" } });
+  assert.deepEqual(f.calls.findLast((c) => c.method === "Network.setCookie").params, {
+    name: "a",
+    value: "",
+    priority: "High",
+    url: "user tab",
   });
 });
 
