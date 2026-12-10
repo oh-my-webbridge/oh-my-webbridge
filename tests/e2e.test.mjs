@@ -687,24 +687,31 @@ test(
           (c) => c.name === "omw_fixture" && c.value === "cookie",
         ),
       );
-      // The first start in the tab's debugger session also records what the
-      // document threw before it, and a recording continues across navigations.
       assert.deepEqual(await call("console"), { recording: false, entries: [] });
+      await call("console", { cmd: "start" });
+      await value("console.log('omw console fixture')");
+      assert.ok(
+        (await call("console")).entries.some((e) => e.text.includes("omw console fixture")),
+      );
+      await call("console", { cmd: "stop" });
+      // In a new tab's debugger session, the first start also records what the
+      // document threw before it, and the recording continues across navigations.
+      const peer = "console-peer";
+      const logged = (text) => async () =>
+        (await call("console", {}, peer)).entries.some((e) => e.text.includes(text));
+      await call("navigate", { url }, peer);
       await value(
         "(()=>{setTimeout(()=>{globalThis.omwThrown=true;throw new Error('omw early fixture')});return true})()",
+        peer,
       );
-      await until(() => value("globalThis.omwThrown === true"), "early fixture exception");
-      await call("console", { cmd: "start" });
-      const logged = (text) => async () =>
-        (await call("console")).entries.some((e) => e.text.includes(text));
+      await until(() => value("globalThis.omwThrown === true", peer), "early fixture exception");
+      assert.deepEqual(await call("console", {}, peer), { recording: false, entries: [] });
+      await call("console", { cmd: "start" }, peer);
       await until(logged("omw early fixture"), "exception thrown before start");
-      await value("console.log('omw console fixture')");
-      await until(logged("omw console fixture"), "console message");
-      await call("navigate", { url: `${url}console-load` });
+      await call("navigate", { url: `${url}console-load` }, peer);
       await until(logged("omw load fixture"), "exception thrown while the page loads");
-      assert.equal((await call("console")).recording, true);
-      await call("console", { cmd: "stop" });
-      await call("navigate", { url });
+      assert.equal((await call("console", {}, peer)).recording, true);
+      await call("close_session", {}, peer);
       await call("emulate", { width: 900, height: 700, colorScheme: "dark" });
       assert.equal(await value("innerWidth"), 900);
       assert.equal(await value("matchMedia('(prefers-color-scheme: dark)').matches"), true);
