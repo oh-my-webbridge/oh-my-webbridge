@@ -1051,7 +1051,6 @@ function get(args: PageArgs): Json {
       };
     }
   }
-  fail("invalid_args", "unsupported get property " + property);
 }
 function is(args: PageArgs): Json {
   const property = args.property ?? "visible";

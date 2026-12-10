@@ -32,13 +32,17 @@ import {
   type JsonObject,
 } from "./protocol.js";
 
-const logs = new Map<number, { level: string; text: string; timestamp: number }[]>();
+// A console recording keeps its entries after it stops being live, until stop
+// or the next start.
+type ConsoleLog = { entries: { level: string; text: string; timestamp: number }[]; live: boolean };
+const logs = new Map<number, ConsoleLog>();
 const dialogs = new Map<number, JsonObject>();
 export function observe(tabId: number, method: string, params: JsonObject): void {
   if (method === "Page.javascriptDialogOpening") dialogs.set(tabId, params);
   if (method === "Page.javascriptDialogClosed") dialogs.delete(tabId);
-  const buffer = logs.get(tabId);
-  if (!buffer) return;
+  const log = logs.get(tabId);
+  if (!log?.live) return;
+  const buffer = log.entries;
   if (method === "Runtime.consoleAPICalled") {
     const args = params.args as { value?: string | number | boolean; description?: string }[];
     buffer.push({
@@ -64,7 +68,8 @@ export function forgetObservations(tabId: number): void {
 // Runtime.disable sent through the cdp action to the tab's root session stops
 // the console events of the main frame, which ends the recording.
 export function consoleDisabled(tabId: number): void {
-  logs.delete(tabId);
+  const log = logs.get(tabId);
+  if (log) log.live = false;
 }
 async function tick(budget: Budget): Promise<void> {
   budget.check();
@@ -311,7 +316,7 @@ export async function feature(
       if (cmd === "start") {
         // The first Runtime.enable of a debugger session reports what the
         // current document already logged and threw, before it answers.
-        logs.set(tabId, []);
+        logs.set(tabId, { entries: [], live: true });
         try {
           await sendRoot(tabId, "Runtime.enable");
         } catch (error) {
@@ -324,11 +329,11 @@ export async function feature(
         logs.delete(tabId);
         return { recording: false };
       }
-      // Without a recording there is nothing to clear, and list answers
-      // recording: false rather than an empty buffer that looks quiet.
-      const entries = logs.get(tabId);
-      if (cmd === "clear") entries?.splice(0);
-      return { recording: entries !== undefined, entries: entries ?? [] };
+      // clear starts no recording, and list answers recording: false rather
+      // than an empty buffer that looks quiet.
+      const log = logs.get(tabId);
+      if (cmd === "clear") log?.entries.splice(0);
+      return { recording: log?.live === true, entries: log?.entries ?? [] };
     }
     case "dialog_status":
       return { dialog: dialogs.get(tabId) ?? null };

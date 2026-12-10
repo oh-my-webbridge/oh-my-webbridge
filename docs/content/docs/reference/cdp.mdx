@@ -115,8 +115,10 @@ The action is available in Chrome only. Firefox answers `unsupported` with HTTP 
 Three methods interact with the rest of the bridge:
 
 - `Page.disable` on the root session clears the `@e` references of that tab. The next `snapshot` or `navigate` enables Page events again.
-- `Runtime.disable` ends a frame selection belonging to the affected CDP session. The next action that would run in that frame fails once with `frame_unavailable`; later actions use the main frame. Select the frame again with `frame` to continue there. On the root session it also ends the `console` recording.
-- `Network.disable` ends a `network` recording made in the affected CDP session.
+- `Runtime.disable` ends a frame selection belonging to the affected CDP session. The next action that would run in that frame fails once with `frame_unavailable`; later actions use the main frame. Select the frame again with `frame` to continue there. On the root session it also stops the `console` recording.
+- `Network.disable` stops a `network` recording made in the affected CDP session.
+
+A stopped recording keeps the entries it captured; see [Network, console, storage and cookies](./actions.mdx#network-console-storage-and-cookies).
 
 ## Native mode
 

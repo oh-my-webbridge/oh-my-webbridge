@@ -856,13 +856,15 @@ async function run(command: Command, budget: Budget): Promise<object> {
     }
     case "cdp": {
       const method = stringArg(args.method, "method");
-      const result = await sendRoot(tabId, method, args.params, args.sessionId);
-      if (method === "Page.disable" && !args.sessionId) pageEventsDisabled(tabId);
+      // sendRoot sends a command with an empty sessionId to the root session.
+      const sessionId = args.sessionId || undefined;
+      const result = await sendRoot(tabId, method, args.params, sessionId);
+      if (method === "Page.disable" && !sessionId) pageEventsDisabled(tabId);
       if (method === "Runtime.disable") {
-        runtimeDisabled(tabId, args.sessionId);
-        if (!args.sessionId) consoleDisabled(tabId);
+        runtimeDisabled(tabId, sessionId);
+        if (!sessionId) consoleDisabled(tabId);
       }
-      if (method === "Network.disable") networkDisabled(tabId, args.sessionId);
+      if (method === "Network.disable") networkDisabled(tabId, sessionId);
       return result;
     }
     case "evaluate":

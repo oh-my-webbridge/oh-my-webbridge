@@ -81,7 +81,7 @@ description: 指令端點、每個瀏覽器動作、選擇器語法與錯誤碼�
 | `evaluate`      | `code`、`contextId`                                                      | 執行一個運算式，並回傳 `{ type: "value", value }`。需要 `await` 時，使用非同步 IIFE。                                                                                 |
 | `get`           | `selector`、`property`、`attribute`                                      | `text`、`html`、`value`、`attr`、`count`、`box`、`styles`、`title`、`url`。`attr` 讀取 `attribute` 指定的屬性。                                                       |
 | `is`            | `selector`、`property`                                                   | `visible`、`enabled`、`checked`、`editable`。回傳布林值 `value`。                                                                                                     |
-| `locate`        | `by`、`value`、`name`、`nth`、`cmd`、`text`、`property`                  | 依 `by`（`role`、`text`、`label`、`placeholder`、`alt`、`title`、`testid`、`css`、`xpath`）建立選擇器，並執行 `cmd`，這是一個元素動作，預設為 `get`。                 |
+| `locate`        | `by`、`value`、`name`、`nth`、`cmd`、`text`、`property`、`attribute`     | 依 `by`（`role`、`text`、`label`、`placeholder`、`alt`、`title`、`testid`、`css`、`xpath`）建立選擇器，並執行 `cmd`，這是一個元素動作，預設為 `get`。                 |
 | `dialog_status` | 無                                                                       | 以 `dialog` 回傳待處理的 JavaScript 對話框，或回傳 `null`。                                                                                                           |
 
 ## 輸入 [#input]
@@ -151,20 +151,20 @@ description: 指令端點、每個瀏覽器動作、選擇器語法與錯誤碼�
 | `storage` | `cmd`：`list`、`get`、`set`、`remove`、`clear`；`kind`（`local`、`session`）、`name`、`value` | 只讀寫目前的來源。`get`、`set` 與 `remove` 需要 `name`，`set` 還需要字串 `value`。回傳 `origin`、`kind`，以及 `value` 或整個儲存空間。                                                                                                                                         |
 | `cookies` | `cmd`：`list`、`set`、`delete`、`clear`；`data`、`name`                                       | 範圍限於目前的 URL。`delete` 需要 `name`。`set` 從 `data` 讀取 cookie：`name` 為必填，`value` 預設為空字串，`domain`、`path`、`secure`、`httpOnly`、`expires` 與 `sameSite`（`Strict`、`Lax`、`None`）會檢查型別。Chrome 會把 `data` 中其他 `Network.setCookie` 欄位原樣傳遞。 |
 
-分頁中沒有進行記錄時，`recording` 為 `false`。`recording: true` 搭配空清單，表示頁面沒有送出任何內容。沒有網路記錄時，`detail` 會以 `request_missing` 失敗。
+分頁中沒有進行記錄時，`recording` 為 `false`。`recording: true` 搭配空清單，表示頁面沒有送出任何內容。`cdp` 對記錄所在的工作階段送出 `Runtime.disable` 或 `Network.disable` 時，記錄也會停止；跨行程框架中的網路記錄會在該框架消失時停止。此後 `list` 回傳 `recording: false` 與先前擷取的項目，直到 `stop` 或下一次 `start`。沒有網路記錄時，`detail` 會以 `request_missing` 失敗。
 
 主控台記錄在分頁導覽後會繼續進行。若要擷取頁面載入期間記錄與擲出的內容，請先開始記錄，再執行 `navigate` 或 `history {"cmd":"reload"}`。在分頁的偵錯工作階段中，第一次 `start` 也會記錄目前文件在此之前記錄的訊息與未捕捉的例外，除非該工作階段先前的 `start` 或 `frame` 選取已經啟用這些事件。
 
 ## 模擬 [#emulation]
 
-| 欄位                          | 意義                                                                                          |
-| ----------------------------- | --------------------------------------------------------------------------------------------- |
-| `width`、`height`             | 視埠大小，單位為 CSS 像素，為 1 到 16384 的整數。變更裝置度量時，兩者都必須提供。             |
-| `deviceScaleFactor`、`mobile` | 裝置像素比（正數，預設 1）與行動裝置旗標（預設 `false`）。兩者都需要 `width` 與 `height`。    |
-| `colorScheme`                 | 供 `prefers-color-scheme` 使用的 `dark` 或 `light`。                                          |
-| `latitude`、`longitude`       | 地理位置，範圍分別為 -90 到 90 與 -180 到 180。兩者必須一起提供。                             |
-| `offline`                     | `true` 讓頁面離線，`false` 恢復連線。                                                         |
-| `data`                        | 額外的 HTTP 標頭：最多 128 個字串值與 32 KiB 的物件，不可含有 CR 或 LF。`{}` 會移除這些標頭。 |
+| 欄位                          | 意義                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `width`、`height`             | 視埠大小，單位為 CSS 像素，為 1 到 16384 的整數。變更裝置度量時，兩者都必須提供。                            |
+| `deviceScaleFactor`、`mobile` | 裝置像素比（預設 1；0 表示沿用螢幕的像素比）與行動裝置旗標（預設 `false`）。兩者都需要 `width` 與 `height`。 |
+| `colorScheme`                 | 供 `prefers-color-scheme` 使用的 `dark` 或 `light`。                                                         |
+| `latitude`、`longitude`       | 地理位置，範圍分別為 -90 到 90 與 -180 到 180。兩者必須一起提供。                                            |
+| `offline`                     | `true` 讓頁面離線，`false` 恢復連線。                                                                        |
+| `data`                        | 額外的 HTTP 標頭：最多 128 個字串值與 32 KiB 的物件，不可含有 CR 或 LF。`{}` 會移除這些標頭。                |
 
 每次呼叫至少要設定一個欄位。若某個欄位無法照所給的值生效，`emulate` 會以 `invalid_args` 失敗，且不套用任何欄位。
 

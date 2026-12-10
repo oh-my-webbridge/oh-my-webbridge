@@ -2371,12 +2371,21 @@ test("console list tells a quiet recording from no recording, and Runtime.disabl
     recording: true,
     entries: [],
   });
+  logged("kept");
   // Runtime of a child session leaves the main frame's console events.
   await f.run("task", "cdp", { method: "Runtime.disable", sessionId: "oopif-session" });
   assert.equal((await f.run("task", "console")).recording, true);
-  await f.run("task", "cdp", { method: "Runtime.disable" });
-  assert.deepEqual(await f.run("task", "console"), { recording: false, entries: [] });
+  // An empty sessionId is the root session, as sendRoot sends it.
+  await f.run("task", "cdp", { method: "Runtime.disable", sessionId: "" });
+  logged("after disable");
+  const ended = await f.run("task", "console");
+  assert.equal(ended.recording, false);
+  assert.deepEqual(
+    ended.entries.map((e) => e.text),
+    ['"kept"'],
+  );
   assert.deepEqual(await f.run("task", "console", { cmd: "stop" }), { recording: false });
+  assert.deepEqual(await f.run("task", "console"), { recording: false, entries: [] });
 });
 
 test("console rejects an unknown cmd, and a failed start leaves no recording", async (t) => {
@@ -2426,11 +2435,49 @@ test("network list tells a quiet recording from no recording, and Network.disabl
     code: "request_missing",
     message: "request was not captured or has been evicted",
   });
+  const request = { url: "https://example.test/kept", method: "GET" };
+  f.m.networkEvent(5, "Network.requestWillBeSent", { requestId: "kept", request });
   // Network of another session leaves the recording of the main frame.
   await f.run("task", "cdp", { method: "Network.disable", sessionId: "oopif-session" });
   assert.equal((await f.run("task", "network")).recording, true);
-  await f.run("task", "cdp", { method: "Network.disable" });
+  await f.run("task", "cdp", { method: "Network.disable", sessionId: "" });
+  f.m.networkEvent(5, "Network.requestWillBeSent", { requestId: "late", request });
+  const ended = await f.run("task", "network");
+  assert.equal(ended.recording, false);
+  assert.deepEqual(
+    ended.requests.map((r) => r.requestId),
+    ["kept"],
+  );
+  // stop sends nothing to a session whose Network events already stopped.
+  const sent = f.calls.length;
+  assert.deepEqual(await f.run("task", "network", { cmd: "stop" }), { recording: false });
+  assert.deepEqual(f.calls.slice(sent), []);
   assert.deepEqual(await f.run("task", "network"), { recording: false, requests: [] });
+});
+
+test("a network recording in a cross-process frame ends when the frame's target detaches", async (t) => {
+  const f = await borrowFixture(t);
+  await f.borrow("task");
+  crossProcessFrame(f, 3);
+  await f.run("task", "frame", { frameId: "oopif" });
+  await f.run("task", "network", { cmd: "start" });
+  const request = { url: "https://example.test/frame", method: "GET" };
+  f.m.networkEvent(
+    5,
+    "Network.requestWillBeSent",
+    { requestId: "frame-1", request },
+    "oopif-session",
+  );
+  // Another target leaves the recording.
+  f.m.networkEvent(5, "Target.detachedFromTarget", { sessionId: "other-session" });
+  assert.equal((await f.run("task", "network")).recording, true);
+  f.m.networkEvent(5, "Target.detachedFromTarget", { sessionId: "oopif-session" });
+  const ended = await f.run("task", "network");
+  assert.equal(ended.recording, false);
+  assert.deepEqual(
+    ended.requests.map((r) => r.requestId),
+    ["frame-1"],
+  );
 });
 
 test("frame rejects an unknown cmd and a selection that names no frame", async (t) => {
@@ -2438,6 +2485,10 @@ test("frame rejects an unknown cmd and a selection that names no frame", async (
   await f.borrow("task");
   const sent = f.calls.length;
   await assert.rejects(f.run("task", "frame", { cmd: "reset" }), {
+    code: "invalid_args",
+    message: "frame cmd must be list or main",
+  });
+  await assert.rejects(f.run("task", "frame", { selector: "main", cmd: "reset" }), {
     code: "invalid_args",
     message: "frame cmd must be list or main",
   });
@@ -2463,8 +2514,8 @@ test("emulate applies every field it is given or fails without changing the sess
       "device metrics need width and height, integers from 1 to 16384",
     ],
     [
-      { width: 800, height: 600, deviceScaleFactor: 0 },
-      "deviceScaleFactor must be a positive number",
+      { width: 800, height: 600, deviceScaleFactor: -1 },
+      "deviceScaleFactor must be 0 or a positive number",
     ],
     [{ width: 800, height: 600, mobile: "yes" }, "mobile must be a boolean"],
     [{ colorScheme: "sepia" }, "colorScheme must be dark or light"],

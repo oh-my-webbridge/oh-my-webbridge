@@ -81,7 +81,7 @@ A bare `snapshot` stops at 24000 characters of tree text. Its JSON result then t
 | `evaluate`      | `code`, `contextId`                                                      | Runs an expression and returns `{ type: "value", value }`. Use an async IIFE for `await`.                                                                                                                   |
 | `get`           | `selector`, `property`, `attribute`                                      | `text`, `html`, `value`, `attr`, `count`, `box`, `styles`, `title`, `url`. `attr` reads the attribute named by `attribute`.                                                                                 |
 | `is`            | `selector`, `property`                                                   | `visible`, `enabled`, `checked`, `editable`. Returns a boolean `value`.                                                                                                                                     |
-| `locate`        | `by`, `value`, `name`, `nth`, `cmd`, `text`, `property`                  | Builds a selector from `by` (`role`, `text`, `label`, `placeholder`, `alt`, `title`, `testid`, `css`, `xpath`) and runs `cmd`, an element action that defaults to `get`.                                    |
+| `locate`        | `by`, `value`, `name`, `nth`, `cmd`, `text`, `property`, `attribute`     | Builds a selector from `by` (`role`, `text`, `label`, `placeholder`, `alt`, `title`, `testid`, `css`, `xpath`) and runs `cmd`, an element action that defaults to `get`.                                    |
 | `dialog_status` | none                                                                     | Returns the pending JavaScript dialog as `dialog`, or `null`.                                                                                                                                               |
 
 ## Input
@@ -151,20 +151,20 @@ A screenshot whose encoded result exceeds 32 MiB fails with `result_too_large`.
 | `storage` | `cmd`: `list`, `get`, `set`, `remove`, `clear`; `kind` (`local`, `session`), `name`, `value` | Reads and writes the current origin only. `get`, `set` and `remove` need `name`, and `set` needs a string `value`. Returns `origin`, `kind` and either `value` or the whole store.                                                                                                                                                       |
 | `cookies` | `cmd`: `list`, `set`, `delete`, `clear`; `data`, `name`                                      | Scoped to the current URL. `delete` needs `name`. `set` reads the cookie from `data`: `name` is required, `value` defaults to an empty string, and `domain`, `path`, `secure`, `httpOnly`, `expires` and `sameSite` (`Strict`, `Lax`, `None`) are type-checked. Chrome passes other `Network.setCookie` fields in `data` through.        |
 
-`recording` is `false` when no recording runs in the tab. An empty list with `recording: true` means the page sent nothing. `detail` without a network recording fails with `request_missing`.
+`recording` is `false` when no recording runs in the tab. An empty list with `recording: true` means the page sent nothing. A recording also stops when `cdp` sends `Runtime.disable` or `Network.disable` to its session, and a network recording in a cross-process frame stops when that frame goes away. `list` then returns `recording: false` with the entries captured before, until `stop` or the next `start`. `detail` without a network recording fails with `request_missing`.
 
 A console recording continues across navigations in the tab. To capture what a page logs and throws while it loads, start the recording, then `navigate` or `history {"cmd":"reload"}`. The first `start` in a tab's debugger session also records the messages and uncaught exceptions that the current document logged before it, unless an earlier `start` or `frame` selection in that session already enabled these events.
 
 ## Emulation
 
-| Field                         | Meaning                                                                                                              |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `width`, `height`             | Viewport in CSS pixels, integers from 1 to 16384. Both are required to change the device metrics.                    |
-| `deviceScaleFactor`, `mobile` | Device pixel ratio (a positive number, default 1) and mobile flag (default `false`). They need `width` and `height`. |
-| `colorScheme`                 | `dark` or `light` for `prefers-color-scheme`.                                                                        |
-| `latitude`, `longitude`       | Geolocation, from -90 to 90 and from -180 to 180. Both are required together.                                        |
-| `offline`                     | `true` takes the page offline, `false` back online.                                                                  |
-| `data`                        | Extra HTTP headers: an object of at most 128 string values and 32 KiB, without CR or LF. `{}` removes them.          |
+| Field                         | Meaning                                                                                                                       |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `width`, `height`             | Viewport in CSS pixels, integers from 1 to 16384. Both are required to change the device metrics.                             |
+| `deviceScaleFactor`, `mobile` | Device pixel ratio (default 1; 0 keeps the screen's ratio) and mobile flag (default `false`). They need `width` and `height`. |
+| `colorScheme`                 | `dark` or `light` for `prefers-color-scheme`.                                                                                 |
+| `latitude`, `longitude`       | Geolocation, from -90 to 90 and from -180 to 180. Both are required together.                                                 |
+| `offline`                     | `true` takes the page offline, `false` back online.                                                                           |
+| `data`                        | Extra HTTP headers: an object of at most 128 string values and 32 KiB, without CR or LF. `{}` removes them.                   |
 
 A call sets at least one field. When a field cannot take effect as given, `emulate` fails with `invalid_args` and applies none of the fields.
 

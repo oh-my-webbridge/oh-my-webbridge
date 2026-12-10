@@ -15,7 +15,9 @@ type Entry = {
 // root session, which also reports same-process frames, or the flat child
 // session of a cross-process frame. Its events, response bodies and
 // Network.disable stay in that session when another frame is selected later.
-type Recording = { sessionId: string | undefined; requests: Map<string, Entry> };
+// It stops being live when that session stops reporting Network events, and
+// keeps the requests it captured until stop or the next start.
+type Recording = { sessionId: string | undefined; requests: Map<string, Entry>; live: boolean };
 type IdleTracker = {
   sessionId: string | undefined;
   inflight: Set<string>;
@@ -24,6 +26,11 @@ type IdleTracker = {
 };
 const recordings = new Map<number, Recording>();
 const idleTrackers = new Map<number, IdleTracker>();
+// Whether a live recording keeps Network events on in sessionId.
+function recordingIn(tabId: number, sessionId: string | undefined): boolean {
+  const recording = recordings.get(tabId);
+  return recording?.live === true && recording.sessionId === sessionId;
+}
 export function event(tabId: number, method: string, params: JsonObject, sessionId?: string): void {
   const tracker = idleTrackers.get(tabId);
   if (tracker && tracker.sessionId === sessionId && typeof params.requestId === "string") {
@@ -41,7 +48,14 @@ export function event(tabId: number, method: string, params: JsonObject, session
     }
   }
   const recording = recordings.get(tabId);
-  if (!recording || recording.sessionId !== sessionId || typeof params.requestId !== "string")
+  // The target of a cross-process frame went away with its session.
+  if (
+    method === "Target.detachedFromTarget" &&
+    recording?.sessionId !== undefined &&
+    recording.sessionId === params.sessionId
+  )
+    recording.live = false;
+  if (!recording?.live || recording.sessionId !== sessionId || typeof params.requestId !== "string")
     return;
   const buffer = recording.requests;
   const id = params.requestId;
@@ -73,7 +87,8 @@ export function forget(tabId: number): void {
 }
 // Network.disable sent through the cdp action ends the recording in its session.
 export function networkDisabled(tabId: number, sessionId?: string): void {
-  if (recordings.get(tabId)?.sessionId === sessionId) recordings.delete(tabId);
+  const recording = recordings.get(tabId);
+  if (recording && recording.sessionId === sessionId) recording.live = false;
 }
 export async function watchNetworkIdle(
   tabId: number,
@@ -81,7 +96,7 @@ export async function watchNetworkIdle(
   const sessionId = selectedScope(tabId)?.sessionId;
   let tracker = idleTrackers.get(tabId);
   if (!tracker || tracker.sessionId !== sessionId) {
-    if (!recordings.has(tabId) || recordings.get(tabId)?.sessionId !== sessionId) {
+    if (!recordingIn(tabId, sessionId)) {
       await sendRoot(
         tabId,
         "Network.enable",
@@ -102,8 +117,7 @@ export async function watchNetworkIdle(
       tracker.refs--;
       if (tracker.refs <= 0 && idleTrackers.get(tabId) === tracker) {
         idleTrackers.delete(tabId);
-        const rec = recordings.get(tabId);
-        if (!rec || rec.sessionId !== sessionId) {
+        if (!recordingIn(tabId, sessionId)) {
           await sendRoot(tabId, "Network.disable", {}, sessionId).catch(() => {});
         }
       }
@@ -120,14 +134,18 @@ export async function network(tabId: number, args: Args): Promise<object> {
       { maxTotalBufferSize: 8 << 20, maxResourceBufferSize: 1 << 20 },
       sessionId,
     );
-    recordings.set(tabId, { sessionId, requests: new Map() });
+    recordings.set(tabId, { sessionId, requests: new Map(), live: true });
     return { recording: true, capacity: 500 };
   }
   if (command.cmd === "stop") {
-    // Without a recording, Network.disable goes to the selected frame's session.
-    const { sessionId } = recordings.get(tabId) ?? { sessionId: selectedScope(tabId)?.sessionId };
+    const recording = recordings.get(tabId);
     // Forgotten first: a recording whose frame went away still ends.
     recordings.delete(tabId);
+    // The session of a recording that is no longer live has no Network events
+    // to stop.
+    if (recording?.live === false) return { recording: false };
+    // Without a recording, Network.disable goes to the selected frame's session.
+    const sessionId = recording ? recording.sessionId : selectedScope(tabId)?.sessionId;
     const idle = idleTrackers.get(tabId);
     if (!idle || idle.sessionId !== sessionId)
       await sendRoot(tabId, "Network.disable", {}, sessionId);
@@ -153,9 +171,9 @@ export async function network(tabId: number, args: Args): Promise<object> {
       fail("result_too_large", "response body exceeds 2 Mi characters");
     return { ...entry, ...body };
   }
-  // recording tells an idle recording from no recording at all.
+  // recording tells an idle recording from one that is not running.
   return {
-    recording: recording !== undefined,
+    recording: recording?.live === true,
     requests: [...(recording?.requests.values() ?? [])].filter(
       (entry) => !args.filter || entry.url?.includes(args.filter),
     ),

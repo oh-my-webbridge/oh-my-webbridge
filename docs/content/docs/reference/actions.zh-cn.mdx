@@ -83,7 +83,7 @@ description: 命令端点、每个浏览器动作、选择器语法与错误码�
 | `evaluate`      | `code`、`contextId`                                                      | 运行一个表达式，并返回 `{ type: "value", value }`。需要 `await` 时，使用异步 IIFE。                                                                                   |
 | `get`           | `selector`、`property`、`attribute`                                      | `text`、`html`、`value`、`attr`、`count`、`box`、`styles`、`title`、`url`。`attr` 读取 `attribute` 指定的属性。                                                       |
 | `is`            | `selector`、`property`                                                   | `visible`、`enabled`、`checked`、`editable`。返回布尔值 `value`。                                                                                                     |
-| `locate`        | `by`、`value`、`name`、`nth`、`cmd`、`text`、`property`                  | 依 `by`（`role`、`text`、`label`、`placeholder`、`alt`、`title`、`testid`、`css`、`xpath`）创建选择器，并运行 `cmd`，这是一个元素动作，默认为 `get`。                 |
+| `locate`        | `by`、`value`、`name`、`nth`、`cmd`、`text`、`property`、`attribute`     | 依 `by`（`role`、`text`、`label`、`placeholder`、`alt`、`title`、`testid`、`css`、`xpath`）创建选择器，并运行 `cmd`，这是一个元素动作，默认为 `get`。                 |
 | `dialog_status` | 无                                                                       | 以 `dialog` 返回待处理的 JavaScript 对话框，或返回 `null`。                                                                                                           |
 
 ## 输入 [#input]
@@ -153,20 +153,20 @@ description: 命令端点、每个浏览器动作、选择器语法与错误码�
 | `storage` | `cmd`：`list`、`get`、`set`、`remove`、`clear`；`kind`（`local`、`session`）、`name`、`value` | 只读写目前的来源。`get`、`set` 与 `remove` 需要 `name`，`set` 还需要字符串 `value`。返回 `origin`、`kind`，以及 `value` 或整个保存空间。                                                                                                                                         |
 | `cookies` | `cmd`：`list`、`set`、`delete`、`clear`；`data`、`name`                                       | 范围限于目前的 URL。`delete` 需要 `name`。`set` 从 `data` 读取 cookie：`name` 为必填，`value` 默认为空字符串，`domain`、`path`、`secure`、`httpOnly`、`expires` 与 `sameSite`（`Strict`、`Lax`、`None`）会检查类型。Chrome 会把 `data` 中其他 `Network.setCookie` 字段原样传递。 |
 
-标签页中没有进行记录时，`recording` 为 `false`。`recording: true` 搭配空清单，表示页面没有发送任何内容。没有网络记录时，`detail` 会以 `request_missing` 失败。
+标签页中没有进行记录时，`recording` 为 `false`。`recording: true` 搭配空清单，表示页面没有发送任何内容。`cdp` 对记录所在的会话发送 `Runtime.disable` 或 `Network.disable` 时，记录也会停止；跨进程框架中的网络记录会在该框架消失时停止。此后 `list` 返回 `recording: false` 与先前提取的项目，直到 `stop` 或下一次 `start`。没有网络记录时，`detail` 会以 `request_missing` 失败。
 
 控制台记录在标签页导航后会继续进行。若要提取页面加载期间记录与掷出的内容，请先开始记录，再运行 `navigate` 或 `history {"cmd":"reload"}`。在标签页的调试会话中，第一次 `start` 也会记录目前文档在此之前记录的消息与未捕捉的例外，除非该会话先前的 `start` 或 `frame` 选取已经激活这些事件。
 
 ## 模拟 [#emulation]
 
-| 字段                          | 意义                                                                                            |
-| ----------------------------- | ----------------------------------------------------------------------------------------------- |
-| `width`、`height`             | 视端口大小，单位为 CSS 像素，为 1 到 16384 的整数。变更设备度量时，两者都必须提供。             |
-| `deviceScaleFactor`、`mobile` | 设备像素比（正数，默认 1）与行动设备旗标（默认 `false`）。两者都需要 `width` 与 `height`。      |
-| `colorScheme`                 | 供 `prefers-color-scheme` 使用的 `dark` 或 `light`。                                            |
-| `latitude`、`longitude`       | 地理位置，范围分别为 -90 到 90 与 -180 到 180。两者必须一起提供。                               |
-| `offline`                     | `true` 让页面脱机，`false` 恢复连接。                                                           |
-| `data`                        | 额外的 HTTP 标头：最多 128 个字符串值与 32 KiB 的对象，不可含有 CR 或 LF。`{}` 会移除这些标头。 |
+| 字段                          | 意义                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `width`、`height`             | 视端口大小，单位为 CSS 像素，为 1 到 16384 的整数。变更设备度量时，两者都必须提供。                          |
+| `deviceScaleFactor`、`mobile` | 设备像素比（默认 1；0 表示沿用屏幕的像素比）与行动设备旗标（默认 `false`）。两者都需要 `width` 与 `height`。 |
+| `colorScheme`                 | 供 `prefers-color-scheme` 使用的 `dark` 或 `light`。                                                         |
+| `latitude`、`longitude`       | 地理位置，范围分别为 -90 到 90 与 -180 到 180。两者必须一起提供。                                            |
+| `offline`                     | `true` 让页面脱机，`false` 恢复连接。                                                                        |
+| `data`                        | 额外的 HTTP 标头：最多 128 个字符串值与 32 KiB 的对象，不可含有 CR 或 LF。`{}` 会移除这些标头。              |
 
 每次调用至少要设置一个字段。若某个字段无法照所给的值生效，`emulate` 会以 `invalid_args` 失败，且不套用任何字段。
 

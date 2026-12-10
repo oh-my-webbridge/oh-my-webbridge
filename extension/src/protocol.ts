@@ -357,8 +357,10 @@ export function networkCommand(args: Args): NetworkCommand {
 // frame returns to the main document, lists frames, or selects the frame that
 // selector, frameId, name or url names.
 export function frameCommand(args: Args): "main" | "list" | "select" {
+  const cmd =
+    args.cmd === undefined ? undefined : choiceArg(args.cmd, "frame cmd", ["list", "main"]);
   if (args.selector === "main") return "main";
-  if (args.cmd !== undefined) return choiceArg(args.cmd, "frame cmd", ["list", "main"]);
+  if (cmd !== undefined) return cmd;
   if (
     [args.selector, args.frameId, args.name, args.url].every(
       (value) => value === undefined || value === "",
@@ -496,8 +498,9 @@ export function emulation(args: Args): Emulation {
   if ([width, height, args.deviceScaleFactor, args.mobile].some((value) => value !== undefined)) {
     if (!integerIn(width, 1, 16384) || !integerIn(height, 1, 16384))
       fail("invalid_args", "device metrics need width and height, integers from 1 to 16384");
-    if (!numberIn(deviceScaleFactor) || deviceScaleFactor <= 0)
-      fail("invalid_args", "deviceScaleFactor must be a positive number");
+    // 0 keeps the screen's own ratio, as in Emulation.setDeviceMetricsOverride.
+    if (!numberIn(deviceScaleFactor, 0))
+      fail("invalid_args", "deviceScaleFactor must be 0 or a positive number");
     if (typeof mobile !== "boolean") fail("invalid_args", "mobile must be a boolean");
     result.metrics = { width, height, deviceScaleFactor, mobile };
   }
