@@ -2394,7 +2394,10 @@ test("console rejects an unknown cmd, and a failed start leaves no recording", a
       throw protocolError("Internal error", -32603);
     },
   });
-  await assert.rejects(f.run("task", "console", { cmd: "start" }), { code: "browser_error" });
+  // execute passes Chrome's error on; the bridge reports it as browser_error.
+  await assert.rejects(f.run("task", "console", { cmd: "start" }), {
+    message: '{"code":-32603,"message":"Internal error"}',
+  });
   assert.deepEqual(await f.run("task", "console"), { recording: false, entries: [] });
 });
 
