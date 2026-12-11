@@ -309,6 +309,21 @@ test("batch refuses a step Firefox cannot perform as a single call does, before 
       "unsupported",
       "keyboard down is not available in Firefox: ",
     ],
+    [
+      { action: "keyboard", args: { cmd: "up" } },
+      "unsupported",
+      "keyboard up is not available in Firefox: ",
+    ],
+    [
+      { action: "send_keys", args: { keys: "ArrowDown" } },
+      "unsupported",
+      "send_keys ArrowDown is not available in Firefox",
+    ],
+    [
+      { action: "save_as_pdf", args: {} },
+      "unsupported",
+      "save_as_pdf is not available in Firefox: ",
+    ],
     [{ action: "history", args: {} }, "unsupported", "history list is not available in Firefox: "],
     [
       { action: "evaluate", args: { code: "1", contextId: 3 } },

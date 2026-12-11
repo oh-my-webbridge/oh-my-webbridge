@@ -23,7 +23,7 @@ import {
   type Json,
   type SnapshotOptions,
 } from "../protocol.js";
-import type { PageArgs, PageFile, PageResult } from "./page-api.js";
+import { sendKeysCombo, type PageArgs, type PageFile, type PageResult } from "./page-api.js";
 
 const interactiveRoles = new Set([
   "button",
@@ -234,15 +234,6 @@ const mouseButtons = {
   right: { button: 2, buttons: 2 },
 };
 const scrollDirections = { down: [0, 1], up: [0, -1], right: [1, 0], left: [-1, 0] };
-const supportedKeys = new Set([
-  "Backspace",
-  "Delete",
-  "Enter",
-  "Tab",
-  "Shift+Tab",
-  "Control+a",
-  "Meta+a",
-]);
 const keyCodes = new Map([
   ["Backspace", 8],
   ["Tab", 9],
@@ -1317,14 +1308,7 @@ function keyAction(combo: string, target: Element): void {
   } else moveFocus(combo === "Shift+Tab" ? -1 : 1);
 }
 function sendKeys(args: PageArgs): Json {
-  const keys = stringArg(args.keys ?? args.key, "keys");
-  const parts = keys.split("+");
-  const last = parts.at(-1) ?? "";
-  const key = last === "A" ? "a" : last;
-  const modifiers = parts.slice(0, -1);
-  const combo = [...modifiers, key].join("+");
-  if (!supportedKeys.has(combo))
-    fail("unsupported", "send_keys " + keys + " is not available in Firefox");
+  const { key, modifiers, combo } = sendKeysCombo(args);
   const target = deepActive() ?? document.documentElement;
   const init: KeyboardEventInit = {
     key,

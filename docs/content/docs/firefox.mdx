@@ -87,7 +87,7 @@ The daemon keeps one Chrome connection and one Firefox connection at the same ti
 
 ## Actions
 
-Actions behave as in Chrome unless the table lists a difference. An action or parameter that Firefox cannot perform returns `unsupported` (HTTP 501), and the message names the action, the parameter and the reason. In a `batch`, such a step fails the same way before any step runs.
+Actions behave as in Chrome unless the table lists a difference. An action or parameter that Firefox cannot perform returns `unsupported` (HTTP 501), and the message names the action, the parameter and the reason. In a `batch`, such a step fails the same way before any step runs, except `evaluate` without the user scripts permission, which fails when its step runs.
 
 | Action                                                   | Firefox behavior                                                                                                                    |
 | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |

@@ -55,7 +55,7 @@ import {
 } from "./inject.js";
 import { createBlank, load, reload, traverse } from "./navigation.js";
 import { forgetNetwork, network, watchNetworkIdle } from "./network.js";
-import type { PageArgs, PageFile } from "./page-api.js";
+import { sendKeysCombo, type PageArgs, type PageFile } from "./page-api.js";
 import { configurePreset, forgetPreset, presetCurrent, presetStatus } from "./presets.js";
 import { closedTabId } from "./tabs.js";
 
@@ -100,9 +100,11 @@ const browserEmulation = emulationKeys.filter((key) => key !== "data");
 function unsupported(what: string, reason: string): never {
   fail("unsupported", `${what} is not available in Firefox: ${reason}`);
 }
-// The text that keyboard insertText types; Firefox cannot press keys.
+// The text that keyboard insertText types. Firefox cannot press keys, so down
+// and up fail as unsupported whether or not they name a key.
 function keyboardText(args: Args): string {
-  const command = keyboardCommand(args);
+  const command: { cmd: "down" | "up" } | ReturnType<typeof keyboardCommand> =
+    args.cmd === "down" || args.cmd === "up" ? { cmd: args.cmd } : keyboardCommand(args);
   if (command.cmd !== "insertText")
     unsupported(
       `keyboard ${command.cmd}`,
@@ -136,6 +138,7 @@ function refuse(action: string, args: Args): void {
   if (action === "evaluate" && args.contextId !== undefined)
     unsupported("evaluate contextId", "select the frame with the frame action instead");
   if (action === "keyboard") keyboardText(args);
+  if (action === "send_keys") sendKeysCombo(args);
   if (action === "history") historyMove(args);
   if (action === "emulate") emulatedHeaders(args);
 }

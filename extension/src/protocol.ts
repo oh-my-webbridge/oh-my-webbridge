@@ -324,7 +324,7 @@ function isChoice<T extends string>(value: string | undefined, choices: readonly
 }
 // value, or fallback when value is omitted. Any other value fails with
 // invalid_args, so that a misspelled option is not taken for the default.
-export function choiceArg<const T extends string>(
+function choiceArg<const T extends string>(
   value: string | undefined,
   name: string,
   choices: readonly T[],
@@ -567,9 +567,9 @@ export function historyCommand(args: Args): "list" | "back" | "forward" | "reloa
 // insertText types text; down and up press a key.
 export function keyboardCommand(
   args: Args,
-): { cmd: "insertText"; text: string } | { cmd: "down" | "up" } {
+): { cmd: "insertText"; text: string } | { cmd: "down" | "up"; key: string } {
   const cmd = choiceArg(args.cmd, "keyboard cmd", ["down", "up", "insertText"]);
-  if (cmd !== "insertText") return { cmd };
+  if (cmd !== "insertText") return { cmd, key: stringArg(args.key ?? args.keys, "key") };
   if (typeof args.text !== "string")
     fail("invalid_args", "keyboard insertText needs a string text");
   return { cmd, text: args.text };
@@ -614,7 +614,7 @@ const separateBatchActions = [
 ];
 
 // refuse lets a browser report a step it cannot perform the way a single call
-// would, before the arguments are checked.
+// would, before any other check of that step.
 export function batchSteps(
   steps: Args["steps"],
   refuse?: (action: string, args: Args) => void,
@@ -632,11 +632,15 @@ export function batchSteps(
       (step.args === null || typeof step.args !== "object" || Array.isArray(step.args))
     )
       fail("invalid_args", `${field}: args must be an object`);
-    if (separateBatchActions.includes(step.action))
-      fail("invalid_args", `${field}: run ${step.action} as a separate call`);
     const args = step.args ?? {};
     try {
       refuse?.(step.action, args);
+    } catch (error) {
+      batchStepFailure(step, index, steps.length, error);
+    }
+    if (separateBatchActions.includes(step.action))
+      fail("invalid_args", `${field}: run ${step.action} as a separate call`);
+    try {
       switch (step.action) {
         case "wait":
           validateWaitArgs(args);

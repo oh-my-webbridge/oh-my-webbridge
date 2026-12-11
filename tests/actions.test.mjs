@@ -2006,6 +2006,7 @@ test("arguments are checked before page scripts run, and page errors keep their 
     ["history", { cmd: "reset" }, "history cmd must be list, back, forward or reload"],
     ["keyboard", { cmd: "press", key: "a" }, "keyboard cmd must be down, up or insertText"],
     ["keyboard", { cmd: "insertText" }, "keyboard insertText needs a string text"],
+    ["keyboard", { cmd: "down" }, "key is required"],
     ["wait", { load: "networkidle" }, "wait load must be load or domcontentloaded"],
     ["wait", { selector: "#name", state: "gone" }, "wait state must be visible or hidden"],
   ])
@@ -2317,6 +2318,10 @@ test("batch checks the arguments of later steps before clicking", async (t) => {
     [
       { action: "keyboard", args: { cmd: "insertText" } },
       "batch step 2 of 2 (keyboard): keyboard insertText needs a string text",
+    ],
+    [
+      { action: "keyboard", args: { cmd: "down" } },
+      "batch step 2 of 2 (keyboard): key is required",
     ],
   ])
     await assert.rejects(

@@ -196,7 +196,7 @@ export async function feature(
         await send(tabId, "Input.insertText", { text: command.text });
         return { success: true };
       }
-      const key = stringArg(args.key ?? args.keys, "key");
+      const { key } = command;
       const codes: Record<string, number> = {
         Enter: 13,
         Tab: 9,
