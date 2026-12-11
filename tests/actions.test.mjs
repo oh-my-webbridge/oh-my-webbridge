@@ -2215,6 +2215,7 @@ test("Chrome validates all batch step fields before executing commands", async (
     [null, "batch step 2 of 2 must be an object with an action field"],
     [{ args: {} }, "batch step 2 of 2: action must be a non-empty string"],
     [{ action: "list_tabs", args: [] }, "batch step 2 of 2: args must be an object"],
+    [{ action: "screenshot" }, "batch step 2 of 2: run screenshot as a separate call"],
   ]) {
     await assert.rejects(f.run("task", "batch", { steps: [{ action: "read_page" }, step] }), {
       code: "invalid_args",
