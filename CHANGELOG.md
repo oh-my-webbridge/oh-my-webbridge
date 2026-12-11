@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.6.2](https://github.com/oh-my-webbridge/oh-my-webbridge/compare/v0.6.1...v0.6.2)
+
+<!-- omw-release: {"breaking":false,"security":false} -->
+
+### Improvements and fixes
+
+#### Return a compact, bounded `snapshot` by default
+
+A `snapshot` without options now returns the compact tree and stops at 24000 characters, so its JSON result typically stays under the 30,000 characters that Claude Code shows inline by default. The result lists `truncated` before `tree`, so a caller that cuts long output still sees it. Pass `"compact": false` and `"maxChars": 192000` for the previous output. `find` still searches the full tree, and the SDK's `snapshot()` now takes the same options. ([#117](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/117))
+
+#### Refresh bundled protection rules (2026-12-02 snapshot)
+
+Update pinned official filter sources and their include closure. Existing installations change only after installing the reviewed release; runtime rule downloads remain disabled. Inspect the source hashes and browser smoke results before merging.
+
+#### Refresh bundled protection rules (2026-12-08 snapshot)
+
+Update pinned official filter sources and their include closure. Existing installations change only after installing the reviewed release; runtime rule downloads remain disabled. Inspect the source hashes and browser smoke results before merging.
+
+#### Replace text in background Chrome editors
+
+`fill` keeps focus while selecting and replacing text in rich editors such as CodeMirror. This prevents the new text from being inserted at the start of the old document. ([#116](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/116))
+
+#### Report whether `console` and `network` are recording, and reject arguments that actions ignored
+
+`console` and `network` lists now include `recording`, so an empty list without a recording no longer looks like a quiet page. `console` rejects an unknown `cmd`, and `clear` without a recording no longer starts one. A recording stops when a `cdp` call sends `Runtime.disable` (root session, console) or `Network.disable` (network) to its session, and a network recording in a cross-process frame stops when that frame goes away. A stopped recording keeps the entries it captured until `stop`, `console` `clear` or the next `start`, and `network` `detail` then fails with `request_missing`.
+
+Actions now fail with `invalid_args` instead of skipping an argument they cannot use: an unknown `frame` `cmd`, or a `frame` call that names no frame; `emulate` without fields, with `deviceScaleFactor` or `mobile` but no `width` and `height`, with a negative `deviceScaleFactor`, with only one of `latitude` and `longitude` or either out of range, or with an invalid `colorScheme`, `offline` or `data`; `storage` with an unknown `kind`, without `name` for `get`, `set` and `remove`, or without a string `value` for `set`; `cookies` `set` in Chrome without a cookie name or with mistyped fields; `mouse` `move`, `down` and `up` without `x` and `y`, or any `mouse` call with an `amount` outside -100000 to 100000; an unknown `button` or `scroll` `direction` in Chrome; `get` `attr` without `attribute`; and `wait` with an unknown `load` or `state`. `batch` checks these arguments, and those of `scroll`, `history` and `keyboard` (including the `key` of `down` and `up`), before its first step runs. In Firefox, `batch` also fails a step that Firefox cannot perform with `unsupported` before its first step runs, as a single call would, and such a single call fails before the tab lookup; `evaluate` without the user scripts permission still fails when its step runs. Chrome and Firefox now word these errors the same way, for example `scroll amount must be from 0 to 100000` and `history cmd must be list, back, forward or reload`. ([#119](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/119))
+
+#### Tighten skill reference guidance and warn on unknown action args
+
+Update `SKILL.md` to direct callers to `references/` before guessing action names or JSON keys, and surface upfront warnings in extension results, errors, and `omw call` stderr when unrecognized keys are passed in `args`. ([#111](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/111))
+
+### Downloads
+
+Choose the native archive for your operating system and CPU and verify it against `SHA256SUMS`. The install script downloads and verifies the archive for you: `curl -fsSL https://oh-my-webbridge.github.io/install.sh | bash` on macOS, Linux, WSL and Git Bash, or `irm https://oh-my-webbridge.github.io/install.ps1 | iex` in Windows PowerShell. Windows archives are `.zip` files that hold `bin/omw.exe`. macOS and Linux archives come as `.tar.gz` and as `.tar.zst` with zstd level 3. Load the extracted Chrome MV3 directory in Chrome. The agent kit includes the SDK and guide.
+
+The release workflow submits `omw-0.6.2-chrome-mv3.zip` to the Chrome Web Store and the unsigned add-on to addons.mozilla.org; each store publishes the version after its review.
+
+Firefox release builds install `omw-0.6.2-firefox-mv3-unsigned.xpi` permanently only after it is signed. For development, load the extracted Firefox MV3 directory as a temporary add-on in `about:debugging`. See [Firefox installation](https://oh-my-webbridge.github.io/en/firefox/#install).
+
+Browser benchmarks report interface costs on a deterministic fixture; they do not establish real-site reliability. Platform acceptance and remaining differences are recorded in the repository.
+
 ## [0.6.1](https://github.com/oh-my-webbridge/oh-my-webbridge/compare/v0.6.0...v0.6.1)
 
 <!-- omw-release: {"breaking":false,"security":false} -->
