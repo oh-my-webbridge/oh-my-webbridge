@@ -26,7 +26,7 @@ import {
 } from "./cdp.js";
 import { actionTarget, releaseLayer } from "./activity.js";
 import type { Rect } from "./overlay.js";
-import { feature, forgetObservations } from "./features.js";
+import { consoleDisabled, feature, forgetObservations } from "./features.js";
 import {
   forgetFrames,
   resetScope,
@@ -36,16 +36,19 @@ import {
   topDocument,
 } from "./frames.js";
 import { snowflake } from "./id.js";
-import { forget as forgetNetwork, network, watchNetworkIdle } from "./network.js";
+import { forget as forgetNetwork, network, networkDisabled, watchNetworkIdle } from "./network.js";
 import {
   batchStepFailure,
   batchSteps,
+  buttonArg,
+  emulationKeys,
   executeChecked,
   fail,
   fault,
   findDefaults,
   nextPoll,
   pause,
+  scrollArgs,
   snapshotDefaults,
   stringArg,
   validateWaitArgs,
@@ -830,19 +833,8 @@ async function run(command: Command, budget: Budget): Promise<object> {
   if (extra !== undefined) {
     if (action === "emulate") {
       const previous = s.settings;
-      const keys = [
-        "width",
-        "height",
-        "deviceScaleFactor",
-        "mobile",
-        "colorScheme",
-        "latitude",
-        "longitude",
-        "offline",
-        "data",
-      ] as const;
       const settings = Object.fromEntries(
-        keys.filter((key) => args[key] !== undefined).map((key) => [key, args[key]]),
+        emulationKeys.filter((key) => args[key] !== undefined).map((key) => [key, args[key]]),
       ) as Args;
       s.settings = { ...previous, ...settings };
       try {
@@ -864,9 +856,15 @@ async function run(command: Command, budget: Budget): Promise<object> {
     }
     case "cdp": {
       const method = stringArg(args.method, "method");
-      const result = await sendRoot(tabId, method, args.params, args.sessionId);
-      if (method === "Page.disable" && !args.sessionId) pageEventsDisabled(tabId);
-      if (method === "Runtime.disable") runtimeDisabled(tabId, args.sessionId);
+      // sendRoot sends a command with an empty sessionId to the root session.
+      const sessionId = args.sessionId || undefined;
+      const result = await sendRoot(tabId, method, args.params, sessionId);
+      if (method === "Page.disable" && !sessionId) pageEventsDisabled(tabId);
+      if (method === "Runtime.disable") {
+        runtimeDisabled(tabId, sessionId);
+        if (!sessionId) consoleDisabled(tabId);
+      }
+      if (method === "Network.disable") networkDisabled(tabId, sessionId);
       return result;
     }
     case "evaluate":
@@ -901,25 +899,26 @@ async function run(command: Command, budget: Budget): Promise<object> {
     case "click":
     case "dblclick":
     case "mouse_click": {
+      const button = buttonArg(args.button);
       const p = args.selector
         ? await point(tabId, args.selector, action, budget)
         : { x: args.x!, y: args.y! };
       if (!Number.isFinite(p.x) || !Number.isFinite(p.y))
         fail("invalid_args", "selector or finite x/y coordinates required");
       budget.check();
-      await mouse(tabId, "mousePressed", p, args.button);
-      await mouse(tabId, "mouseReleased", p, args.button);
+      await mouse(tabId, "mousePressed", p, button);
+      await mouse(tabId, "mouseReleased", p, button);
       if (action === "dblclick") {
         await send(tabId, "Input.dispatchMouseEvent", {
           type: "mousePressed",
           ...p,
-          button: args.button ?? "left",
+          button,
           clickCount: 2,
         });
         await send(tabId, "Input.dispatchMouseEvent", {
           type: "mouseReleased",
           ...p,
-          button: args.button ?? "left",
+          button,
           clickCount: 2,
         });
       }
@@ -1021,14 +1020,11 @@ async function run(command: Command, budget: Budget): Promise<object> {
           args.selector,
           "function(){this.scrollIntoView({block:'center',behavior:'instant'});return {success:true};}",
         );
-      const amount = args.amount ?? 600;
-      if (!Number.isFinite(amount) || amount < 0 || amount > 100000)
-        fail("invalid_args", "amount must be 0–100000");
-      const direction = args.direction ?? "down";
+      const { direction, amount, x, y } = scrollArgs(args);
       await send(tabId, "Input.dispatchMouseEvent", {
         type: "mouseWheel",
-        x: args.x ?? 200,
-        y: args.y ?? 200,
+        x,
+        y,
         deltaX: direction === "right" ? amount : direction === "left" ? -amount : 0,
         deltaY: direction === "down" ? amount : direction === "up" ? -amount : 0,
       });
@@ -1164,7 +1160,7 @@ async function run(command: Command, budget: Budget): Promise<object> {
       }
     }
     case "network":
-      return network(tabId, args.cmd, args.filter, args.requestId);
+      return network(tabId, args);
     case "upload": {
       if (
         !Array.isArray(args.files) ||

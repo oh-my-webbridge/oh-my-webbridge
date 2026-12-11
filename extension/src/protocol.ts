@@ -319,6 +319,261 @@ export function stringArg(value: string | undefined, name: string): string {
   if (typeof value !== "string" || !value) fail("invalid_args", `${name} is required`);
   return value;
 }
+function isChoice<T extends string>(value: string | undefined, choices: readonly T[]): value is T {
+  return choices.some((choice) => choice === value);
+}
+// value, or fallback when value is omitted. Any other value fails with
+// invalid_args, so that a misspelled option is not taken for the default.
+function choiceArg<const T extends string>(
+  value: string | undefined,
+  name: string,
+  choices: readonly T[],
+  fallback?: T,
+): T {
+  const chosen = value ?? fallback;
+  if (!isChoice(chosen, choices))
+    fail(
+      "invalid_args",
+      `${name} must be ${choices.slice(0, -1).join(", ")} or ${choices[choices.length - 1]}`,
+    );
+  return chosen;
+}
+function numberIn(value: number | undefined, min = -Infinity, max = Infinity): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
+}
+function integerIn(value: number | undefined, min: number, max: number): value is number {
+  return Number.isInteger(value) && numberIn(value, min, max);
+}
+export function consoleCommand(args: Args): "start" | "list" | "clear" | "stop" {
+  return choiceArg(args.cmd, "console cmd", ["start", "list", "clear", "stop"], "list");
+}
+type NetworkCommand = { cmd: "start" | "stop" | "list" } | { cmd: "detail"; requestId: string };
+export function networkCommand(args: Args): NetworkCommand {
+  const cmd = choiceArg(args.cmd, "network cmd", ["start", "stop", "list", "detail"], "list");
+  return cmd === "detail" ? { cmd, requestId: stringArg(args.requestId, "requestId") } : { cmd };
+}
+// frame returns to the main document, lists frames, or selects the frame that
+// selector, frameId, name or url names.
+export function frameCommand(args: Args): "main" | "list" | "select" {
+  const cmd =
+    args.cmd === undefined ? undefined : choiceArg(args.cmd, "frame cmd", ["list", "main"]);
+  if (args.selector === "main") return "main";
+  if (cmd !== undefined) return cmd;
+  if (
+    [args.selector, args.frameId, args.name, args.url].every(
+      (value) => value === undefined || value === "",
+    )
+  )
+    fail("invalid_args", "frame needs cmd list or main, or one of selector, frameId, name, url");
+  return "select";
+}
+const getProperties = [
+  "text",
+  "html",
+  "value",
+  "attr",
+  "count",
+  "box",
+  "styles",
+  "title",
+  "url",
+] as const;
+type GetProperty = (typeof getProperties)[number];
+// The property that get reads, and the attribute that attr reads.
+export function getArgs(args: Args): { property: GetProperty; attribute: string } {
+  const property = choiceArg(args.property, "get property", getProperties, "text");
+  return { property, attribute: property === "attr" ? stringArg(args.attribute, "attribute") : "" };
+}
+type StorageCommand = {
+  cmd: "list" | "get" | "set" | "remove" | "clear";
+  kind: "local" | "session";
+  name: string;
+  value: string;
+};
+// get, set and remove name a key, and set writes a string value.
+export function storageArgs(args: Args): StorageCommand {
+  const cmd = choiceArg(args.cmd, "storage cmd", ["list", "get", "set", "remove", "clear"], "list");
+  const kind = choiceArg(args.kind, "storage kind", ["local", "session"], "local");
+  const name =
+    cmd === "get" || cmd === "set" || cmd === "remove" ? stringArg(args.name, "name") : "";
+  let value = "";
+  if (cmd === "set") {
+    if (typeof args.value !== "string") fail("invalid_args", "storage set needs a string value");
+    value = args.value;
+  }
+  return { cmd, kind, name, value };
+}
+type Cookie = {
+  name: string;
+  value: string;
+  domain?: string;
+  path?: string;
+  secure?: boolean;
+  httpOnly?: boolean;
+  expires?: number;
+  sameSite?: "Strict" | "Lax" | "None";
+};
+export type CookiesCommand =
+  | { cmd: "list" | "clear" }
+  | { cmd: "delete"; name: string }
+  | { cmd: "set"; cookie: Cookie };
+function cookieField(data: JsonObject, key: string, type: "string"): string | undefined;
+function cookieField(data: JsonObject, key: string, type: "number"): number | undefined;
+function cookieField(data: JsonObject, key: string, type: "boolean"): boolean | undefined;
+function cookieField(data: JsonObject, key: string, type: string): Json | undefined {
+  const value = data[key];
+  if (value !== undefined && typeof value !== type)
+    fail("invalid_args", `cookie ${key} must be a ${type}`);
+  return value;
+}
+// set reads the cookie from data. It needs a name; value defaults to an empty
+// string, and the other fields that Chrome and Firefox share are type-checked.
+export function cookiesArgs(args: Args): CookiesCommand {
+  const cmd = choiceArg(args.cmd, "cookies cmd", ["list", "set", "delete", "clear"], "list");
+  if (cmd === "delete") return { cmd, name: stringArg(args.name, "name") };
+  if (cmd !== "set") return { cmd };
+  const data = args.data ?? {};
+  if (typeof data !== "object" || data === null || Array.isArray(data))
+    fail("invalid_args", "cookies set data must be an object of cookie fields");
+  const sameSite = cookieField(data, "sameSite", "string");
+  const cookie: Cookie = {
+    name: stringArg(cookieField(data, "name", "string"), "cookie name"),
+    value: cookieField(data, "value", "string") ?? "",
+    domain: cookieField(data, "domain", "string"),
+    path: cookieField(data, "path", "string"),
+    secure: cookieField(data, "secure", "boolean"),
+    httpOnly: cookieField(data, "httpOnly", "boolean"),
+    expires: cookieField(data, "expires", "number"),
+    sameSite:
+      sameSite === undefined
+        ? undefined
+        : choiceArg(sameSite, "cookie sameSite", ["Strict", "Lax", "None"]),
+  };
+  return { cmd, cookie };
+}
+// The extra HTTP headers of emulate data. An empty object removes them.
+export function headerEntries(data: JsonObject): [string, string][] {
+  if (typeof data !== "object" || data === null || Array.isArray(data))
+    fail("invalid_args", "emulate data must be an object of header names and values");
+  const entries = Object.entries(data);
+  const headers = entries.flatMap(([name, value]): [string, string][] =>
+    typeof value === "string" && !/[\r\n]/u.test(name + value) ? [[name, value]] : [],
+  );
+  if (
+    entries.length > 128 ||
+    headers.length !== entries.length ||
+    JSON.stringify(data).length > 32768
+  )
+    fail("invalid_args", "headers must be at most 128 string values / 32 KiB without CR or LF");
+  return headers;
+}
+export const emulationKeys = [
+  "width",
+  "height",
+  "deviceScaleFactor",
+  "mobile",
+  "colorScheme",
+  "latitude",
+  "longitude",
+  "offline",
+  "data",
+] as const;
+type Emulation = {
+  metrics?: { width: number; height: number; deviceScaleFactor: number; mobile: boolean };
+  colorScheme?: "dark" | "light";
+  geolocation?: { latitude: number; longitude: number };
+  offline?: boolean;
+  headers?: [string, string][];
+};
+// The overrides that emulate asks for. A field that cannot take effect as
+// given, such as mobile without width and height, fails instead of being
+// skipped.
+export function emulation(args: Args): Emulation {
+  if (emulationKeys.every((key) => args[key] === undefined))
+    fail("invalid_args", `emulate needs at least one of ${emulationKeys.join(", ")}`);
+  const result: Emulation = {};
+  const { width, height, deviceScaleFactor = 1, mobile = false } = args;
+  if ([width, height, args.deviceScaleFactor, args.mobile].some((value) => value !== undefined)) {
+    if (!integerIn(width, 1, 16384) || !integerIn(height, 1, 16384))
+      fail("invalid_args", "device metrics need width and height, integers from 1 to 16384");
+    // 0 keeps the screen's own ratio, as in Emulation.setDeviceMetricsOverride.
+    if (!numberIn(deviceScaleFactor, 0))
+      fail("invalid_args", "deviceScaleFactor must be 0 or a positive number");
+    if (typeof mobile !== "boolean") fail("invalid_args", "mobile must be a boolean");
+    result.metrics = { width, height, deviceScaleFactor, mobile };
+  }
+  if (args.colorScheme !== undefined)
+    result.colorScheme = choiceArg(args.colorScheme, "colorScheme", ["dark", "light"]);
+  const { latitude, longitude } = args;
+  if (latitude !== undefined || longitude !== undefined) {
+    if (!numberIn(latitude, -90, 90) || !numberIn(longitude, -180, 180))
+      fail(
+        "invalid_args",
+        "geolocation needs latitude from -90 to 90 and longitude from -180 to 180",
+      );
+    result.geolocation = { latitude, longitude };
+  }
+  if (args.offline !== undefined) {
+    if (typeof args.offline !== "boolean") fail("invalid_args", "offline must be a boolean");
+    result.offline = args.offline;
+  }
+  if (args.data !== undefined) result.headers = headerEntries(args.data);
+  return result;
+}
+export function buttonArg(button: Args["button"]): "left" | "right" | "middle" {
+  return choiceArg(button, "button", ["left", "right", "middle"], "left");
+}
+type MouseCommand = {
+  cmd: "move" | "down" | "up" | "wheel";
+  x: number;
+  y: number;
+  button: "left" | "right" | "middle";
+  amount: number;
+};
+// move, down and up act at x and y. wheel defaults to the top-left corner of
+// the viewport and to 100 pixels.
+export function mouseArgs(args: Args): MouseCommand {
+  const cmd = choiceArg(args.cmd, "mouse cmd", ["move", "down", "up", "wheel"]);
+  const origin = cmd === "wheel" ? 0 : undefined;
+  const { x = origin, y = origin, amount = 100 } = args;
+  if (!numberIn(x) || !numberIn(y)) fail("invalid_args", `mouse ${cmd} needs finite x and y`);
+  if (!numberIn(amount, -100000, 100000))
+    fail("invalid_args", "mouse amount must be from -100000 to 100000");
+  return { cmd, x, y, button: buttonArg(args.button), amount };
+}
+type ScrollCommand = {
+  direction: "up" | "down" | "left" | "right";
+  amount: number;
+  x: number;
+  y: number;
+};
+// scroll without a selector turns the wheel at x and y, 600 pixels down by
+// default.
+export function scrollArgs(args: Args): ScrollCommand {
+  const direction = choiceArg(
+    args.direction,
+    "scroll direction",
+    ["up", "down", "left", "right"],
+    "down",
+  );
+  const { amount = 600, x = 200, y = 200 } = args;
+  if (!numberIn(amount, 0, 100000)) fail("invalid_args", "scroll amount must be from 0 to 100000");
+  if (!numberIn(x) || !numberIn(y)) fail("invalid_args", "scroll needs finite x and y");
+  return { direction, amount, x, y };
+}
+export function historyCommand(args: Args): "list" | "back" | "forward" | "reload" {
+  return choiceArg(args.cmd, "history cmd", ["list", "back", "forward", "reload"], "list");
+}
+// insertText types text; down and up press a key.
+export function keyboardCommand(
+  args: Args,
+): { cmd: "insertText"; text: string } | { cmd: "down" | "up"; key: string } {
+  const cmd = choiceArg(args.cmd, "keyboard cmd", ["down", "up", "insertText"]);
+  if (cmd !== "insertText") return { cmd, key: stringArg(args.key ?? args.keys, "key") };
+  if (typeof args.text !== "string")
+    fail("invalid_args", "keyboard insertText needs a string text");
+  return { cmd, text: args.text };
+}
 export type SnapshotOptions = { compact: boolean; maxLines: number; maxChars: number };
 // A bare snapshot returns the compact tree and stops near 24000 characters,
 // which typically leaves its JSON result within the roughly 30,000 characters
@@ -358,7 +613,12 @@ const separateBatchActions = [
   "artifact_close",
 ];
 
-export function batchSteps(steps: Args["steps"]): NonNullable<Args["steps"]> {
+// refuse lets a browser report a step it cannot perform the way a single call
+// would, before any other check of that step.
+export function batchSteps(
+  steps: Args["steps"],
+  refuse?: (action: string, args: Args) => void,
+): NonNullable<Args["steps"]> {
   if (!Array.isArray(steps) || steps.length < 1 || steps.length > 64)
     fail("invalid_args", "batch needs an array of 1–64 steps");
   for (const [index, step] of steps.entries()) {
@@ -372,9 +632,14 @@ export function batchSteps(steps: Args["steps"]): NonNullable<Args["steps"]> {
       (step.args === null || typeof step.args !== "object" || Array.isArray(step.args))
     )
       fail("invalid_args", `${field}: args must be an object`);
+    const args = step.args ?? {};
+    try {
+      refuse?.(step.action, args);
+    } catch (error) {
+      batchStepFailure(step, index, steps.length, error);
+    }
     if (separateBatchActions.includes(step.action))
       fail("invalid_args", `${field}: run ${step.action} as a separate call`);
-    const args = step.args ?? {};
     try {
       switch (step.action) {
         case "wait":
@@ -388,6 +653,7 @@ export function batchSteps(steps: Args["steps"]): NonNullable<Args["steps"]> {
             !(Number.isFinite(args.x) && Number.isFinite(args.y))
           )
             fail("invalid_args", "selector or finite x/y coordinates required");
+          buttonArg(args.button);
           break;
         case "fill":
           stringArg(args.selector, "selector");
@@ -419,6 +685,39 @@ export function batchSteps(steps: Args["steps"]): NonNullable<Args["steps"]> {
           break;
         case "evaluate":
           stringArg(args.code, "code");
+          break;
+        case "get":
+          getArgs(args);
+          break;
+        case "frame":
+          frameCommand(args);
+          break;
+        case "mouse":
+          mouseArgs(args);
+          break;
+        case "scroll":
+          if (!args.selector) scrollArgs(args);
+          break;
+        case "history":
+          historyCommand(args);
+          break;
+        case "keyboard":
+          keyboardCommand(args);
+          break;
+        case "emulate":
+          emulation(args);
+          break;
+        case "storage":
+          storageArgs(args);
+          break;
+        case "cookies":
+          cookiesArgs(args);
+          break;
+        case "console":
+          consoleCommand(args);
+          break;
+        case "network":
+          networkCommand(args);
           break;
       }
     } catch (error) {
@@ -490,6 +789,8 @@ export function validateWaitArgs(args: Args): {
   ) {
     fail("invalid_args", "wait timeoutMs must be 1–120000");
   }
+  if (args.load !== undefined) choiceArg(args.load, "wait load", ["load", "domcontentloaded"]);
+  if (args.state !== undefined) choiceArg(args.state, "wait state", ["visible", "hidden"]);
   const quietMs = idleWindow(args.idle);
   if (quietMs !== undefined && args.state === "hidden") {
     fail("invalid_args", "wait idle does not support state: hidden");

@@ -1,4 +1,4 @@
-import { fail, fault, stringArg, type Args, type Json, type JsonObject } from "../protocol.js";
+import { fail, fault, type CookiesCommand, type JsonObject } from "../protocol.js";
 
 const sameSites = { Strict: "strict", Lax: "lax", None: "no_restriction" } as const;
 function cookieUrl(cookie: chrome.cookies.Cookie): string {
@@ -22,18 +22,6 @@ function view(cookie: chrome.cookies.Cookie): JsonObject {
       : {}),
   };
 }
-function isSameSite(value: string): value is keyof typeof sameSites {
-  return Object.hasOwn(sameSites, value);
-}
-function optional(data: JsonObject, key: string, type: "string"): string | undefined;
-function optional(data: JsonObject, key: string, type: "number"): number | undefined;
-function optional(data: JsonObject, key: string, type: "boolean"): boolean | undefined;
-function optional(data: JsonObject, key: string, type: string): Json | undefined {
-  const value = data[key];
-  if (value !== undefined && typeof value !== type)
-    fail("invalid_args", `cookie ${key} must be a ${type}`);
-  return value;
-}
 // Firefox partitions third-party cookies by top-level site; an empty
 // partitionKey selects every partition, matching what the page can see.
 async function all(url: string, storeId: string): Promise<chrome.cookies.Cookie[]> {
@@ -41,20 +29,13 @@ async function all(url: string, storeId: string): Promise<chrome.cookies.Cookie[
 }
 // storeId is the cookie store of the tab. Without it Firefox uses the
 // background's store, the default one, also for a tab in a container.
-export async function cookies(url: string, storeId: string, args: Args): Promise<object> {
-  const cmd = args.cmd ?? "list";
-  if (cmd === "set") {
-    const data = args.data ?? {};
-    const sameSite = optional(data, "sameSite", "string");
-    if (sameSite !== undefined && !isSameSite(sameSite))
-      fail("invalid_args", "cookie sameSite must be Strict, Lax or None");
-    const domain = optional(data, "domain", "string");
-    const path = optional(data, "path", "string");
-    const secure = optional(data, "secure", "boolean");
-    const httpOnly = optional(data, "httpOnly", "boolean");
-    const expires = optional(data, "expires", "number");
-    const name = stringArg(optional(data, "name", "string"), "cookie name");
-    const value = optional(data, "value", "string") ?? "";
+export async function cookies(
+  url: string,
+  storeId: string,
+  command: CookiesCommand,
+): Promise<object> {
+  if (command.cmd === "set") {
+    const { name, value, domain, path, secure, httpOnly, expires, sameSite } = command.cookie;
     // Firefox rejects a cookie that the page URL cannot set, such as one for
     // another domain, and a cookie its own cookie checks refuse.
     try {
@@ -75,8 +56,8 @@ export async function cookies(url: string, storeId: string, args: Args): Promise
     }
     return { success: true };
   }
-  if (cmd === "delete" || cmd === "clear") {
-    const name = cmd === "delete" ? stringArg(args.name, "name") : undefined;
+  if (command.cmd === "delete" || command.cmd === "clear") {
+    const name = command.cmd === "delete" ? command.name : undefined;
     for (const cookie of await all(url, storeId))
       if (name === undefined || cookie.name === name)
         await chrome.cookies.remove({
@@ -87,6 +68,5 @@ export async function cookies(url: string, storeId: string, args: Args): Promise
         });
     return { success: true };
   }
-  if (cmd !== "list") fail("invalid_args", "cookies cmd must be list/set/delete/clear");
   return { cookies: (await all(url, storeId)).map(view) };
 }

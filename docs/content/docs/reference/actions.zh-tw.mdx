@@ -79,22 +79,22 @@ description: 指令端點、每個瀏覽器動作、選擇器語法與錯誤碼�
 | `find`          | `query`、快照欄位                                                        | 對快照各行做不分大小寫的搜尋。未指定時搜尋完整的樹（`compact` 為 false，`maxChars` 為 192000）。最多 100 筆符合。                                                     |
 | `read_page`     | `offset`、`pageSize`                                                     | 回傳 `url`、`title`、頁面可見 `text` 片段（略過隱藏的 CSS/ARIA 元素）、`complete` 與 `nextOffset`。                                                                   |
 | `evaluate`      | `code`、`contextId`                                                      | 執行一個運算式，並回傳 `{ type: "value", value }`。需要 `await` 時，使用非同步 IIFE。                                                                                 |
-| `get`           | `selector`、`property`、`attribute`                                      | `text`、`html`、`value`、`attr`、`count`、`box`、`styles`、`title`、`url`。                                                                                           |
+| `get`           | `selector`、`property`、`attribute`                                      | `text`、`html`、`value`、`attr`、`count`、`box`、`styles`、`title`、`url`。`attr` 讀取 `attribute` 指定的屬性。                                                       |
 | `is`            | `selector`、`property`                                                   | `visible`、`enabled`、`checked`、`editable`。回傳布林值 `value`。                                                                                                     |
-| `locate`        | `by`、`value`、`name`、`nth`、`cmd`、`text`、`property`                  | 依 `by`（`role`、`text`、`label`、`placeholder`、`alt`、`title`、`testid`、`css`、`xpath`）建立選擇器，並執行 `cmd`，這是一個元素動作，預設為 `get`。                 |
+| `locate`        | `by`、`value`、`name`、`nth`、`cmd`、`text`、`property`、`attribute`     | 依 `by`（`role`、`text`、`label`、`placeholder`、`alt`、`title`、`testid`、`css`、`xpath`）建立選擇器，並執行 `cmd`，這是一個元素動作，預設為 `get`。                 |
 | `dialog_status` | 無                                                                       | 以 `dialog` 回傳待處理的 JavaScript 對話框，或回傳 `null`。                                                                                                           |
 
 ## 輸入 [#input]
 
 | 動作                               | 引數                                                               | 備註                                                                                                                                                                |
 | ---------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `click`、`dblclick`、`mouse_click` | `selector`，或 `x` 與 `y`、`button`                                | 在元素中心送出滑鼠事件。                                                                                                                                            |
+| `click`、`dblclick`、`mouse_click` | `selector`，或 `x` 與 `y`、`button`                                | 在元素中心送出滑鼠事件。`button` 可為 `left`（預設）、`right` 或 `middle`。                                                                                         |
 | `hover`                            | `selector`                                                         | 把指標移到元素上。                                                                                                                                                  |
 | `fill`                             | `selector`、`value`                                                | 取代 input、textarea 或 contenteditable 元素的內容。`value` 為空字串時會清空內容。                                                                                  |
 | `key_type`                         | `text`、`selector`                                                 | 在已聚焦的元素插入文字，或先聚焦 `selector`。                                                                                                                       |
 | `send_keys`                        | `keys`                                                             | 單一按鍵，或 `Control+A`、`Meta+A` 這類組合鍵。具名按鍵包括 `Enter`、`Tab`、`Escape`、`Backspace`、`Delete`、方向鍵、`Home`、`End`、`PageUp`、`PageDown`、`Space`。 |
 | `keyboard`                         | `cmd`：`down`、`up`、`insertText`；`key`、`text`                   | 較低階的按鍵控制，用於按住修飾鍵。                                                                                                                                  |
-| `mouse`                            | `cmd`：`move`、`down`、`up`、`wheel`；`x`、`y`、`button`、`amount` | 原始的指標控制。                                                                                                                                                    |
+| `mouse`                            | `cmd`：`move`、`down`、`up`、`wheel`；`x`、`y`、`button`、`amount` | 原始的指標控制。`move`、`down` 與 `up` 需要 `x` 與 `y`。`wheel` 的 `x` 與 `y` 預設為 0，捲動量為 `amount`，範圍 -100000 到 100000（預設 100）。                     |
 | `scroll`                           | `selector`，或 `direction`、`amount`、`x`、`y`                     | 指定選擇器時，把該元素捲動到中間。否則依 `amount`（0 到 100000，預設 600）朝 `up`、`down`、`left` 或 `right` 滾動滾輪。                                             |
 | `select_option`                    | `selector`、`value`                                                | 原生選項依值或顯示文字比對，選取後觸發 `input` 與 `change`。對 ARIA 下拉式方塊，會點選 `data-value`、`value` 或文字符合的可見 `role="option"`。                     |
 | `drag`                             | `from`、`to`                                                       | 在 `from` 按下，分十個步驟移動，並在 `to` 放開。                                                                                                                    |
@@ -125,6 +125,8 @@ description: 指令端點、每個瀏覽器動作、選擇器語法與錯誤碼�
 | `frame {"frameId": "..."}`、`frame {"name": "..."}`、`frame {"url": "..."}` | 依 id、名稱或完整 URL 選取。                                                                                        |
 | `frame {"cmd": "main"}`                                                     | 回到主文件。                                                                                                        |
 
+其他 `cmd`，或沒有 `cmd` 也未指定框架的呼叫，會以 `invalid_args` 失敗。
+
 頁面動作在所選框架中執行。`@e` 參照只能在產生它的框架中使用，切換回去後可繼續使用仍有效的參照。若頁面切換後換了框架，動作回傳 `frame_unavailable`，請重新執行 `frame {"cmd":"list"}`，選取新框架並取得快照。
 
 框架導覽或被移除時，選取就會結束；在 Chrome 中，分頁的偵錯工作階段結束時也會結束，例如使用者在 Chrome 的偵錯提示上按了取消，或擴充功能的 worker 重新啟動。之後第一個要在該框架執行的動作會以 `frame_unavailable` 失敗一次，再之後的動作使用主框架。
@@ -142,29 +144,35 @@ description: 指令端點、每個瀏覽器動作、選擇器語法與錯誤碼�
 
 ## 網路、主控台、儲存空間與 cookie [#network-console-storage-and-cookies]
 
-| 動作      | 引數                                                                                          | 備註                                                                                                                                                                                                      |
-| --------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `network` | `cmd`：`start`、`stop`、`list`、`detail`；`filter`、`requestId`                               | 每個分頁保留最近 500 個請求。`filter` 是 URL 子字串。`detail` 回傳回應本文。在 Chrome 中，記錄範圍是 `start` 時所選的框架：主框架及其同行程的 iframe，或一個跨行程的 iframe。之後選取其他框架不會改變它。 |
-| `console` | `cmd`：`start`、`list`、`clear`、`stop`                                                       | 每個分頁最多儲存 200 筆項目，每筆截斷為 8192 個字元。                                                                                                                                                     |
-| `storage` | `cmd`：`list`、`get`、`set`、`remove`、`clear`；`kind`（`local`、`session`）、`name`、`value` | 只讀寫目前的來源。回傳 `origin`、`kind`，以及 `value` 或整個儲存空間。                                                                                                                                    |
-| `cookies` | `cmd`：`list`、`set`、`delete`、`clear`；`data`、`name`                                       | 範圍限於目前的 URL。`set` 把 `data` 直接傳給 cookie 欄位。                                                                                                                                                |
+| 動作      | 引數                                                                                          | 備註                                                                                                                                                                                                                                                                           |
+| --------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `network` | `cmd`：`start`、`stop`、`list`、`detail`；`filter`、`requestId`                               | 每個分頁保留最近 500 個請求。`filter` 是 URL 子字串。`list` 回傳 `recording` 與 `requests`。`detail` 回傳回應本文。在 Chrome 中，記錄範圍是 `start` 時所選的框架：主框架及其同行程的 iframe，或一個跨行程的 iframe。之後選取其他框架不會改變它。                               |
+| `console` | `cmd`：`start`、`list`（預設）、`clear`、`stop`                                               | 僅限 Chrome。每個分頁最多儲存 200 筆項目，每筆截斷為 8192 個字元。`list` 與 `clear` 回傳 `recording` 與 `entries`。                                                                                                                                                            |
+| `storage` | `cmd`：`list`、`get`、`set`、`remove`、`clear`；`kind`（`local`、`session`）、`name`、`value` | 只讀寫目前的來源。`get`、`set` 與 `remove` 需要 `name`，`set` 還需要字串 `value`。回傳 `origin`、`kind`，以及 `value` 或整個儲存空間。                                                                                                                                         |
+| `cookies` | `cmd`：`list`、`set`、`delete`、`clear`；`data`、`name`                                       | 範圍限於目前的 URL。`delete` 需要 `name`。`set` 從 `data` 讀取 cookie：`name` 為必填，`value` 預設為空字串，`domain`、`path`、`secure`、`httpOnly`、`expires` 與 `sameSite`（`Strict`、`Lax`、`None`）會檢查型別。Chrome 會把 `data` 中其他 `Network.setCookie` 欄位原樣傳遞。 |
+
+分頁中沒有進行記錄時，`recording` 為 `false`。`recording: true` 搭配空清單，表示頁面沒有送出任何內容。`cdp` 對記錄所在的工作階段送出 `Runtime.disable` 或 `Network.disable` 時，記錄也會停止；跨行程框架中的網路記錄會在該框架消失時停止。此後 `list` 回傳 `recording: false` 與先前擷取的項目，直到 `stop`、`console` 的 `clear` 或下一次 `start`。`detail` 需要進行中的網路記錄，否則會以 `request_missing` 失敗。
+
+主控台記錄在分頁導覽後會繼續進行。若要擷取頁面載入期間記錄與擲出的內容，請先開始記錄，再執行 `navigate` 或 `history {"cmd":"reload"}`。在分頁的偵錯工作階段中，第一次 `start` 也會記錄目前文件在此之前記錄的訊息與未捕捉的例外，除非該工作階段先前的 `start` 或 `frame` 選取已經啟用這些事件。
 
 ## 模擬 [#emulation]
 
-| 欄位                          | 意義                                                                         |
-| ----------------------------- | ---------------------------------------------------------------------------- |
-| `width`、`height`             | 視埠大小，單位為 CSS 像素，各為 1 到 16384。變更裝置度量時，兩者都必須提供。 |
-| `deviceScaleFactor`、`mobile` | 度量覆寫所用的裝置像素比與行動裝置旗標。                                     |
-| `colorScheme`                 | 供 `prefers-color-scheme` 使用的 `dark` 或 `light`。                         |
-| `latitude`、`longitude`       | 地理位置。兩者必須一起提供。                                                 |
-| `offline`                     | 讓頁面離線或恢復連線。                                                       |
-| `data`                        | 額外的 HTTP 標頭：最多 128 個字串值與 32 KiB，不可含有 CR 或 LF。            |
+| 欄位                          | 意義                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `width`、`height`             | 視埠大小，單位為 CSS 像素，為 1 到 16384 的整數。變更裝置度量時，兩者都必須提供。                            |
+| `deviceScaleFactor`、`mobile` | 裝置像素比（預設 1；0 表示沿用螢幕的像素比）與行動裝置旗標（預設 `false`）。兩者都需要 `width` 與 `height`。 |
+| `colorScheme`                 | 供 `prefers-color-scheme` 使用的 `dark` 或 `light`。                                                         |
+| `latitude`、`longitude`       | 地理位置，範圍分別為 -90 到 90 與 -180 到 180。兩者必須一起提供。                                            |
+| `offline`                     | `true` 讓頁面離線，`false` 恢復連線。                                                                        |
+| `data`                        | 額外的 HTTP 標頭：最多 128 個字串值與 32 KiB 的物件，不可含有 CR 或 LF。`{}` 會移除這些標頭。                |
+
+每次呼叫至少要設定一個欄位。若某個欄位無法照所給的值生效，`emulate` 會以 `invalid_args` 失敗，且不套用任何欄位。
 
 設定會在工作階段內持續有效，並在新分頁導覽之前套用到它們。Chrome 結束分頁的偵錯工作階段時（例如擴充功能的 worker 重新啟動後）會丟棄這些設定；工作階段的任務分頁收到下一個指令時會再次套用。借用的分頁不在其內。
 
 ## 批次 [#batch]
 
-`batch` 接受含 1 到 64 個物件的 `steps` 陣列。每個步驟需要非空的 `action` 字串，可以提供 `args` 物件。執行前，瀏覽器會檢查每個步驟的格式，遇到格式不符或必須分開呼叫的動作，就會回傳 `invalid_args` 並指出步驟編號。個別動作的引數在執行該步驟時才會驗證。在 Firefox，daemon 會在瀏覽器開始執行批次前準備上傳檔案。
+`batch` 接受含 1 到 64 個物件的 `steps` 陣列。每個步驟需要非空的 `action` 字串，可以提供 `args` 物件。執行前，瀏覽器會檢查每個步驟的格式，遇到格式不符或必須分開呼叫的動作，就會回傳 `invalid_args` 並指出步驟編號。許多動作的引數也會先檢查，例如 `wait`、`click`、`fill`、`get`、`frame`、`emulate`、`storage` 與 `cookies`，因此後面步驟的引數有誤時，任何步驟都不會執行。其他引數在執行該步驟時才會驗證。對於 Firefox 無法執行的步驟，Firefox 也會在任何步驟執行前以 `unsupported` 失敗，與單獨呼叫時相同；沒有使用者指令碼權限時，`evaluate` 會在執行該步驟時才失敗。在 Firefox，daemon 會在瀏覽器開始執行批次前準備上傳檔案。
 
 開始執行後，步驟會依序進行，遇到第一個錯誤便停止。回覆保留失敗動作的錯誤碼，訊息以 `batch step N of M (action):` 開頭。前面已執行的動作仍會生效。`batch`、`close_session`、`screenshot`、`save_as_pdf`、`artifact_read` 與 `artifact_close` 要分開呼叫。
 
@@ -185,7 +193,7 @@ description: 指令端點、每個瀏覽器動作、選擇器語法與錯誤碼�
 
 `cdp` 對分頁送出一個 Chrome DevTools Protocol 指令：`method`、`params`，以及子目標可選的 `sessionId`。它原封不動地回傳協定結果。
 
-有兩個方法會改變橋接器自身的狀態。`Runtime.disable` 結束其工作階段的框架選擇；沒有 session id 的 `Page.disable` 使該分頁的 `@e` 參照失效；下一次快照或導覽會重新啟用這些事件。
+有些方法會改變橋接器自身的狀態。`Runtime.disable` 結束其工作階段的框架選擇，沒有 session id 時也會停止主控台記錄。`Network.disable` 停止其工作階段的網路記錄。沒有 session id 的 `Page.disable` 使該分頁的 `@e` 參照失效；下一次快照或導覽會重新啟用這些事件。
 
 daemon 在內部使用 `cdp_attach`、`cdp_detach`、`artifact_read`、`artifact_close` 與 `list_targets`。不要自行送出它們。
 

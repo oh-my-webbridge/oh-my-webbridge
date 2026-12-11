@@ -9,23 +9,21 @@ import { snapshotGeneration } from "../id.js";
 import { readChunk, readRange, visiblePageText } from "../page-read.js";
 import { resolveElements } from "../locators.js";
 import {
+  buttonArg,
   fail,
   fault,
   findDefaults,
+  getArgs,
   idleWindow,
+  scrollArgs,
   snapshotDefaults,
   snapshotOptions,
+  storageArgs,
   stringArg,
   type Json,
   type SnapshotOptions,
 } from "../protocol.js";
-import {
-  checkGetProperty,
-  checkStorageCommand,
-  type PageArgs,
-  type PageFile,
-  type PageResult,
-} from "./page-api.js";
+import { sendKeysCombo, type PageArgs, type PageFile, type PageResult } from "./page-api.js";
 
 const interactiveRoles = new Set([
   "button",
@@ -230,26 +228,12 @@ const implicitSubmitBlockers = new Set([
   "url",
   "week",
 ]);
-const mouseButtons = new Map([
-  ["left", { button: 0, buttons: 1 }],
-  ["middle", { button: 1, buttons: 4 }],
-  ["right", { button: 2, buttons: 2 }],
-]);
-const scrollDirections = new Map([
-  ["down", [0, 1]],
-  ["up", [0, -1]],
-  ["right", [1, 0]],
-  ["left", [-1, 0]],
-]);
-const supportedKeys = new Set([
-  "Backspace",
-  "Delete",
-  "Enter",
-  "Tab",
-  "Shift+Tab",
-  "Control+a",
-  "Meta+a",
-]);
+const mouseButtons = {
+  left: { button: 0, buttons: 1 },
+  middle: { button: 1, buttons: 4 },
+  right: { button: 2, buttons: 2 },
+};
+const scrollDirections = { down: [0, 1], up: [0, -1], right: [1, 0], left: [-1, 0] };
 const keyCodes = new Map([
   ["Backspace", 8],
   ["Tab", 9],
@@ -1027,8 +1011,7 @@ function locate(args: PageArgs): Json | Promise<Json> {
 }
 
 function get(args: PageArgs): Json {
-  const property = args.property ?? "text";
-  checkGetProperty(property);
+  const { property, attribute } = getArgs(args);
   if (property === "title") return { value: document.title };
   if (property === "url") return { value: location.href };
   const selector = stringArg(args.selector, "selector");
@@ -1044,7 +1027,7 @@ function get(args: PageArgs): Json {
       return { value: typeof value === "string" || typeof value === "number" ? value : null };
     }
     case "attr":
-      return { value: element.getAttribute(args.attribute ?? "") };
+      return { value: element.getAttribute(attribute) };
     case "box": {
       const box = element.getBoundingClientRect();
       return { value: { x: box.x, y: box.y, width: box.width, height: box.height } };
@@ -1056,7 +1039,6 @@ function get(args: PageArgs): Json {
       };
     }
   }
-  fail("invalid_args", "unsupported get property " + property);
 }
 function is(args: PageArgs): Json {
   const property = args.property ?? "visible";
@@ -1181,11 +1163,9 @@ async function selectOption(args: PageArgs): Promise<Json> {
   return { success: true, value: picked };
 }
 function storage(args: PageArgs): Json {
-  const cmd = args.cmd ?? "list";
-  checkStorageCommand(cmd);
-  const store = args.kind === "session" ? sessionStorage : localStorage;
-  const name = args.name ?? "";
-  if (cmd === "set") store.setItem(name, args.value ?? "");
+  const { cmd, kind, name, value } = storageArgs(args);
+  const store = kind === "session" ? sessionStorage : localStorage;
+  if (cmd === "set") store.setItem(name, value);
   else if (cmd === "remove") store.removeItem(name);
   else if (cmd === "clear") store.clear();
   const entries = Array.from({ length: store.length }, (_, index): [string, string] => {
@@ -1194,7 +1174,7 @@ function storage(args: PageArgs): Json {
   });
   return {
     origin: location.origin,
-    kind: args.kind ?? "local",
+    kind,
     value: cmd === "get" ? store.getItem(name) : Object.fromEntries(entries),
   };
 }
@@ -1328,14 +1308,7 @@ function keyAction(combo: string, target: Element): void {
   } else moveFocus(combo === "Shift+Tab" ? -1 : 1);
 }
 function sendKeys(args: PageArgs): Json {
-  const keys = stringArg(args.keys ?? args.key, "keys");
-  const parts = keys.split("+");
-  const last = parts.at(-1) ?? "";
-  const key = last === "A" ? "a" : last;
-  const modifiers = parts.slice(0, -1);
-  const combo = [...modifiers, key].join("+");
-  if (!supportedKeys.has(combo))
-    fail("unsupported", "send_keys " + keys + " is not available in Firefox");
+  const { key, modifiers, combo } = sendKeysCombo(args);
   const target = deepActive() ?? document.documentElement;
   const init: KeyboardEventInit = {
     key,
@@ -1464,8 +1437,7 @@ function focusFrom(target: Element): void {
   if (active instanceof HTMLElement && active !== document.body) active.blur();
 }
 async function click(args: PageArgs, count: number): Promise<Json> {
-  const pressed = mouseButtons.get(args.button ?? "left");
-  if (!pressed) fail("invalid_args", "button must be left, right or middle");
+  const pressed = mouseButtons[buttonArg(args.button)];
   const point = args.selector ? await pointFor(elementAt(args.selector)) : pointAt(args.x, args.y);
   const { x, y, target } = point;
   moveTo(point);
@@ -1513,16 +1485,10 @@ function scroll(args: PageArgs): Json {
     elementAt(args.selector).scrollIntoView({ block: "center", behavior: "instant" });
     return { success: true };
   }
-  const amount = args.amount ?? 600;
-  if (!Number.isFinite(amount) || amount < 0 || amount > 100000)
-    fail("invalid_args", "amount must be 0–100000");
-  const direction = scrollDirections.get(args.direction ?? "down");
-  if (!direction) fail("invalid_args", "direction must be up, down, left or right");
-  const x = args.x ?? 200;
-  const y = args.y ?? 200;
-  if (!Number.isFinite(x) || !Number.isFinite(y)) fail("invalid_args", "x and y must be finite");
-  const dx = (direction[0] ?? 0) * amount;
-  const dy = (direction[1] ?? 0) * amount;
+  const { direction, amount, x, y } = scrollArgs(args);
+  const [stepX = 0, stepY = 0] = scrollDirections[direction];
+  const dx = stepX * amount;
+  const dy = stepY * amount;
   const hit = document.elementFromPoint(x, y);
   const scroller = hit ? scrollableFrom(deepest(hit, x, y), dx, dy) : undefined;
   (scroller ?? window).scrollBy({ left: dx, top: dy, behavior: "instant" });

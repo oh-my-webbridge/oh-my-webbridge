@@ -1,4 +1,4 @@
-import { fail, type Args, type Json } from "../protocol.js";
+import { fail, stringArg, type Args, type Json } from "../protocol.js";
 
 // Contract between the Firefox background and page.js, which runs in the
 // ISOLATED world of each targeted document and works on the DOM only.
@@ -8,17 +8,31 @@ export type PageFailure = { ok: false; code: string; message: string };
 export type PageResult = { ok: true; value: Json } | PageFailure;
 export type PageEntry = (op: string, args: PageArgs, owner?: string) => Promise<PageResult>;
 
-// The background checks these arguments before it runs page.js, and page.js
-// checks them again before it reads the page.
-const getProperties = ["text", "html", "value", "attr", "box", "styles", "count", "title", "url"];
-const storageCommands = ["list", "get", "set", "remove", "clear"];
-export function checkGetProperty(property: string): void {
-  if (!getProperties.includes(property))
-    fail("invalid_args", `get property must be one of ${getProperties.join(", ")}`);
-}
-export function checkStorageCommand(cmd: string): void {
-  if (!storageCommands.includes(cmd))
-    fail("invalid_args", `storage cmd must be one of ${storageCommands.join(", ")}`);
+// The key combinations that send_keys performs in Firefox, with A read as a.
+// The background refuses others before page.js runs; page.js checks again.
+const sendKeysCombos = new Set([
+  "Backspace",
+  "Delete",
+  "Enter",
+  "Tab",
+  "Shift+Tab",
+  "Control+a",
+  "Meta+a",
+]);
+export function sendKeysCombo(args: Pick<Args, "keys" | "key">): {
+  key: string;
+  modifiers: string[];
+  combo: string;
+} {
+  const keys = stringArg(args.keys ?? args.key, "keys");
+  const parts = keys.split("+");
+  const last = parts.at(-1) ?? "";
+  const key = last === "A" ? "a" : last;
+  const modifiers = parts.slice(0, -1);
+  const combo = [...modifiers, key].join("+");
+  if (!sendKeysCombos.has(combo))
+    fail("unsupported", "send_keys " + keys + " is not available in Firefox");
+  return { key, modifiers, combo };
 }
 
 declare global {

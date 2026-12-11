@@ -81,22 +81,22 @@ description: 命令端点、每个浏览器动作、选择器语法与错误码�
 | `find`          | `query`、快照字段                                                        | 对快照各行做不分大小写的搜索。未指定时搜索完整的树（`compact` 为 false，`maxChars` 为 192000）。最多 100 笔符合。                                                     |
 | `read_page`     | `offset`、`pageSize`                                                     | 返回 `url`、`title`、页面可见 `text` 片段（略过隐藏的 CSS/ARIA 元素）、`complete` 与 `nextOffset`。                                                                   |
 | `evaluate`      | `code`、`contextId`                                                      | 运行一个表达式，并返回 `{ type: "value", value }`。需要 `await` 时，使用异步 IIFE。                                                                                   |
-| `get`           | `selector`、`property`、`attribute`                                      | `text`、`html`、`value`、`attr`、`count`、`box`、`styles`、`title`、`url`。                                                                                           |
+| `get`           | `selector`、`property`、`attribute`                                      | `text`、`html`、`value`、`attr`、`count`、`box`、`styles`、`title`、`url`。`attr` 读取 `attribute` 指定的属性。                                                       |
 | `is`            | `selector`、`property`                                                   | `visible`、`enabled`、`checked`、`editable`。返回布尔值 `value`。                                                                                                     |
-| `locate`        | `by`、`value`、`name`、`nth`、`cmd`、`text`、`property`                  | 依 `by`（`role`、`text`、`label`、`placeholder`、`alt`、`title`、`testid`、`css`、`xpath`）创建选择器，并运行 `cmd`，这是一个元素动作，默认为 `get`。                 |
+| `locate`        | `by`、`value`、`name`、`nth`、`cmd`、`text`、`property`、`attribute`     | 依 `by`（`role`、`text`、`label`、`placeholder`、`alt`、`title`、`testid`、`css`、`xpath`）创建选择器，并运行 `cmd`，这是一个元素动作，默认为 `get`。                 |
 | `dialog_status` | 无                                                                       | 以 `dialog` 返回待处理的 JavaScript 对话框，或返回 `null`。                                                                                                           |
 
 ## 输入 [#input]
 
 | 动作                               | 参数                                                               | 备注                                                                                                                                                                |
 | ---------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `click`、`dblclick`、`mouse_click` | `selector`，或 `x` 与 `y`、`button`                                | 在元素中心发送鼠标事件。                                                                                                                                            |
+| `click`、`dblclick`、`mouse_click` | `selector`，或 `x` 与 `y`、`button`                                | 在元素中心发送鼠标事件。`button` 可为 `left`（默认）、`right` 或 `middle`。                                                                                         |
 | `hover`                            | `selector`                                                         | 把指针移到元素上。                                                                                                                                                  |
 | `fill`                             | `selector`、`value`                                                | 取代 input、textarea 或 contenteditable 元素的内容。`value` 为空字符串时会清空内容。                                                                                |
 | `key_type`                         | `text`、`selector`                                                 | 在已聚焦的元素插入文字，或先聚焦 `selector`。                                                                                                                       |
 | `send_keys`                        | `keys`                                                             | 单一按键，或 `Control+A`、`Meta+A` 这类组合键。具名按键包括 `Enter`、`Tab`、`Escape`、`Backspace`、`Delete`、方向键、`Home`、`End`、`PageUp`、`PageDown`、`Space`。 |
 | `keyboard`                         | `cmd`：`down`、`up`、`insertText`；`key`、`text`                   | 较低级的按键控制，用于按住修饰键。                                                                                                                                  |
-| `mouse`                            | `cmd`：`move`、`down`、`up`、`wheel`；`x`、`y`、`button`、`amount` | 原始的指针控制。                                                                                                                                                    |
+| `mouse`                            | `cmd`：`move`、`down`、`up`、`wheel`；`x`、`y`、`button`、`amount` | 原始的指针控制。`move`、`down` 与 `up` 需要 `x` 与 `y`。`wheel` 的 `x` 与 `y` 默认为 0，滚动量为 `amount`，范围 -100000 到 100000（默认 100）。                     |
 | `scroll`                           | `selector`，或 `direction`、`amount`、`x`、`y`                     | 指定选择器时，把该元素滚动到中间。否则依 `amount`（0 到 100000，默认 600）朝 `up`、`down`、`left` 或 `right` 滚动滚轮。                                             |
 | `select_option`                    | `selector`、`value`                                                | 原生选项依值或显示文字比对，选取后触发 `input` 与 `change`。对 ARIA 下拉式方块，会点击 `data-value`、`value` 或文字符合的可见 `role="option"`。                     |
 | `drag`                             | `from`、`to`                                                       | 在 `from` 按下，分十个步骤移动，并在 `to` 放开。                                                                                                                    |
@@ -127,6 +127,8 @@ description: 命令端点、每个浏览器动作、选择器语法与错误码�
 | `frame {"frameId": "..."}`、`frame {"name": "..."}`、`frame {"url": "..."}` | 依 id、名称或完整 URL 选取。                                                                                        |
 | `frame {"cmd": "main"}`                                                     | 回到主文档。                                                                                                        |
 
+其他 `cmd`，或没有 `cmd` 也未指定框架的调用，会以 `invalid_args` 失败。
+
 页面动作在所选框架中运行。`@e` 引用只能在产生它的框架中使用，切换回去后可继续使用仍有效的引用。若页面切换后换了框架，动作返回 `frame_unavailable`，请重新运行 `frame {"cmd":"list"}`，选取新框架并取得快照。
 
 框架导航或被移除时，选取就会结束；在 Chrome 中，标签页的调试会话结束时也会结束，例如用户在 Chrome 的调试提示上按了取消，或扩展程序的 worker 重新启动。之后第一个要在该框架运行的动作会以 `frame_unavailable` 失败一次，再之后的动作使用主框架。
@@ -144,29 +146,35 @@ description: 命令端点、每个浏览器动作、选择器语法与错误码�
 
 ## 网络、控制台、保存空间与 cookie [#network-console-storage-and-cookies]
 
-| 动作      | 参数                                                                                          | 备注                                                                                                                                                                                                          |
-| --------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `network` | `cmd`：`start`、`stop`、`list`、`detail`；`filter`、`requestId`                               | 每个标签页保留最近 500 个请求。`filter` 是 URL 子字符串。`detail` 返回响应本文。在 Chrome 中，记录范围是 `start` 时所选的框架：主框架及其同进程的 iframe，或一个跨进程的 iframe。之后选取其他框架不会改变它。 |
-| `console` | `cmd`：`start`、`list`、`clear`、`stop`                                                       | 每个标签页最多保存 200 笔项目，每笔截断为 8192 个字符。                                                                                                                                                       |
-| `storage` | `cmd`：`list`、`get`、`set`、`remove`、`clear`；`kind`（`local`、`session`）、`name`、`value` | 只读写目前的来源。返回 `origin`、`kind`，以及 `value` 或整个保存空间。                                                                                                                                        |
-| `cookies` | `cmd`：`list`、`set`、`delete`、`clear`；`data`、`name`                                       | 范围限于目前的 URL。`set` 把 `data` 直接传给 cookie 字段。                                                                                                                                                    |
+| 动作      | 参数                                                                                          | 备注                                                                                                                                                                                                                                                                             |
+| --------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `network` | `cmd`：`start`、`stop`、`list`、`detail`；`filter`、`requestId`                               | 每个标签页保留最近 500 个请求。`filter` 是 URL 子字符串。`list` 返回 `recording` 与 `requests`。`detail` 返回响应本文。在 Chrome 中，记录范围是 `start` 时所选的框架：主框架及其同进程的 iframe，或一个跨进程的 iframe。之后选取其他框架不会改变它。                             |
+| `console` | `cmd`：`start`、`list`（默认）、`clear`、`stop`                                               | 仅限 Chrome。每个标签页最多保存 200 笔项目，每笔截断为 8192 个字符。`list` 与 `clear` 返回 `recording` 与 `entries`。                                                                                                                                                            |
+| `storage` | `cmd`：`list`、`get`、`set`、`remove`、`clear`；`kind`（`local`、`session`）、`name`、`value` | 只读写目前的来源。`get`、`set` 与 `remove` 需要 `name`，`set` 还需要字符串 `value`。返回 `origin`、`kind`，以及 `value` 或整个保存空间。                                                                                                                                         |
+| `cookies` | `cmd`：`list`、`set`、`delete`、`clear`；`data`、`name`                                       | 范围限于目前的 URL。`delete` 需要 `name`。`set` 从 `data` 读取 cookie：`name` 为必填，`value` 默认为空字符串，`domain`、`path`、`secure`、`httpOnly`、`expires` 与 `sameSite`（`Strict`、`Lax`、`None`）会检查类型。Chrome 会把 `data` 中其他 `Network.setCookie` 字段原样传递。 |
+
+标签页中没有进行记录时，`recording` 为 `false`。`recording: true` 搭配空清单，表示页面没有发送任何内容。`cdp` 对记录所在的会话发送 `Runtime.disable` 或 `Network.disable` 时，记录也会停止；跨进程框架中的网络记录会在该框架消失时停止。此后 `list` 返回 `recording: false` 与先前提取的项目，直到 `stop`、`console` 的 `clear` 或下一次 `start`。`detail` 需要进行中的网络记录，否则会以 `request_missing` 失败。
+
+控制台记录在标签页导航后会继续进行。若要提取页面加载期间记录与掷出的内容，请先开始记录，再运行 `navigate` 或 `history {"cmd":"reload"}`。在标签页的调试会话中，第一次 `start` 也会记录目前文档在此之前记录的消息与未捕捉的例外，除非该会话先前的 `start` 或 `frame` 选取已经激活这些事件。
 
 ## 模拟 [#emulation]
 
-| 字段                          | 意义                                                                           |
-| ----------------------------- | ------------------------------------------------------------------------------ |
-| `width`、`height`             | 视端口大小，单位为 CSS 像素，各为 1 到 16384。变更设备度量时，两者都必须提供。 |
-| `deviceScaleFactor`、`mobile` | 度量覆写所用的设备像素比与行动设备旗标。                                       |
-| `colorScheme`                 | 供 `prefers-color-scheme` 使用的 `dark` 或 `light`。                           |
-| `latitude`、`longitude`       | 地理位置。两者必须一起提供。                                                   |
-| `offline`                     | 让页面脱机或恢复连接。                                                         |
-| `data`                        | 额外的 HTTP 标头：最多 128 个字符串值与 32 KiB，不可含有 CR 或 LF。            |
+| 字段                          | 意义                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `width`、`height`             | 视端口大小，单位为 CSS 像素，为 1 到 16384 的整数。变更设备度量时，两者都必须提供。                          |
+| `deviceScaleFactor`、`mobile` | 设备像素比（默认 1；0 表示沿用屏幕的像素比）与行动设备旗标（默认 `false`）。两者都需要 `width` 与 `height`。 |
+| `colorScheme`                 | 供 `prefers-color-scheme` 使用的 `dark` 或 `light`。                                                         |
+| `latitude`、`longitude`       | 地理位置，范围分别为 -90 到 90 与 -180 到 180。两者必须一起提供。                                            |
+| `offline`                     | `true` 让页面脱机，`false` 恢复连接。                                                                        |
+| `data`                        | 额外的 HTTP 标头：最多 128 个字符串值与 32 KiB 的对象，不可含有 CR 或 LF。`{}` 会移除这些标头。              |
+
+每次调用至少要设置一个字段。若某个字段无法照所给的值生效，`emulate` 会以 `invalid_args` 失败，且不套用任何字段。
 
 设置会在会话内持续有效，并在新标签页导航之前套用到它们。Chrome 结束标签页的调试会话时（例如扩展程序的 worker 重新启动后）会丢弃这些设置；会话的任务标签页收到下一个命令时会再次套用。借用的标签页不在其内。
 
 ## 批量 [#batch]
 
-`batch` 接受含 1 到 64 个对象的 `steps` 数组。每个步骤需要非空的 `action` 字符串，可以提供 `args` 对象。运行前，浏览器会检查每个步骤的格式，遇到格式不符或必须分开调用的动作，就会返回 `invalid_args` 并指出步骤编号。个别动作的参数在运行该步骤时才会验证。在 Firefox，daemon 会在浏览器开始运行批量前准备上传文件。
+`batch` 接受含 1 到 64 个对象的 `steps` 数组。每个步骤需要非空的 `action` 字符串，可以提供 `args` 对象。运行前，浏览器会检查每个步骤的格式，遇到格式不符或必须分开调用的动作，就会返回 `invalid_args` 并指出步骤编号。许多动作的参数也会先检查，例如 `wait`、`click`、`fill`、`get`、`frame`、`emulate`、`storage` 与 `cookies`，因此后面步骤的参数有误时，任何步骤都不会运行。其他参数在运行该步骤时才会验证。对于 Firefox 无法运行的步骤，Firefox 也会在任何步骤运行前以 `unsupported` 失败，与单独调用时相同；没有用户脚本权限时，`evaluate` 会在运行该步骤时才失败。在 Firefox，daemon 会在浏览器开始运行批量前准备上传文件。
 
 开始运行后，步骤会依序进行，遇到第一个错误便停止。回复保留失败动作的错误码，消息以 `batch step N of M (action):` 开头。前面已运行的动作仍会生效。`batch`、`close_session`、`screenshot`、`save_as_pdf`、`artifact_read` 与 `artifact_close` 要分开调用。
 
@@ -187,7 +195,7 @@ description: 命令端点、每个浏览器动作、选择器语法与错误码�
 
 `cdp` 对标签页发送一个 Chrome DevTools Protocol 命令：`method`、`params`，以及子目标可选的 `sessionId`。它原封不动地返回协议结果。
 
-有两个方法会改变桥接器自身的状态。`Runtime.disable` 结束其会话的框架选择；没有 session id 的 `Page.disable` 使该标签页的 `@e` 引用失效；下一次快照或导航会重新激活这些事件。
+有些方法会改变桥接器自身的状态。`Runtime.disable` 结束其会话的框架选择，没有 session id 时也会停止控制台记录。`Network.disable` 停止其会话的网络记录。没有 session id 的 `Page.disable` 使该标签页的 `@e` 引用失效；下一次快照或导航会重新激活这些事件。
 
 daemon 在内部使用 `cdp_attach`、`cdp_detach`、`artifact_read`、`artifact_close` 与 `list_targets`。不要自行发送它们。
 
