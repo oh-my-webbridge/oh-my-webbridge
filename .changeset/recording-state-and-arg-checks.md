@@ -1,5 +1,5 @@
 ---
-"oh-my-webbridge": minor
+"oh-my-webbridge": patch
 ---
 
 # Report whether `console` and `network` are recording, and reject arguments that actions ignored

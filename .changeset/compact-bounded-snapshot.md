@@ -1,5 +1,5 @@
 ---
-"oh-my-webbridge": minor
+"oh-my-webbridge": patch
 ---
 
 # Return a compact, bounded `snapshot` by default
