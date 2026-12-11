@@ -193,7 +193,7 @@ The configuration is stored on the session and applied to task tabs. Borrowed ta
 
 `cdp` sends one Chrome DevTools Protocol command to the tab: `method`, `params`, and an optional `sessionId` for a child target. It returns the protocol result unchanged.
 
-Some methods change the bridge's own state. `Runtime.disable` ends the frame selection of its session and, without a session id, the console recording. `Network.disable` ends a network recording of its session. `Page.disable` without a session id invalidates the tab's `@e` references; the next snapshot or navigation re-enables the events.
+Some methods change the bridge's own state. `Runtime.disable` ends the frame selection of its session and, without a session id, stops the console recording. `Network.disable` stops a network recording of its session. `Page.disable` without a session id invalidates the tab's `@e` references; the next snapshot or navigation re-enables the events.
 
 The daemon uses `cdp_attach`, `cdp_detach`, `artifact_read`, `artifact_close` and `list_targets` internally. Do not send them yourself.
 

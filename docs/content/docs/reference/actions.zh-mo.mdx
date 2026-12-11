@@ -195,7 +195,7 @@ description: 指令端點、每個瀏覽器動作、選擇器語法與錯誤碼�
 
 `cdp` 對分頁送出一個 Chrome DevTools Protocol 指令：`method`、`params`，以及子目標可選的 `sessionId`。它原封不動地回傳協定結果。
 
-有些方法會改變橋接器自身的狀態。`Runtime.disable` 結束其工作階段的框架選擇，沒有 session id 時也會結束主控台記錄。`Network.disable` 結束其工作階段的網路記錄。沒有 session id 的 `Page.disable` 使該分頁的 `@e` 參照失效；下一次快照或導覽會重新啓用這些事件。
+有些方法會改變橋接器自身的狀態。`Runtime.disable` 結束其工作階段的框架選擇，沒有 session id 時也會停止主控台記錄。`Network.disable` 停止其工作階段的網路記錄。沒有 session id 的 `Page.disable` 使該分頁的 `@e` 參照失效；下一次快照或導覽會重新啓用這些事件。
 
 daemon 在內部使用 `cdp_attach`、`cdp_detach`、`artifact_read`、`artifact_close` 與 `list_targets`。不要自行送出它們。
 
