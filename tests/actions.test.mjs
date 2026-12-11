@@ -2000,7 +2000,12 @@ test("arguments are checked before page scripts run, and page errors keep their 
     ["mouse", { cmd: "down" }, "mouse down needs finite x and y"],
     ["mouse", { cmd: "move", x: 1, y: 2, button: "back" }, "button must be left, right or middle"],
     ["click", { x: 1, y: 2, button: "back" }, "button must be left, right or middle"],
-    ["scroll", { direction: "sideways" }, "direction must be up, down, left or right"],
+    ["scroll", { direction: "sideways" }, "scroll direction must be up, down, left or right"],
+    ["scroll", { amount: -1 }, "scroll amount must be from 0 to 100000"],
+    ["mouse", { cmd: "wheel", amount: 200000 }, "mouse amount must be from -100000 to 100000"],
+    ["history", { cmd: "reset" }, "history cmd must be list, back, forward or reload"],
+    ["keyboard", { cmd: "press", key: "a" }, "keyboard cmd must be down, up or insertText"],
+    ["keyboard", { cmd: "insertText" }, "keyboard insertText needs a string text"],
     ["wait", { load: "networkidle" }, "wait load must be load or domcontentloaded"],
     ["wait", { selector: "#name", state: "gone" }, "wait state must be visible or hidden"],
   ])
@@ -2300,6 +2305,18 @@ test("batch checks the arguments of later steps before clicking", async (t) => {
     [
       { action: "mouse", args: { cmd: "up" } },
       "batch step 2 of 2 (mouse): mouse up needs finite x and y",
+    ],
+    [
+      { action: "scroll", args: { direction: "sideways" } },
+      "batch step 2 of 2 (scroll): scroll direction must be up, down, left or right",
+    ],
+    [
+      { action: "history", args: { cmd: "reset" } },
+      "batch step 2 of 2 (history): history cmd must be list, back, forward or reload",
+    ],
+    [
+      { action: "keyboard", args: { cmd: "insertText" } },
+      "batch step 2 of 2 (keyboard): keyboard insertText needs a string text",
     ],
   ])
     await assert.rejects(

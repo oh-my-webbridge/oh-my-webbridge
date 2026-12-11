@@ -174,7 +174,7 @@ description: 命令端点、每个浏览器动作、选择器语法与错误码�
 
 ## 批量 [#batch]
 
-`batch` 接受含 1 到 64 个对象的 `steps` 数组。每个步骤需要非空的 `action` 字符串，可以提供 `args` 对象。运行前，浏览器会检查每个步骤的格式，遇到格式不符或必须分开调用的动作，就会返回 `invalid_args` 并指出步骤编号。许多动作的参数也会先检查，例如 `wait`、`click`、`fill`、`get`、`frame`、`emulate`、`storage` 与 `cookies`，因此后面步骤的参数有误时，任何步骤都不会运行。其他参数在运行该步骤时才会验证。在 Firefox，daemon 会在浏览器开始运行批量前准备上传文件。
+`batch` 接受含 1 到 64 个对象的 `steps` 数组。每个步骤需要非空的 `action` 字符串，可以提供 `args` 对象。运行前，浏览器会检查每个步骤的格式，遇到格式不符或必须分开调用的动作，就会返回 `invalid_args` 并指出步骤编号。许多动作的参数也会先检查，例如 `wait`、`click`、`fill`、`get`、`frame`、`emulate`、`storage` 与 `cookies`，因此后面步骤的参数有误时，任何步骤都不会运行。其他参数在运行该步骤时才会验证。对于 Firefox 无法运行的步骤，Firefox 也会在任何步骤运行前以 `unsupported` 失败，与单独调用时相同。在 Firefox，daemon 会在浏览器开始运行批量前准备上传文件。
 
 开始运行后，步骤会依序进行，遇到第一个错误便停止。回复保留失败动作的错误码，消息以 `batch step N of M (action):` 开头。前面已运行的动作仍会生效。`batch`、`close_session`、`screenshot`、`save_as_pdf`、`artifact_read` 与 `artifact_close` 要分开调用。
 

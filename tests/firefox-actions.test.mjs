@@ -285,6 +285,53 @@ test("wait reports wait_timeout before the deadline and outcome_unknown when can
   await assert.rejects(pending, { code: "outcome_unknown" });
 });
 
+test("batch refuses a step Firefox cannot perform as a single call does, before any step runs", async (t) => {
+  const f = await fixture(t, owned);
+  const write = { action: "cookies", args: { cmd: "set", data: { name: "a" } } };
+  for (const [step, code, message] of [
+    [
+      { action: "mouse", args: { cmd: "move" } },
+      "unsupported",
+      "mouse is not available in Firefox: ",
+    ],
+    [
+      { action: "emulate", args: { width: 800 } },
+      "unsupported",
+      "emulate width is not available in Firefox: ",
+    ],
+    [
+      { action: "emulate", args: {} },
+      "invalid_args",
+      "emulate in Firefox needs data, the request headers to add",
+    ],
+    [
+      { action: "keyboard", args: { cmd: "down", key: "Shift" } },
+      "unsupported",
+      "keyboard down is not available in Firefox: ",
+    ],
+    [{ action: "history", args: {} }, "unsupported", "history list is not available in Firefox: "],
+    [
+      { action: "evaluate", args: { code: "1", contextId: 3 } },
+      "unsupported",
+      "evaluate contextId is not available in Firefox: ",
+    ],
+  ]) {
+    const single = await f.run(step.action, step.args).then(
+      () => assert.fail(`${step.action} succeeded`),
+      (error) => error,
+    );
+    assert.equal(single.code, code, step.action);
+    assert.ok(single.message.startsWith(message), single.message);
+    await assert.rejects(
+      f.run("batch", { steps: [write, step] }),
+      { code, message: `batch step 2 of 2 (${step.action}): ${single.message}` },
+      step.action,
+    );
+  }
+  assert.deepEqual(f.state.cookieWrites, []);
+  assert.deepEqual(f.state.executed, []);
+});
+
 test("emulate adds request headers and reports every other field as unsupported", async (t) => {
   const f = await fixture(t);
   await assert.rejects(f.run("emulate", { width: 800, offline: true }), {

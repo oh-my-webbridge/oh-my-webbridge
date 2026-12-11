@@ -41,7 +41,6 @@ import {
   batchStepFailure,
   batchSteps,
   buttonArg,
-  choiceArg,
   emulationKeys,
   executeChecked,
   fail,
@@ -49,6 +48,7 @@ import {
   findDefaults,
   nextPoll,
   pause,
+  scrollArgs,
   snapshotDefaults,
   stringArg,
   validateWaitArgs,
@@ -1020,18 +1020,7 @@ async function run(command: Command, budget: Budget): Promise<object> {
           args.selector,
           "function(){this.scrollIntoView({block:'center',behavior:'instant'});return {success:true};}",
         );
-      const amount = args.amount ?? 600;
-      if (!Number.isFinite(amount) || amount < 0 || amount > 100000)
-        fail("invalid_args", "amount must be 0–100000");
-      const direction = choiceArg(
-        args.direction,
-        "direction",
-        ["up", "down", "left", "right"],
-        "down",
-      );
-      const { x = 200, y = 200 } = args;
-      if (!Number.isFinite(x) || !Number.isFinite(y))
-        fail("invalid_args", "x and y must be finite");
+      const { direction, amount, x, y } = scrollArgs(args);
       await send(tabId, "Input.dispatchMouseEvent", {
         type: "mouseWheel",
         x,

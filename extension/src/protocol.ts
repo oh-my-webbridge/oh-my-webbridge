@@ -347,9 +347,7 @@ function integerIn(value: number | undefined, min: number, max: number): value i
 export function consoleCommand(args: Args): "start" | "list" | "clear" | "stop" {
   return choiceArg(args.cmd, "console cmd", ["start", "list", "clear", "stop"], "list");
 }
-export type NetworkCommand =
-  | { cmd: "start" | "stop" | "list" }
-  | { cmd: "detail"; requestId: string };
+type NetworkCommand = { cmd: "start" | "stop" | "list" } | { cmd: "detail"; requestId: string };
 export function networkCommand(args: Args): NetworkCommand {
   const cmd = choiceArg(args.cmd, "network cmd", ["start", "stop", "list", "detail"], "list");
   return cmd === "detail" ? { cmd, requestId: stringArg(args.requestId, "requestId") } : { cmd };
@@ -380,13 +378,13 @@ const getProperties = [
   "title",
   "url",
 ] as const;
-export type GetProperty = (typeof getProperties)[number];
+type GetProperty = (typeof getProperties)[number];
 // The property that get reads, and the attribute that attr reads.
 export function getArgs(args: Args): { property: GetProperty; attribute: string } {
   const property = choiceArg(args.property, "get property", getProperties, "text");
   return { property, attribute: property === "attr" ? stringArg(args.attribute, "attribute") : "" };
 }
-export type StorageCommand = {
+type StorageCommand = {
   cmd: "list" | "get" | "set" | "remove" | "clear";
   kind: "local" | "session";
   name: string;
@@ -405,7 +403,7 @@ export function storageArgs(args: Args): StorageCommand {
   }
   return { cmd, kind, name, value };
 }
-export type Cookie = {
+type Cookie = {
   name: string;
   value: string;
   domain?: string;
@@ -480,7 +478,7 @@ export const emulationKeys = [
   "offline",
   "data",
 ] as const;
-export type Emulation = {
+type Emulation = {
   metrics?: { width: number; height: number; deviceScaleFactor: number; mobile: boolean };
   colorScheme?: "dark" | "light";
   geolocation?: { latitude: number; longitude: number };
@@ -525,7 +523,7 @@ export function emulation(args: Args): Emulation {
 export function buttonArg(button: Args["button"]): "left" | "right" | "middle" {
   return choiceArg(button, "button", ["left", "right", "middle"], "left");
 }
-export type MouseCommand = {
+type MouseCommand = {
   cmd: "move" | "down" | "up" | "wheel";
   x: number;
   y: number;
@@ -540,8 +538,41 @@ export function mouseArgs(args: Args): MouseCommand {
   const { x = origin, y = origin, amount = 100 } = args;
   if (!numberIn(x) || !numberIn(y)) fail("invalid_args", `mouse ${cmd} needs finite x and y`);
   if (!numberIn(amount, -100000, 100000))
-    fail("invalid_args", "mouse amount must be -100000 to 100000");
+    fail("invalid_args", "mouse amount must be from -100000 to 100000");
   return { cmd, x, y, button: buttonArg(args.button), amount };
+}
+type ScrollCommand = {
+  direction: "up" | "down" | "left" | "right";
+  amount: number;
+  x: number;
+  y: number;
+};
+// scroll without a selector turns the wheel at x and y, 600 pixels down by
+// default.
+export function scrollArgs(args: Args): ScrollCommand {
+  const direction = choiceArg(
+    args.direction,
+    "scroll direction",
+    ["up", "down", "left", "right"],
+    "down",
+  );
+  const { amount = 600, x = 200, y = 200 } = args;
+  if (!numberIn(amount, 0, 100000)) fail("invalid_args", "scroll amount must be from 0 to 100000");
+  if (!numberIn(x) || !numberIn(y)) fail("invalid_args", "scroll needs finite x and y");
+  return { direction, amount, x, y };
+}
+export function historyCommand(args: Args): "list" | "back" | "forward" | "reload" {
+  return choiceArg(args.cmd, "history cmd", ["list", "back", "forward", "reload"], "list");
+}
+// insertText types text; down and up press a key.
+export function keyboardCommand(
+  args: Args,
+): { cmd: "insertText"; text: string } | { cmd: "down" | "up" } {
+  const cmd = choiceArg(args.cmd, "keyboard cmd", ["down", "up", "insertText"]);
+  if (cmd !== "insertText") return { cmd };
+  if (typeof args.text !== "string")
+    fail("invalid_args", "keyboard insertText needs a string text");
+  return { cmd, text: args.text };
 }
 export type SnapshotOptions = { compact: boolean; maxLines: number; maxChars: number };
 // A bare snapshot returns the compact tree and stops near 24000 characters,
@@ -582,7 +613,12 @@ const separateBatchActions = [
   "artifact_close",
 ];
 
-export function batchSteps(steps: Args["steps"]): NonNullable<Args["steps"]> {
+// refuse lets a browser report a step it cannot perform the way a single call
+// would, before the arguments are checked.
+export function batchSteps(
+  steps: Args["steps"],
+  refuse?: (action: string, args: Args) => void,
+): NonNullable<Args["steps"]> {
   if (!Array.isArray(steps) || steps.length < 1 || steps.length > 64)
     fail("invalid_args", "batch needs an array of 1–64 steps");
   for (const [index, step] of steps.entries()) {
@@ -600,6 +636,7 @@ export function batchSteps(steps: Args["steps"]): NonNullable<Args["steps"]> {
       fail("invalid_args", `${field}: run ${step.action} as a separate call`);
     const args = step.args ?? {};
     try {
+      refuse?.(step.action, args);
       switch (step.action) {
         case "wait":
           validateWaitArgs(args);
@@ -653,6 +690,15 @@ export function batchSteps(steps: Args["steps"]): NonNullable<Args["steps"]> {
           break;
         case "mouse":
           mouseArgs(args);
+          break;
+        case "scroll":
+          if (!args.selector) scrollArgs(args);
+          break;
+        case "history":
+          historyCommand(args);
+          break;
+        case "keyboard":
+          keyboardCommand(args);
           break;
         case "emulate":
           emulation(args);

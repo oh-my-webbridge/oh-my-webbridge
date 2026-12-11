@@ -13,6 +13,8 @@ import {
   frameCommand,
   getArgs,
   headerEntries,
+  historyCommand,
+  keyboardCommand,
   nextPoll,
   pause,
   storageArgs,
@@ -97,6 +99,45 @@ const pageActions = new Set([
 const browserEmulation = emulationKeys.filter((key) => key !== "data");
 function unsupported(what: string, reason: string): never {
   fail("unsupported", `${what} is not available in Firefox: ${reason}`);
+}
+// The text that keyboard insertText types; Firefox cannot press keys.
+function keyboardText(args: Args): string {
+  const command = keyboardCommand(args);
+  if (command.cmd !== "insertText")
+    unsupported(
+      `keyboard ${command.cmd}`,
+      "extension key events are untrusted and have no default action",
+    );
+  return command.text;
+}
+function historyMove(args: Args): "back" | "forward" | "reload" {
+  const cmd = historyCommand(args);
+  if (cmd === "list")
+    unsupported("history list", "extensions cannot read a tab's session history entries");
+  return cmd;
+}
+// The request headers that emulate adds, the only override Firefox can apply.
+function emulatedHeaders(args: Args): [string, string][] {
+  const fields = browserEmulation.filter((key) => args[key] !== undefined);
+  if (fields.length)
+    unsupported(
+      `emulate ${fields.join(", ")}`,
+      "Firefox extensions can only add request headers (data)",
+    );
+  if (args.data === undefined)
+    fail("invalid_args", "emulate in Firefox needs data, the request headers to add");
+  return headerEntries(args.data);
+}
+// Calls that Firefox cannot perform fail before the session and tab lookup,
+// and batch fails such a step the same way before its first step runs.
+function refuse(action: string, args: Args): void {
+  const reason = unavailable[action];
+  if (reason) unsupported(action, reason);
+  if (action === "evaluate" && args.contextId !== undefined)
+    unsupported("evaluate contextId", "select the frame with the frame action instead");
+  if (action === "keyboard") keyboardText(args);
+  if (action === "history") historyMove(args);
+  if (action === "emulate") emulatedHeaders(args);
 }
 function record(value: Json, op: string): JsonObject {
   if (value === null || typeof value !== "object" || Array.isArray(value))
@@ -243,10 +284,9 @@ async function act(command: Command, budget: Budget): Promise<object> {
   budget.check();
   const { action, session: name } = command;
   const args = command.args ?? {};
-  const reason = unavailable[action];
-  if (reason) unsupported(action, reason);
+  refuse(action, args);
   if (action === "batch") {
-    const steps = batchSteps(args.steps);
+    const steps = batchSteps(args.steps, refuse);
     const hasIdleWait = steps.some(
       (step) => step.action === "wait" && step.args?.idle !== undefined,
     );
@@ -491,8 +531,6 @@ async function act(command: Command, budget: Budget): Promise<object> {
       };
     }
     case "evaluate":
-      if (args.contextId !== undefined)
-        unsupported("evaluate contextId", "select the frame with the frame action instead");
       return { type: "value", value: await evaluate(tabId, stringArg(args.code, "code")) };
     case "wait": {
       const { quietMs, delayMs } = validateWaitArgs(args);
@@ -535,42 +573,21 @@ async function act(command: Command, budget: Budget): Promise<object> {
       }
     }
     case "keyboard": {
-      if (args.cmd === "insertText") {
-        if (typeof args.text !== "string") fail("invalid_args", "text must be a string");
-        if (args.text) await callPage(tabId, "key_type", { text: args.text });
-        return { success: true };
-      }
-      if (args.cmd === "down" || args.cmd === "up")
-        unsupported(
-          `keyboard ${args.cmd}`,
-          "extension key events are untrusted and have no default action",
-        );
-      fail("invalid_args", "keyboard cmd must be down/up/insertText");
+      const text = keyboardText(args);
+      if (text) await callPage(tabId, "key_type", { text });
+      return { success: true };
     }
     case "history": {
-      const cmd = args.cmd ?? "list";
+      const cmd = historyMove(args);
+      resetScope(tabId);
       if (cmd === "reload") {
-        resetScope(tabId);
         await chrome.tabs.reload(tabId);
         return { success: true };
       }
-      if (cmd === "list")
-        unsupported("history list", "extensions cannot read a tab's session history entries");
-      if (cmd !== "back" && cmd !== "forward")
-        fail("invalid_args", "history cmd must be list/back/forward/reload");
-      resetScope(tabId);
       return { success: true, url: await traverse(tabId, cmd, budget) };
     }
     case "emulate": {
-      const fields = browserEmulation.filter((key) => args[key] !== undefined);
-      if (fields.length)
-        unsupported(
-          `emulate ${fields.join(", ")}`,
-          "Firefox extensions can only add request headers (data)",
-        );
-      if (args.data === undefined)
-        fail("invalid_args", "emulate in Firefox needs data, the request headers to add");
-      const headers = headerEntries(args.data);
+      const headers = emulatedHeaders(args);
       await requireSiteAccess(action);
       setExtraHeaders(tabId, headers);
       const previous = s.settings;

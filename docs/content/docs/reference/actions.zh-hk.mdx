@@ -174,7 +174,7 @@ description: 指令端點、每個瀏覽器動作、選擇器語法與錯誤碼�
 
 ## 批次 [#batch]
 
-`batch` 接受含 1 到 64 個物件的 `steps` 陣列。每個步驟需要非空的 `action` 字串，可以提供 `args` 物件。執行前，瀏覽器會檢查每個步驟的格式，遇到格式不符或必須分開呼叫的動作，就會回傳 `invalid_args` 並指出步驟編號。許多動作的引數也會先檢查，例如 `wait`、`click`、`fill`、`get`、`frame`、`emulate`、`storage` 與 `cookies`，因此後面步驟的引數有誤時，任何步驟都不會執行。其他引數在執行該步驟時才會驗證。在 Firefox，daemon 會在瀏覽器開始執行批次前準備上傳檔案。
+`batch` 接受含 1 到 64 個物件的 `steps` 陣列。每個步驟需要非空的 `action` 字串，可以提供 `args` 物件。執行前，瀏覽器會檢查每個步驟的格式，遇到格式不符或必須分開呼叫的動作，就會回傳 `invalid_args` 並指出步驟編號。許多動作的引數也會先檢查，例如 `wait`、`click`、`fill`、`get`、`frame`、`emulate`、`storage` 與 `cookies`，因此後面步驟的引數有誤時，任何步驟都不會執行。其他引數在執行該步驟時才會驗證。對於 Firefox 無法執行的步驟，Firefox 也會在任何步驟執行前以 `unsupported` 失敗，與單獨呼叫時相同。在 Firefox，daemon 會在瀏覽器開始執行批次前準備上傳檔案。
 
 開始執行後，步驟會依序進行，遇到第一個錯誤便停止。回覆保留失敗動作的錯誤碼，訊息以 `batch step N of M (action):` 開頭。前面已執行的動作仍會生效。`batch`、`close_session`、`screenshot`、`save_as_pdf`、`artifact_read` 與 `artifact_close` 要分開呼叫。
 

@@ -23,6 +23,8 @@ import {
   fail,
   frameCommand,
   getArgs,
+  historyCommand,
+  keyboardCommand,
   mouseArgs,
   pause,
   storageArgs,
@@ -170,9 +172,10 @@ export async function feature(
       return { success: true, checked: expected };
     }
     case "history": {
+      const cmd = historyCommand(args);
       resetScope(tabId);
       clearRefs(tabId);
-      if (args.cmd === "reload") {
+      if (cmd === "reload") {
         await sendRoot(tabId, "Page.reload", { ignoreCache: false });
         return { success: true };
       }
@@ -181,24 +184,18 @@ export async function feature(
         entries: { id: number; url: string; title: string }[];
       }>(tabId, "Page.getNavigationHistory");
       const entry =
-        history.entries[
-          history.currentIndex + (args.cmd === "back" ? -1 : args.cmd === "forward" ? 1 : 0)
-        ];
-      if (args.cmd === "list" || !args.cmd) return history;
-      if (!["back", "forward"].includes(args.cmd))
-        fail("invalid_args", "history cmd must be list/back/forward/reload");
+        history.entries[history.currentIndex + (cmd === "back" ? -1 : cmd === "forward" ? 1 : 0)];
+      if (cmd === "list") return history;
       if (!entry) fail("history_missing", "no navigation entry in that direction");
       await sendRoot(tabId, "Page.navigateToHistoryEntry", { entryId: entry.id });
       return { success: true, url: entry.url };
     }
     case "keyboard": {
-      if (args.cmd === "insertText") {
-        if (typeof args.text !== "string") fail("invalid_args", "text must be a string");
-        await send(tabId, "Input.insertText", { text: args.text });
+      const command = keyboardCommand(args);
+      if (command.cmd === "insertText") {
+        await send(tabId, "Input.insertText", { text: command.text });
         return { success: true };
       }
-      if (!["down", "up"].includes(args.cmd ?? ""))
-        fail("invalid_args", "keyboard cmd must be down/up/insertText");
       const key = stringArg(args.key ?? args.keys, "key");
       const codes: Record<string, number> = {
         Enter: 13,
@@ -216,7 +213,7 @@ export async function feature(
         Meta: 91,
       };
       await send(tabId, "Input.dispatchKeyEvent", {
-        type: args.cmd === "down" ? "keyDown" : "keyUp",
+        type: command.cmd === "down" ? "keyDown" : "keyUp",
         key,
         windowsVirtualKeyCode: codes[key] ?? key.toUpperCase().charCodeAt(0),
       });

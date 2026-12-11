@@ -9,11 +9,13 @@ import { snapshotGeneration } from "../id.js";
 import { readChunk, readRange, visiblePageText } from "../page-read.js";
 import { resolveElements } from "../locators.js";
 import {
+  buttonArg,
   fail,
   fault,
   findDefaults,
   getArgs,
   idleWindow,
+  scrollArgs,
   snapshotDefaults,
   snapshotOptions,
   storageArgs,
@@ -226,17 +228,12 @@ const implicitSubmitBlockers = new Set([
   "url",
   "week",
 ]);
-const mouseButtons = new Map([
-  ["left", { button: 0, buttons: 1 }],
-  ["middle", { button: 1, buttons: 4 }],
-  ["right", { button: 2, buttons: 2 }],
-]);
-const scrollDirections = new Map([
-  ["down", [0, 1]],
-  ["up", [0, -1]],
-  ["right", [1, 0]],
-  ["left", [-1, 0]],
-]);
+const mouseButtons = {
+  left: { button: 0, buttons: 1 },
+  middle: { button: 1, buttons: 4 },
+  right: { button: 2, buttons: 2 },
+};
+const scrollDirections = { down: [0, 1], up: [0, -1], right: [1, 0], left: [-1, 0] };
 const supportedKeys = new Set([
   "Backspace",
   "Delete",
@@ -1456,8 +1453,7 @@ function focusFrom(target: Element): void {
   if (active instanceof HTMLElement && active !== document.body) active.blur();
 }
 async function click(args: PageArgs, count: number): Promise<Json> {
-  const pressed = mouseButtons.get(args.button ?? "left");
-  if (!pressed) fail("invalid_args", "button must be left, right or middle");
+  const pressed = mouseButtons[buttonArg(args.button)];
   const point = args.selector ? await pointFor(elementAt(args.selector)) : pointAt(args.x, args.y);
   const { x, y, target } = point;
   moveTo(point);
@@ -1505,16 +1501,10 @@ function scroll(args: PageArgs): Json {
     elementAt(args.selector).scrollIntoView({ block: "center", behavior: "instant" });
     return { success: true };
   }
-  const amount = args.amount ?? 600;
-  if (!Number.isFinite(amount) || amount < 0 || amount > 100000)
-    fail("invalid_args", "amount must be 0–100000");
-  const direction = scrollDirections.get(args.direction ?? "down");
-  if (!direction) fail("invalid_args", "direction must be up, down, left or right");
-  const x = args.x ?? 200;
-  const y = args.y ?? 200;
-  if (!Number.isFinite(x) || !Number.isFinite(y)) fail("invalid_args", "x and y must be finite");
-  const dx = (direction[0] ?? 0) * amount;
-  const dy = (direction[1] ?? 0) * amount;
+  const { direction, amount, x, y } = scrollArgs(args);
+  const [stepX = 0, stepY = 0] = scrollDirections[direction];
+  const dx = stepX * amount;
+  const dy = stepY * amount;
   const hit = document.elementFromPoint(x, y);
   const scroller = hit ? scrollableFrom(deepest(hit, x, y), dx, dy) : undefined;
   (scroller ?? window).scrollBy({ left: dx, top: dy, behavior: "instant" });
