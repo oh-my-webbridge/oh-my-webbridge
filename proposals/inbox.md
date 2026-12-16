@@ -7,9 +7,9 @@ A reader selects two paragraphs in different tabs and wants a summary. Today the
 ## From the menu to a receipt
 
 1. The user invokes **Send to OMW** on a selection, link, image or page. For several tabs, use the browser's explicit selection and show the count. Restrict the menu to normal HTTP(S) pages. Skip editable fields, private windows, unsupported documents and media with inline data URLs.
-2. Open an extension review view. Show the connection, active control state, destination profile, session, item kind, preview and expiration. Let the user remove individual items and URL parameters before confirming. If only a popup is available, use a full extension page for the review.
-3. Require an active destination in this profile. Confirmation issues a one-time delivery to that session instance. If it ends before confirmation, show the expired destination and require a fresh selection. Cancel discards the preview.
-4. The worker keeps a bounded queue in extension session storage. A read returns a copy. A separate acknowledgement removes the payload. The user can revoke an item before delivery or clear the pending queue.
+2. Capture the selected text and source together when the user invokes the menu. Resolve links in the source frame. Show that frame's origin and the exact content on an extension review page. Reject URLs with credentials. Omit query strings and fragments by default. Let the reader edit the selection of items and parameters. A later selection cannot change the preview. Discard it if the source document changes before confirmation.
+3. Require an active destination in this profile. Show the destination profile, session, connection, control state and expiry before sending. Confirmation enqueues each reviewed item once for that [session generation](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/128). Repeating the same confirmation returns the existing receipt. If the task ends before confirmation, show the expired destination and require a fresh selection. Cancel discards the preview.
+4. The worker admits the whole set or rejects it. Store the approved items in extension session storage. Reserve space for the receipt as part of admission. Revocation prevents further reads. Explain that a copy already returned to a client can remain there.
 
 The extension should explain that a receiving client may forward content to a model provider. A session name routes work within the [local trust model](../docs/content/docs/architecture.mdx#local-trust-model). It cannot authenticate a person or distinguish two clients sharing the same daemon credentials.
 
@@ -18,6 +18,7 @@ The extension should explain that a receiving client may forward content to a mo
 ```sh
 omw call reading inbox '{"cmd":"list","limit":5}'
 omw call reading inbox '{"cmd":"get","id":"i17"}'
+omw call reading inbox '{"cmd":"status","id":"i17"}'
 omw call reading inbox '{"cmd":"ack","id":"i17"}'
 ```
 
@@ -33,7 +34,9 @@ A list returns IDs, kinds, origin, size, creation and expiry times. Only `get` r
 }
 ```
 
-Use an opaque ID per approved item. Include the destination generation in worker lookups. Serialize acknowledgement and revocation with reads. Return the same receipt for a repeated acknowledgement within the original lifetime. If a client loses its reply, it can check status before requesting content again. A missing or foreign ID returns the same `item_unavailable` result.
+Use an opaque ID per approved item. Serialize reads, acknowledgements and revocations for that ID. `status` returns only `pending`, `read` or `acknowledged` and the expiry. Mark the first successful lookup as `read` before returning the content. The worker cannot tell whether a reply reached the caller. A repeat `get` returns the same approved copy while it remains readable.
+
+Accept `ack` only after a read. Remove the payload and retain its receipt until expiry. A repeated acknowledgement returns the same receipt. A revoked, foreign, expired or missing item returns `item_unavailable`. Recheck the destination generation on each call. Keep items inaccessible during reconnect until both peers confirm the task.
 
 | Kind                  | Approved data                    | Separate action                                |
 | --------------------- | -------------------------------- | ---------------------------------------------- |
@@ -46,10 +49,10 @@ Treat every payload as quoted web content. Reading an item grants no tab ownersh
 
 ## Retention and controls
 
-Limit an item to 16 KiB, one review to 10 items and a profile to 50 pending items or 256 KiB, whichever comes first. Reject an oversized submission before enqueuing any part. Show a shorter selection option. Keep receipts within the same storage budget. Expire items after 30 minutes, at session close, on unpairing or at browser restart, whichever comes first. Check expiry on every access and sweep abandoned entries when the worker wakes.
+Limit an item to 16 KiB, one review to 10 items and a profile to 50 item IDs including receipts or 256 KiB, whichever comes first. Reject an oversized submission before enqueuing any part. Show a shorter selection option. Count payloads and receipts together. Expire items after 30 minutes, at session close, on unpairing or at browser restart, whichever comes first. Check expiry on every access and sweep abandoned entries when the worker wakes.
 
 A later sidebar can reuse the review view. Show which tabs each session owns or borrows. Pause prevents new dispatch, cancel targets queued work, and release uses the existing [tab handoff](../docs/content/docs/sessions.mdx) rules. Display uncertain outcomes for in-flight work. Keep pending content out of notifications.
 
 ## Implementation checks
 
-Start with selection and page handoffs. Exercise both browsers with two sessions that share a profile. Test cancellation, a changed selection before confirmation, a closed destination, worker suspension, a full queue and acknowledgement after a lost reply. Reuse the same session name and check that old items stay unavailable. Inspect a handoff from a borrowed tab and verify focus, ownership and the user's selection remain intact.
+Start with selection and page handoffs. Exercise both browsers with two sessions that share a profile. Test cancellation, a changed selection before confirmation, a closed destination, worker suspension, a full queue and acknowledgement after a lost reply. Reuse the same session name and check that old items stay unavailable. Inspect a handoff from a borrowed tab and verify focus, ownership and the user's selection remain intact. Lose a `get` reply, revoke the item and repeat the request. Check that the caller receives no payload. Submit a ten-item review with only nine slots free and verify that the queue stays unchanged.
