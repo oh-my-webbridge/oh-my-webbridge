@@ -13,7 +13,7 @@ omw capabilities --browser firefox
 omw capabilities --browser firefox evaluate
 ```
 
-The first form lists action names with short states. The second asks for one contract. An illustrative response for the second call follows.
+The first form lists action names with short states. The second asks which arguments and permissions one action needs. An illustrative response for the second call follows.
 
 ```json
 {
@@ -33,6 +33,8 @@ The first form lists action names with short states. The second asks for one con
 ```
 
 Use the extension's action registry for argument schemas, supported subcommands, batch rules and permission checks. Share examples with the [protocol validators](../extension/src/protocol.ts). The SDK returns the same JSON. Keep the list under 64 KiB and each detail under 32 KiB. Return a size error for an oversized contract instead of cutting JSON.
+
+Describe each subcommand separately. A profile can allow bookmark reads while edits are disabled. Report whether a command reads profile data, needs a held or owned tab, or coordinates two profiles. An operation that starts a job, consumes approval or coordinates profiles requires a separate call. Reject it anywhere in a batch before the first step runs.
 
 | State              | Caller decision                                                                                                                                                                 |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -60,9 +62,22 @@ omw call --profile research reading list_tabs
 4. On migration, resolve an old browser-only record only when exactly one enrolled pairing matches and confirms that session. Otherwise hold it for explicit resolution. Write the upgraded file atomically. Require a separate config directory for downgrade while profile bindings exist.
 5. Route native browser connections separately. Keep an ambiguous Chrome target list unavailable until the client selects a profile. Treat Firefox containers as an optional choice for a new tab within one profile. Reject an unavailable container before navigation.
 
+## Keep a session distinct from its name
+
+Give each new binding an opaque generation. Carry it in commands and reconnect messages. The daemon and worker must agree on the pairing, name and generation before resuming a task. A peer that only reports names can run existing commands. Report `unknown` when a peer cannot describe its support. Require explicit support from both peers before running commands that depend on a generation.
+
+Bind search cursors, inbox items and edit approvals to that generation. A successful close retires it. Reject stale references even if a user opens a new task under the same name. On disconnect, suspend delivery until the peers reconcile. Keep saved workspaces and schedules under the pairing so they can outlive the task that created them. Starting another task requires a fresh check of the profile grant.
+
+## Coordinate two profiles
+
+For operations such as [folder sync](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/130) and [migration checks](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/138), the caller's session belongs to the first profile. Use both stored IDs for a saved pair. For a new pair, resolve both aliases before starting. Require distinct pairings and reject a source that conflicts with the caller's binding. Allocate a temporary task in the second profile under the ordinary session limits. Pin both IDs for the operation. Every request to a worker still names just one session.
+
+The daemon sends each step through the corresponding task's queue. Never hold one queue while waiting to enter the other or waiting for a user decision. Reject concurrent plans for the same pair as busy, including requests in reverse order. Release the temporary task on completion, refusal, timeout or cancellation. Any unresolved write stays in its recovery record. A later inspection requires a fresh task and fresh grant checks. On an uncertain close, reconcile that task before reusing its capacity.
+
 ## Verification for implementation
 
 - Compare reported arguments with accepted and rejected requests on both workers. Cover an old worker, an unknown action, a denied grant and revocation between discovery and dispatch.
 - Pair two Chrome profiles and Firefox. Restart the daemon with only the second Chrome profile connected. The first profile's session must remain offline. Reconnect, rename an alias and check the original tab set.
 - Reuse a session name after a successful close. Check that stale results, cursors and queued events from its previous binding cannot enter the new session.
 - Compare two browsers with separate, explicitly selected sessions on the same public fixture. Report each profile's capabilities and observations independently.
+- Start a comparison from each side at once. Check that only one starts. Rename an alias, disconnect the second profile and assign its former alias elsewhere. The comparison must stay with the original pair.
