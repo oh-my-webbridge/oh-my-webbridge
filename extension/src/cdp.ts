@@ -208,6 +208,7 @@ export async function releaseInherited(tabIds: number[]): Promise<void> {
 
 export type Remote = {
   type: string;
+  className?: string;
   value?: JsonObject | string | number | boolean | null;
   objectId?: string;
   description?: string;
@@ -495,7 +496,7 @@ export async function countNodes(tabId: number, selector: string): Promise<numbe
   }
   return (await locate(tabId, selector, ".length")).value as number;
 }
-export async function object(tabId: number, selector: string): Promise<string> {
+async function object(tabId: number, selector: string, pointer: boolean): Promise<string> {
   if (selector.startsWith("@e")) {
     const { backendNodeId } = lookupRef(tabId, selector);
     const { object } = await elementSend<{ object: Remote }>(tabId, selector, "DOM.resolveNode", {
@@ -503,6 +504,34 @@ export async function object(tabId: number, selector: string): Promise<string> {
     });
     if (!object.objectId) nodeGone(selector);
     const objectId = object.objectId;
+    // Chrome exposes AX StaticText as a Text node, which has no element box.
+    // Never redirect a click to a container that could target a sibling control.
+    if (pointer && object.className === "Text") {
+      try {
+        const { result } = await elementSend<{ result: Remote }>(
+          tabId,
+          selector,
+          "Runtime.callFunctionOn",
+          {
+            objectId,
+            functionDeclaration: `function(){
+              if (!this.isConnected) return false;
+              const parent = this.parentElement;
+              return parent?.childElementCount === 0 ? parent : null;
+            }`,
+          },
+        );
+        if (result.value === false) nodeGone(selector);
+        if (!result.objectId)
+          fail(
+            "element_action_failed",
+            "text has no unambiguous target; select the enclosing element",
+          );
+        return result.objectId;
+      } finally {
+        await release(tabId, objectId);
+      }
+    }
     try {
       const { result } = await elementSend<{ result: Remote }>(
         tabId,
@@ -539,8 +568,9 @@ export async function withObject<T>(
   tabId: number,
   selector: string,
   fn: (node: NodeContext) => Promise<T>,
+  target?: "pointer",
 ): Promise<T> {
-  const objectId = await object(tabId, selector);
+  const objectId = await object(tabId, selector, target === "pointer");
   try {
     const sendMethod = <R extends object>(method: string, params: JsonObject = {}): Promise<R> =>
       elementSend(tabId, selector, method, { objectId, ...params });

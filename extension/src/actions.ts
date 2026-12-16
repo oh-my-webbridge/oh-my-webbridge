@@ -371,12 +371,17 @@ async function point(
     let quad: number[] | undefined;
     for (let attempt = 0; attempt <= 6; attempt++) {
       budget.check();
-      const step = await withObject(tabId, selector, async ({ send: sendNode, callFunction }) => {
-        const state = await callFunction<"hidden" | "covered" | true>(reachFn);
-        if (state !== true) return { state, quad: undefined };
-        const result = await sendNode<{ quads: number[][] }>("DOM.getContentQuads");
-        return { state, quad: result.quads[0] };
-      });
+      const step = await withObject(
+        tabId,
+        selector,
+        async ({ send: sendNode, callFunction }) => {
+          const state = await callFunction<"hidden" | "covered" | true>(reachFn);
+          if (state !== true) return { state, quad: undefined };
+          const result = await sendNode<{ quads: number[][] }>("DOM.getContentQuads");
+          return { state, quad: result.quads[0] };
+        },
+        "pointer",
+      );
       reach = step.state;
       quad = step.quad;
       if (reach !== "covered") break;
