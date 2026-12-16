@@ -1,0 +1,32 @@
+name: Feature request
+description: Propose a new capability or a change to an existing workflow.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing proposals and link related issues. Use sample data and omit account details, private URLs and credentials.
+        [Report vulnerabilities privately](https://github.com/oh-my-webbridge/oh-my-webbridge/security/advisories/new).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the task, the current commands and where they fall short.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Give one example input and the result you would expect. Mention which browsers or clients need it.
+    validations:
+      required: true
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: Permissions, privacy and defaults
+      description: Would this change tab focus, access user data, persist information or contact a service? Which actions should require explicit permission?
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Workarounds and tradeoffs
+      description: Which existing approach comes closest? What does it cost or leave unresolved?

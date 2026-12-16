@@ -1,0 +1,56 @@
+name: Navigation, rendering or page reads
+description: A route changes but the old view remains, a wait times out, or page content is missing.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues for the symptom. Use invented route and panel names. Keep URLs, snapshots, screenshots, cookies and personal data out of the report.
+        [Report vulnerabilities privately](https://github.com/oh-my-webbridge/oh-my-webbridge/security/advisories/new).
+  - type: dropdown
+    id: tab
+    attributes:
+      label: Tab when the problem occurred
+      options:
+        - Background task tab
+        - Foreground task tab
+        - Borrowed tab
+        - Unknown
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What changed and what stayed the same?
+      description: Compare the route, title and a marker in the main view. Did the visible page, `snapshot` and `read_page` agree? Note `truncated` or `complete` if relevant.
+      placeholder: The title changed to Settings, but the main panel still showed Home on two later reads.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the navigation method, frame, wait condition and timeout. Distinguish a full load from a hash change or client-side update.
+      placeholder: |
+        1. Open a page that renders a panel after two animation frames.
+        2. Click a navigation link that changes the hash.
+        3. Wait for the new heading and check the main panel again.
+    validations:
+      required: true
+  - type: textarea
+    id: comparison
+    attributes:
+      label: Comparison or workaround
+      description: If safe on a test page, compare foreground and background behavior. Note `document.visibilityState`, a fresh read, a reload or the effect of changing the preset. Separate observations from suspected causes.
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Browser, extension and daemon versions
+      description: Copy only the versions from `omw status`.
+    validations:
+      required: true

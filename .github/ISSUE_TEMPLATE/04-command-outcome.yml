@@ -1,0 +1,43 @@
+name: Command or batch outcome
+description: A timeout, partial batch or unexpected response makes it unclear which actions ran.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not repeat a write to reproduce an uncertain outcome.** Check the page or a receipt with a read-only action. Use a disposable example for further testing.
+        Search existing issues by error code. Omit payloads, receipts, URLs, identifiers and credentials. [Report vulnerabilities privately](https://github.com/oh-my-webbridge/oh-my-webbridge/security/advisories/new).
+  - type: input
+    id: versions
+    attributes:
+      label: Client, browser, extension and daemon versions
+      description: Specify CLI, SDK or HTTP. Copy only the relevant versions from `omw status`.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Command sequence
+      description: List action names in order. Include the outer deadline and any per-step timeout. Replace real inputs with invented values.
+      placeholder: "batch: click, wait for confirmation text, read_page. Outer timeout 10 s, wait timeout 5 s."
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Response and observed effects
+      description: Give the first failing step, error code and redacted message. Which earlier effects did you confirm independently? Mark anything uncertain as unknown.
+      placeholder: "Step 2 of 3 returned wait_timeout. A separate read showed one new item."
+    validations:
+      required: true
+  - type: textarea
+    id: comparison
+    attributes:
+      label: Comparison or workaround
+      description: On a harmless example, did the same sequence behave differently as separate calls or with a different deadline?
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should the caller be able to conclude from the response?
+    validations:
+      required: true
