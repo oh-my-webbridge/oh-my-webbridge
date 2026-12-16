@@ -29,9 +29,11 @@ omw call reading tabs '{"cmd":"apply","previewId":"p3"}'
 
 The extension displays a decision for each ID. Check the foreground tab of every window, pinned or audible state, active recording, dialogs, ongoing task commands and detectable edits or capture. Exclude known hazards. Skip a candidate when a required check is unavailable. Explain that even a page passing these checks may have unsaved application state. Require the user to approve the exact list in the extension.
 
-Revalidate document identity, ownership and eligibility immediately before each operation. Consume approval once. For [discard](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/discard), read back the tab state and invalidate frame and element handles on success. A later activation can reload the page. Report each ID as confirmed, skipped, failed or uncertain. Stop after an uncertain dispatch. Show the live state before proposing another operation.
+Revalidate document identity, ownership and eligibility immediately before each operation. Consume approval once. For [discard](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/discard), read back the tab state and invalidate frame and element handles on success. Expire any [extraction cursor](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/134) for that document and mark pending diagnostic samples incomplete. A discarded tab still occupies a session slot. A later activation can reload the page. Report each ID as confirmed, skipped, failed or uncertain. Stop after an uncertain dispatch. Show the live state before proposing another operation.
 
 Ship mute and unmute first, with an explicit target value. Add discard after both browsers pass the checks. Treat pinning as a layout change. If it would break task grouping, reject it before moving the tab. Use a new preview to reverse a confirmed mute or pin.
+
+Exclude tabs reserved for a workspace restore, scheduled check or diagnostic run while that operation owns them. Check the reservation again at dispatch. If a tab has been released to the user or borrowed by another session since review, skip it. Never wake a discarded page to inspect its eligibility.
 
 ## Keep profile tools separate
 
@@ -57,13 +59,15 @@ Two editions of a manual can both arrive as `guide.pdf`. Let the user select a d
 }
 ```
 
-Resolve the opaque ID within the current profile, session and inventory snapshot. Require download access again. Return `stale_result` if the record disappeared or changed. Keep the local path and file contents private.
+Supply either an inventory `id` or a `searchRef` from a download result. Reject requests with both fields or neither. For example, `{"cmd":"source","searchRef":"s4","includeHistory":false}` selects a search match. Resolve the reference in its original snapshot, profile and session generation. A search reference requires the search grant as well as download inventory access. Check both again before returning details.
+
+Use the browser's record identity and start time to recheck the selection. A transfer can make progress while the user decides. A missing record, a replacement or an expired selection returns `stale_result`. Keep the path and file contents private. If a required inventory or search grant was withdrawn, return `needs_permission`. History is optional. Losing that grant withholds only the nearby visits.
 
 Distinguish three pieces of evidence.
 
 - The transfer URL identifies the file request recorded by the browser. It may point to a temporary address.
 - The recorded referrer can point to an intermediate page. Return it separately from the transfer URL.
-- Nearby visits are candidates. Only include them with `includeHistory: true` and a separate history grant. Consider up to 100 visits in the ten minutes before the download started. Return at most three that match the recorded host or filename, with the reason and time difference.
+- Nearby visits are candidates. Only include them with `includeHistory: true` and a fresh check of a separate history grant for this lookup. Consider up to 100 visits in the ten minutes before the download started. Return at most three that match the recorded host or filename, with the reason and time difference.
 
 Show HTTP(S) origins by default. The extension can reveal a selected address for review before opening it. Omit private records, credentials and local files. Keep query strings and fragments out of the response. Looking up a source must never request the file again.
 
@@ -71,7 +75,7 @@ With no recorded referrer, return `referrer: null` even if one nearby visit matc
 
 ### Check the evidence
 
-Download two files named `guide.pdf` from separate editions. Give the first a recorded referrer and the second only a nearby visit. Select the second record with `includeHistory: true`. The first edition's referrer must stay out of the result. Revoke history access and repeat with a fresh selection. The transfer details remain available, with the history lookup marked denied. Verify that the download count stays at two.
+Download two files named `guide.pdf` from separate editions. Give the first a recorded referrer and the second only a nearby visit. Select the second record with `includeHistory: true`. The first edition's referrer must stay out of the result. Revoke history access and repeat with a fresh selection. The transfer details remain available, with the history lookup marked denied. Verify that the download count stays at two. Repeat through search. Remove the selected record while the other file is still listed. Expect `stale_result` with no details about the remaining file.
 
 ## Implementation checks
 
