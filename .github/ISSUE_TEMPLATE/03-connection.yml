@@ -1,0 +1,54 @@
+name: Setup, connection or tab access
+description: Installation, pairing, browser selection, tab ownership or debugger attachment fails.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues by error code. Never paste `omw connection`, pairing codes, tokens, profile paths, device keys, tab IDs or full diagnostic output.
+        [Report vulnerabilities privately](https://github.com/oh-my-webbridge/oh-my-webbridge/security/advisories/new).
+  - type: input
+    id: environment
+    attributes:
+      label: Platform, install method and versions
+      description: Give the OS family, browser, extension and daemon versions where available.
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: First failing stage
+      options:
+        - Install or update
+        - Daemon startup
+        - Extension connection or pairing
+        - Browser or tab selection
+        - Debugger or CDP attachment
+        - Reconnect or release
+        - Unknown
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Observed behavior
+      description: Include the redacted error and whether `omw status` reports a running daemon and a connected browser. For version mismatches, summarize the compatibility result from `omw doctor`.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the last successful step and the first failure. Mention explicit browser selection, owned versus borrowed tabs and whether DevTools was open.
+    validations:
+      required: true
+  - type: textarea
+    id: comparison
+    attributes:
+      label: Scope or workaround
+      description: Does a new task tab on a public example page work? Mention any difference after a browser or extension update.
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
