@@ -71,6 +71,8 @@ A session holds at most 32 tabs across task and borrowed ones.
 
 Pass `selector` to `snapshot` to read the subtree rooted at a matching element, including one named by an `@e` reference. `snapshot` collapses unnamed wrappers and omits repeated text unless `compact` is `false`. Set `interactive: true` to list controls, including ARIA options, switches and tree items.
 
+In Chrome, a `StaticText` reference can point to a text node. For a label inside an option, prefer the option's own reference. If the label shares a container with other elements, select the intended control explicitly.
+
 A bare `snapshot` stops at 24000 characters of tree text. Its JSON result then typically stays under the 30,000 characters that Claude Code shows inline by default. The result lists `truncated` before `tree`. When `truncated` is true, narrow the tree with `selector`, `maxDepth` or `interactive`, search it with `find`, or raise `maxChars` up to 192000.
 
 | Action          | Arguments                                                                | Notes                                                                                                                                                                                                       |
@@ -115,6 +117,8 @@ A bare `snapshot` stops at 24000 characters of tree text. Its JSON result then t
 | `state`      | `visible` (default) or `hidden`, which inverts the condition.                                               |
 
 For an asynchronously rendered panel, `wait {"idle":true}` waits for a complete document and a quiet period in both observed network activity and DOM mutations. The default quiet period is 300 ms. Pass `idle` as a number from 50 to 5000 to choose another duration. You can combine `idle` with a visible selector, text, URL, expression or load condition. When the final content is known, wait for that content directly.
+
+In a background Chrome tab, the URL can change while the previous panel is still visible. Wait for a marker in the new panel, for example `wait {"selector":"main #settings"}`. In background tabs opened by the session, waits for text, a selector or an idle page temporarily emulate focus so animation frames can run. The page can observe this change even though the browser keeps the active tab selected. Borrowed tabs and waits that include `expression` keep their original visibility.
 
 ## Frames
 

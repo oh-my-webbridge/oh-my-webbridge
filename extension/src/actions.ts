@@ -166,6 +166,8 @@ async function waitCondition(tabId: number, args: Args): Promise<boolean> {
         tabId,
         args.selector,
         "function(){return !!this.getClientRects().length&&getComputedStyle(this).visibility!=='hidden'}",
+        [],
+        "box",
       );
     } catch (error) {
       // A removed element whose @e reference has expired is hidden too; a wait
@@ -371,12 +373,17 @@ async function point(
     let quad: number[] | undefined;
     for (let attempt = 0; attempt <= 6; attempt++) {
       budget.check();
-      const step = await withObject(tabId, selector, async ({ send: sendNode, callFunction }) => {
-        const state = await callFunction<"hidden" | "covered" | true>(reachFn);
-        if (state !== true) return { state, quad: undefined };
-        const result = await sendNode<{ quads: number[][] }>("DOM.getContentQuads");
-        return { state, quad: result.quads[0] };
-      });
+      const step = await withObject(
+        tabId,
+        selector,
+        async ({ send: sendNode, callFunction }) => {
+          const state = await callFunction<"hidden" | "covered" | true>(reachFn);
+          if (state !== true) return { state, quad: undefined };
+          const result = await sendNode<{ quads: number[][] }>("DOM.getContentQuads");
+          return { state, quad: result.quads[0] };
+        },
+        "box",
+      );
       reach = step.state;
       quad = step.quad;
       if (reach !== "covered") break;
@@ -1019,6 +1026,8 @@ async function run(command: Command, budget: Budget): Promise<object> {
           tabId,
           args.selector,
           "function(){this.scrollIntoView({block:'center',behavior:'instant'});return {success:true};}",
+          [],
+          "box",
         );
       const { direction, amount, x, y } = scrollArgs(args);
       await send(tabId, "Input.dispatchMouseEvent", {
@@ -1105,20 +1114,29 @@ async function run(command: Command, budget: Budget): Promise<object> {
     case "wait": {
       const { quietMs, delayMs, hasOther } = validateWaitArgs(args);
       const stepBudget = waitBudget(budget, args.timeoutMs);
-      if (delayMs !== undefined) {
-        await waitPause(stepBudget, delayMs);
-        return { success: true };
-      }
-      if (quietMs === undefined) {
-        for (;;) {
-          const matched = await waitCheck(stepBudget, () => waitCondition(tabId, args));
-          if (matched !== (args.state === "hidden")) return { success: true };
-          await nextPoll(stepBudget);
+      // Hidden Chrome tabs can suspend requestAnimationFrame between a route
+      // change and its render. Let the page paint without activating its tab.
+      const render =
+        !tab.active &&
+        s.tabs.includes(tabId) &&
+        !args.expression &&
+        (quietMs !== undefined || !!args.text || !!args.selector);
+      if (render) await sendRoot(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true });
+      try {
+        if (delayMs !== undefined) {
+          await waitPause(stepBudget, delayMs);
+          return { success: true };
         }
-      }
-      const netIdle = await watchNetworkIdle(tabId);
-      const token = snowflake();
-      const installExpr = `(() => {
+        if (quietMs === undefined) {
+          for (;;) {
+            const matched = await waitCheck(stepBudget, () => waitCondition(tabId, args));
+            if (matched !== (args.state === "hidden")) return { success: true };
+            await nextPoll(stepBudget);
+          }
+        }
+        const netIdle = await watchNetworkIdle(tabId);
+        const token = snowflake();
+        const installExpr = `(() => {
         const store = (globalThis.__omwIdle ??= new Map());
         if (!store.has(${JSON.stringify(token)})) {
           const entry = { at: performance.now(), obs: null, observing: false };
@@ -1134,29 +1152,32 @@ async function run(command: Command, budget: Budget): Promise<object> {
         }
         return document.readyState === 'complete' && performance.now() - cur.at >= ${quietMs};
       })()`;
-      const cleanupExpr = `(() => {
+        const cleanupExpr = `(() => {
         const store = globalThis.__omwIdle;
         const cur = store?.get(${JSON.stringify(token)});
         cur?.obs?.disconnect();
         store?.delete(${JSON.stringify(token)});
       })()`;
-      try {
-        for (;;) {
-          const settled = await waitCheck(stepBudget, async () => {
-            if (!(await evaluate<boolean>(tabId, installExpr))) return false;
-            if (hasOther) {
-              const cond = await waitCondition(tabId, args);
-              if (cond === (args.state === "hidden")) return false;
-            }
-            const net = netIdle.state();
-            return net.inflight === 0 && Date.now() - net.lastActivity >= quietMs;
-          });
-          if (settled) return { success: true };
-          await nextPoll(stepBudget);
+        try {
+          for (;;) {
+            const settled = await waitCheck(stepBudget, async () => {
+              if (!(await evaluate<boolean>(tabId, installExpr))) return false;
+              if (hasOther) {
+                const cond = await waitCondition(tabId, args);
+                if (cond === (args.state === "hidden")) return false;
+              }
+              const net = netIdle.state();
+              return net.inflight === 0 && Date.now() - net.lastActivity >= quietMs;
+            });
+            if (settled) return { success: true };
+            await nextPoll(stepBudget);
+          }
+        } finally {
+          await evaluate(tabId, cleanupExpr).catch(() => {});
+          await netIdle.stop();
         }
       } finally {
-        await evaluate(tabId, cleanupExpr).catch(() => {});
-        await netIdle.stop();
+        if (render) await sendRoot(tabId, "Emulation.setFocusEmulationEnabled", { enabled: false });
       }
     }
     case "network":
@@ -1195,6 +1216,8 @@ async function run(command: Command, budget: Budget): Promise<object> {
           tabId,
           args.selector,
           "function(){const r=this.getBoundingClientRect();return {x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height,scale:1};}",
+          [],
+          "box",
         );
       else if (args.fullPage) {
         const metrics = await send<{
