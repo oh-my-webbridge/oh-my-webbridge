@@ -81,6 +81,46 @@ Save a folder with two links, move one link elsewhere, then delete the folder an
 
 Import a selected folder export into a new folder in a separately selected profile. Validate the schema, depth, size, entry count and URL schemes before preview. Map source IDs to new IDs. Report separators and unsupported items. Leave source records in place.
 
+## Synchronize two folders in both directions
+
+A reader saves articles in Chrome and sorts them in Firefox. Pair one folder in each browser. Both sides can contribute changes. Show two previews, one for each destination, and ask the user to approve each before writing either side.
+
+```json
+{
+  "session": "library",
+  "action": "bookmarks",
+  "args": { "cmd": "sync_preview", "pairId": "p4" }
+}
+```
+
+The user chooses the two profiles and roots in the extension. Use a separate session for each profile. The daemon coordinates the two reads and holds the plan. Workers check the local grants, folder revisions and approved edits. Keep the paired folders disjoint from other sync pairs. Require both profiles online and both scans complete. Report protected nodes, browser pages and local file links separately.
+
+### Match records across runs
+
+On the first run, suggest pairs for unique exact addresses under corresponding folders. Compare full URLs locally, including query and fragment. Require confirmation for initial matches and for same-name folders. Keep intentional duplicates separate. A match links two profile-local IDs. Each unpaired item can be copied to the other folder after review.
+
+After both sides verify a change, save the two IDs and the agreed title, address, parent and order in a private local record. Keep it only while the folder pair is enabled. Compare each side with that record on the next run. Losing the record requires a new matching review.
+
+| Change since the last agreement        | Proposed result                                                                                                     |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| One side adds, renames or moves a link | Preview the corresponding edit on the other side.                                                                   |
+| Both sides make the same change        | Record agreement after readback. Skip the write.                                                                    |
+| Both sides change a link differently   | Show the previous value and both current values. Choose either version, keep both or defer.                         |
+| An entry disappears on one side        | Ask whether to restore it, remove its counterpart or stop tracking it. A move outside the paired root needs review. |
+| One side deletes what the other edits  | Preserve the surviving copy until the user chooses a resolution.                                                    |
+
+Defer a folder conflict together with its dependent moves. Show competing sibling orders explicitly. Keep unresolved entries on their previous comparison record. A decision to stop tracking an item must also exclude its remaining ID from future suggestions for this pair. Propagate a folder deletion only after reviewing its children individually. Remove a folder only when empty.
+
+### Approve and reconcile
+
+Give the two previews a shared revision. Show creates, edits, moves, removals and unresolved items per destination. Any change to a resolution invalidates both approvals. Show an empty side too. Before the first write, recheck both folder trees and save recovery files on both sides. A refusal, timeout or stale preview cancels the plan.
+
+Apply the approved lists in a fixed profile order. Each side can succeed independently. If the second profile disconnects, report exactly what the first confirmed. Save the outstanding IDs and expected results. Reconcile both live trees on reconnect before offering a fresh pair of previews. A missing acknowledgement must never cause a duplicate create. Advance the comparison record only for entries confirmed on both sides.
+
+### Check a second run
+
+Start with one shared link and one unique link per browser. Each preview should add one link. Approve only Chrome and verify that both trees stay unchanged. Approve Firefox and verify three links on each side. Run again and expect two empty previews. Rename the same link differently in both browsers. Resolve the conflict, change the source after approval and verify that both approvals expire. Repeat with a disconnect between writes.
+
 ## Implementation checks
 
 Use disposable Chrome and Firefox profiles. Verify tree order with duplicate folder names and nonnumeric IDs. Move a link in both directions within one folder. Edit the destination from another window between preview and apply. Deny the backup write, revoke access, interrupt a create after dispatch and try the same approval twice. Compare the restored folder by title, address and order after importing it into the other browser.
