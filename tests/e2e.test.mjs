@@ -390,8 +390,27 @@ test(
         /(@e\S+) StaticText "Choose item"/u,
       )?.[1];
       assert.ok(labelRef);
+      assert.equal(
+        (await call("get", { selector: labelRef, property: "text" })).value,
+        "Choose item",
+      );
+      assert.ok((await call("get", { selector: labelRef, property: "box" })).value.width > 0);
+      assert.equal((await call("is", { selector: labelRef, property: "visible" })).value, true);
+      await call("wait", { selector: labelRef, timeoutMs: 2000 });
+      await call("wait", { selector: 'role=StaticText[name="Choose item"]', timeoutMs: 2000 });
       await call("click", { selector: labelRef });
       assert.equal(await value("globalThis.chosen"), true);
+      await value(
+        `document.querySelector('#option-label').append(document.createElement('button'))`,
+      );
+      await assert.rejects(call("click", { selector: labelRef }), {
+        code: "element_action_failed",
+        message: /select the enclosing element/u,
+      });
+      assert.equal(
+        (await call("get", { selector: labelRef, property: "text" })).value,
+        "Choose item",
+      );
       await value("document.querySelector('#option-label').remove()");
       await assert.rejects(call("click", { selector: labelRef }), { code: "stale_ref" });
       await value(`{
@@ -405,7 +424,13 @@ test(
         }, { once: true });
         location.hash = 'destination';
       }`);
+      const hiddenBeforeWait = await value("document.hidden");
       await call("wait", { text: "Destination view", timeoutMs: 3000 });
+      await call("wait", {
+        idle: 50,
+        expression: `document.hidden === ${hiddenBeforeWait}`,
+        timeoutMs: 2000,
+      });
       assert.equal(await value("document.querySelector('main').innerText"), "Destination view");
       assert.deepEqual(
         await worker.evaluate(async () =>

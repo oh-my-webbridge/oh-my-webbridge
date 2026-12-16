@@ -2891,6 +2891,7 @@ test("Chrome render waits restore background state on success and timeout and le
       .map((c) => c.params.enabled);
   await f.run("task", "wait", { text: "ready", tabId: 6 });
   await f.run("task", "wait", { expression: "document.hidden" });
+  await f.run("task", "wait", { idle: 50, expression: "document.hidden" });
   f.tab.active = true;
   await f.run("task", "wait", { text: "ready" });
   assert.deepEqual(focus(), []);

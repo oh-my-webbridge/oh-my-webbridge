@@ -101,6 +101,7 @@ export async function feature(
         stringArg(selector, "selector"),
         `function(property,attribute){switch(property){case'text':return this.innerText??this.textContent;case'html':return this.innerHTML;case'value':return this.value??null;case'attr':return this.getAttribute(attribute);case'box':{const r=this.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}}case'styles':return Object.fromEntries(Array.from(getComputedStyle(this)).map(k=>[k,getComputedStyle(this).getPropertyValue(k)]))}}`,
         [property, attribute],
+        property === "text" ? "node" : property === "box" ? "box" : "element",
       );
       return { value };
     }
@@ -114,6 +115,7 @@ export async function feature(
           stringArg(selector, "selector"),
           `function(p){if(p==='visible')return !!this.getClientRects().length&&getComputedStyle(this).visibility!=='hidden';if(p==='enabled')return !this.matches(':disabled,[aria-disabled=true]');if(p==='checked')return !!this.checked||this.getAttribute('aria-checked')==='true';return this.isContentEditable||(!this.readOnly&&!this.disabled&&('value'in this));}`,
           [property],
+          property === "visible" ? "box" : "element",
         ),
       };
     }

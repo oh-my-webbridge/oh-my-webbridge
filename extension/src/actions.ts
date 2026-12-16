@@ -166,6 +166,8 @@ async function waitCondition(tabId: number, args: Args): Promise<boolean> {
         tabId,
         args.selector,
         "function(){return !!this.getClientRects().length&&getComputedStyle(this).visibility!=='hidden'}",
+        [],
+        "box",
       );
     } catch (error) {
       // A removed element whose @e reference has expired is hidden too; a wait
@@ -380,7 +382,7 @@ async function point(
           const result = await sendNode<{ quads: number[][] }>("DOM.getContentQuads");
           return { state, quad: result.quads[0] };
         },
-        "pointer",
+        "box",
       );
       reach = step.state;
       quad = step.quad;
@@ -1024,6 +1026,8 @@ async function run(command: Command, budget: Budget): Promise<object> {
           tabId,
           args.selector,
           "function(){this.scrollIntoView({block:'center',behavior:'instant'});return {success:true};}",
+          [],
+          "box",
         );
       const { direction, amount, x, y } = scrollArgs(args);
       await send(tabId, "Input.dispatchMouseEvent", {
@@ -1115,6 +1119,7 @@ async function run(command: Command, budget: Budget): Promise<object> {
       const render =
         !tab.active &&
         s.tabs.includes(tabId) &&
+        !args.expression &&
         (quietMs !== undefined || !!args.text || !!args.selector);
       if (render) await sendRoot(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true });
       try {
@@ -1211,6 +1216,8 @@ async function run(command: Command, budget: Budget): Promise<object> {
           tabId,
           args.selector,
           "function(){const r=this.getBoundingClientRect();return {x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height,scale:1};}",
+          [],
+          "box",
         );
       else if (args.fullPage) {
         const metrics = await send<{
