@@ -1110,20 +1110,28 @@ async function run(command: Command, budget: Budget): Promise<object> {
     case "wait": {
       const { quietMs, delayMs, hasOther } = validateWaitArgs(args);
       const stepBudget = waitBudget(budget, args.timeoutMs);
-      if (delayMs !== undefined) {
-        await waitPause(stepBudget, delayMs);
-        return { success: true };
-      }
-      if (quietMs === undefined) {
-        for (;;) {
-          const matched = await waitCheck(stepBudget, () => waitCondition(tabId, args));
-          if (matched !== (args.state === "hidden")) return { success: true };
-          await nextPoll(stepBudget);
+      // Hidden Chrome tabs can suspend requestAnimationFrame between a route
+      // change and its render. Let the page paint without activating its tab.
+      const render =
+        !tab.active &&
+        s.tabs.includes(tabId) &&
+        (quietMs !== undefined || !!args.text || !!args.selector);
+      if (render) await sendRoot(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true });
+      try {
+        if (delayMs !== undefined) {
+          await waitPause(stepBudget, delayMs);
+          return { success: true };
         }
-      }
-      const netIdle = await watchNetworkIdle(tabId);
-      const token = snowflake();
-      const installExpr = `(() => {
+        if (quietMs === undefined) {
+          for (;;) {
+            const matched = await waitCheck(stepBudget, () => waitCondition(tabId, args));
+            if (matched !== (args.state === "hidden")) return { success: true };
+            await nextPoll(stepBudget);
+          }
+        }
+        const netIdle = await watchNetworkIdle(tabId);
+        const token = snowflake();
+        const installExpr = `(() => {
         const store = (globalThis.__omwIdle ??= new Map());
         if (!store.has(${JSON.stringify(token)})) {
           const entry = { at: performance.now(), obs: null, observing: false };
@@ -1139,29 +1147,32 @@ async function run(command: Command, budget: Budget): Promise<object> {
         }
         return document.readyState === 'complete' && performance.now() - cur.at >= ${quietMs};
       })()`;
-      const cleanupExpr = `(() => {
+        const cleanupExpr = `(() => {
         const store = globalThis.__omwIdle;
         const cur = store?.get(${JSON.stringify(token)});
         cur?.obs?.disconnect();
         store?.delete(${JSON.stringify(token)});
       })()`;
-      try {
-        for (;;) {
-          const settled = await waitCheck(stepBudget, async () => {
-            if (!(await evaluate<boolean>(tabId, installExpr))) return false;
-            if (hasOther) {
-              const cond = await waitCondition(tabId, args);
-              if (cond === (args.state === "hidden")) return false;
-            }
-            const net = netIdle.state();
-            return net.inflight === 0 && Date.now() - net.lastActivity >= quietMs;
-          });
-          if (settled) return { success: true };
-          await nextPoll(stepBudget);
+        try {
+          for (;;) {
+            const settled = await waitCheck(stepBudget, async () => {
+              if (!(await evaluate<boolean>(tabId, installExpr))) return false;
+              if (hasOther) {
+                const cond = await waitCondition(tabId, args);
+                if (cond === (args.state === "hidden")) return false;
+              }
+              const net = netIdle.state();
+              return net.inflight === 0 && Date.now() - net.lastActivity >= quietMs;
+            });
+            if (settled) return { success: true };
+            await nextPoll(stepBudget);
+          }
+        } finally {
+          await evaluate(tabId, cleanupExpr).catch(() => {});
+          await netIdle.stop();
         }
       } finally {
-        await evaluate(tabId, cleanupExpr).catch(() => {});
-        await netIdle.stop();
+        if (render) await sendRoot(tabId, "Emulation.setFocusEmulationEnabled", { enabled: false });
       }
     }
     case "network":
