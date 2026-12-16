@@ -6,7 +6,7 @@ A reader copies a project folder from Chrome to Firefox. Both browsers show four
 
 ## Pick two profiles and a scope
 
-Select the source and destination independently in the extension. Require approval on each side for the categories and folders to compare. The daemon coordinates a read in each profile's own session using the [profile selection proposal](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/128). Show both aliases and the time of each read. Abort on an ambiguous pairing. If one profile goes offline, mark its categories unavailable.
+Select the source and destination independently in the extension. Require approval on each side for the categories and folders to compare. The daemon coordinates a read in each profile's own session using the [profile selection proposal](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/128). Show both aliases and the time of each read. Abort on an ambiguous pairing. If one profile goes offline, mark its categories unavailable. Bind the request's session to the source. Resolve the destination to a separate temporary task. Reject two aliases for the same pairing or a source that conflicts with an existing binding. Show a local review of the selected folders before either profile shares records.
 
 ```json
 {
@@ -22,11 +22,11 @@ Select the source and destination independently in the extension. Require approv
 }
 ```
 
-Read only the approved categories. Keep the source and destination grants independent. Limit a comparison to 5,000 items and 8 MiB per side. Report a truncated scan as incomplete. Cap result pages at 50 items or 64 KiB. Keep the comparison in local memory for five minutes and discard it when a grant or session ends.
+Read only the approved categories. Keep the source and destination grants independent. Limit a comparison to 5,000 items and 8 MiB per side. Report a truncated scan as incomplete. Cap result pages at 50 items or 64 KiB. Finish both reads before releasing the temporary task. Keep a frozen report in daemon memory for up to five minutes, bound to the calling session generation and both pairings. Discard it when the caller closes or either grant is withdrawn. Recheck both grants before returning each page. If a grant cannot be confirmed, withhold the page.
 
 ## Count what the reader can verify
 
-Compare records within the selected folders. Prefer confirmed bookmark pairs from [folder sync](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/130). For other entries, use exact addresses and relative folder paths. Preserve query strings and fragments during matching and hide them in the report. Treat ambiguous duplicate matches as unresolved. IDs belong to the browser that issued them.
+Compare records within the selected folders. With separate permission, prefer confirmed bookmark pairs from [folder sync](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/130). Use a confirmed pair only when both IDs still belong to the selected folders. For other links, match each unique exact address within corresponding relative paths once. Compare folder names under already matched parents. A different path alone cannot establish a move. Preserve query strings and fragments during matching and hide them in the report. Treat ambiguous duplicate matches as unresolved. IDs belong to the browser that issued them.
 
 | Category         | Comparison                                                             | What needs separate review                            |
 | ---------------- | ---------------------------------------------------------------------- | ----------------------------------------------------- |
@@ -36,7 +36,11 @@ Compare records within the selected folders. Prefer confirmed bookmark pairs fro
 | Reading list     | Address and read state when available on both sides                    | An unavailable list leaves coverage unknown           |
 | Site preferences | User-selected settings exposed by both browsers for the selected sites | A setting with different meanings in each browser     |
 
-Count each source record once as matched, different, missing, incompatible or unresolved. Count destination-only entries separately. Only report a record as missing when the destination scan finished. A category denied on either side has unknown coverage. Include the observed counts and the reason for any gap. A match confirms stored metadata. Opening a page, checking a file or testing an extension requires a separate user decision.
+Keep a revision for each side of a comparison. If a folder changes while it is being read, mark the scope incomplete. For a source without revisions, compare a second bounded read and label the result with the observed interval. Leave unstable records unresolved. Two profile reads can observe different moments.
+
+For a complete scan, classify each source record once as matched, different, missing, incompatible or unresolved. Reserve incompatible for a known browser limitation. A local file link awaiting a [directory check](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/137) is unresolved. Count unmatched destination entries separately. A record that could match either of two duplicates stays unresolved on both sides. Count each destination record at most once.
+
+Only report a missing record after a complete destination scan. Only report a destination-only record after a complete source scan. With partial coverage, mark affected totals unknown and return the observed counts and reason. A denied category has unknown coverage. A match confirms stored metadata. Opening a page, checking a file or testing an extension requires a separate user decision.
 
 ## Recheck after a transfer
 
@@ -57,8 +61,8 @@ For the four-entry example, two articles match. The third has a different title 
 }
 ```
 
-The report can hand selected differences to a separate bookmark preview or [workspace restore](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/132). Each operation checks its own grants and asks for approval. Reread both sides after the operation. If the source changed in the meantime, show which records changed and retire the old comparison. Keep the destination's personal note in the new report.
+A user can take selected differences to a separate bookmark preview or [workspace copy and restore](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/132). Resolve the selection again by profile and revision. The receiving operation builds its own plan and asks for approval. A report ID cannot authorize writes or navigation. Reread both sides after the operation. If the source changed in the meantime, show which records changed and retire the old comparison. Keep the destination's personal note in the new report.
 
 ## Acceptance cases
 
-Run the example in both directions. Add a second copy of an article in another folder and move a bookmark between reads. Deny one category, stop a scan early and disconnect the destination. Check that each gap remains visible and that a report alone creates no tabs, changes no settings and writes no records to either browser.
+Run the example in both directions. Add a second copy of an article in another folder and move a bookmark between reads. Deny one category, stop a scan early and disconnect the destination. Check that each gap remains visible and that a report alone creates no tabs, changes no settings and writes no records to either browser. Stop the source scan before the personal note could be matched. Its destination-only status must now be unknown. Revoke the destination grant between report pages and verify the next page is withheld.
