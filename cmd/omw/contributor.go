@@ -32,6 +32,7 @@ func knownAction(name string) bool {
 		"close_tab", "close_session", "window_new", "snapshot", "read_page", "find", "get", "is",
 		"locate", "click", "dblclick", "mouse_click", "hover", "drag", "fill", "check", "uncheck",
 		"focus", "scroll", "select_option", "key_type", "send_keys", "wait", "frame", "batch",
+		"keyboard", "mouse", "dialog_status",
 		"evaluate", "console", "network", "cookies", "storage", "dialog", "upload", "download",
 		"screenshot", "save_as_pdf", "emulate", "preset", "cdp", "cdp_attach", "cdp_detach",
 		"list_targets", "artifact_read", "artifact_close":

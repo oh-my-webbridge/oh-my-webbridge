@@ -109,6 +109,24 @@ func TestContributorReports(t *testing.T) {
 	if err != nil || len(l.Reports) != 1 || l.Reports[bridge.Version+"/click/silent_miss"] != 8 || len(l.Calls) != 0 {
 		t.Fatalf("reports: %+v, %v", l, err)
 	}
+	for _, action := range []string{"keyboard", "mouse", "dialog_status"} {
+		if err := report(action, "timeout"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var stats bytes.Buffer
+	if err := contributorCommand(dir, []string{"stats"}, &stats); err != nil {
+		t.Fatal(err)
+	}
+	var summary struct{ Reports map[string]int }
+	if err := json.Unmarshal(stats.Bytes(), &summary); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"keyboard", "mouse", "dialog_status"} {
+		if summary.Reports[bridge.Version+"/"+action+"/timeout"] != 1 {
+			t.Fatalf("missing separate count for %s: %s", action, stats.String())
+		}
+	}
 }
 
 func TestContributorBatchFailure(t *testing.T) {
