@@ -405,6 +405,7 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 		replyError(w, cmd.ID, err)
 		return
 	}
+	w.Header().Set("X-Omw-Browser", target)
 	if !recovery(cmd.Action) {
 		select {
 		case s.ordinary[target] <- struct{}{}:

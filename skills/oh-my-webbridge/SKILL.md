@@ -61,6 +61,12 @@ After a submission, a missing acknowledgement or a site's retry button leaves th
 - `stale_ref`: take a new snapshot of the intended frame.
 - `no_tab` or `tab_missing`: for a closed task page, use another held tab or open a new page. For a failed lookup, confirm the intended tab. On `busy`, reduce concurrency.
 
+## Report a recurring failure
+
+If the same action failed twice or required an `evaluate` workaround, check `omw contributor status`. Leave the setting unchanged unless the user asks. When enabled, use `omw stats` and the [CLI reference](references/reference/cli.mdx#contributor-mode) to choose a symptom for `omw report-issue`. Record it once per incident. Never repeat a write to gather evidence.
+
+The command prints a local draft. Add a minimal example with invented inputs, the expected result and a comparison that narrowed down the failure. Omit URLs, session names, identifiers, page data and raw logs. Search existing issues first and get the user's approval before publishing.
+
 ## Browser-specific work
 
 - **Firefox.** Use [Firefox permissions and action support](references/firefox.mdx) for `unsupported` or `restricted_tab`. Page reading, `get` and `is` work without enabling user scripts. Verify clicks on the page. Keep the user's chosen browser and login. Report an unavailable operation when it requires a different profile.
