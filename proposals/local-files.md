@@ -1,0 +1,53 @@
+# Repair bookmarks after moving local files
+
+Design proposal for the extension and local daemon
+
+A reader moves a collection of manuals into an archive. The bookmarks still point to the old directory. Two editions share the filename `guide.pdf`. The reader needs to see why a particular file might be the right one before changing the bookmark.
+
+## Select the files to check
+
+The user picks a bookmark folder in the extension and grants access to a local directory through a trusted host file picker. A second directory needs a separate grant. The picker returns a short-lived directory ID to the task. Only the local review screen displays absolute paths.
+
+```json
+{
+  "session": "manuals",
+  "action": "local_bookmarks",
+  "args": { "cmd": "inspect", "folderId": "b4", "directoryId": "r2" }
+}
+```
+
+The worker selects local file bookmarks in the folder. The daemon checks the original path only if it falls inside an approved directory. Distinguish missing files from denied access, unavailable volumes and paths outside the grant. If a drive is offline, the reader can reconnect it before choosing a replacement. A matching filename elsewhere cannot establish that the original is gone.
+
+Keep the directory grant local to this profile and session. Expire it after ten minutes, on cancellation or when the session ends. Recheck the grant before returning results and again before applying a change. Keep filenames, absolute paths and file contents out of logs.
+
+## Show why a candidate matched
+
+The daemon can consult a move record the user selects or look for files inside the approved archive. Use the operating system's file URL handling. Check resolved paths against the selected roots. Skip links to other directories, network shares, special files and unreadable entries. Inspect up to 5,000 directory entries and return up to five candidates per bookmark. Report an incomplete scan and let the user narrow the directory.
+
+| Evidence                                                     | Review screen                                                                                        |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| A selected move record maps the old path to an existing file | Show the recorded move and verify that the destination still exists.                                 |
+| A saved digest matches a candidate                           | Label the content match only if the user authorized reading the candidate and a prior digest exists. |
+| Only names, sizes or dates match                             | Display the candidates together. Leave the selection empty.                                          |
+
+Do not open a document to infer its subject. A move record can be stale. Show the path and evidence at the time of approval, including a choice to leave the link unchanged.
+
+## Confirm a replacement
+
+```json
+{
+  "session": "manuals",
+  "action": "local_bookmarks",
+  "args": { "cmd": "preview", "bookmarkId": "b7", "candidateId": "c3" }
+}
+```
+
+Bind both IDs to the inspection and its grants. Require the user to select the file in the local review screen. Show the old and new locations, including any page fragment, and explain that browser sync may copy the local address to another device. Give the user the option to copy the new address locally if the browser cannot edit this kind of bookmark.
+
+Reuse the approval and recovery steps in the [bookmark proposal](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/130). This action needs specific permission to replace a local file URL. An ordinary web bookmark edit accepts HTTP(S) addresses only.
+
+Immediately before writing, check that the original volume is still available and the old file is still missing within an approved directory. Recheck the bookmark ID and URL, the selected file's identity and its location within the grant. Stop if a check fails or the source state is unknown. Replace only the approved address. Read back the title, folder, position and URL. A lost reply requires inspection of that bookmark before another attempt. Report address verification separately from opening the document.
+
+## Acceptance cases
+
+Use two editions with the same basename and a filename containing spaces and non-Latin characters. Recover a link ending in `#page=7` and check that the page reference survives. Unmount the source volume, revoke directory access and move the candidate after review in separate runs. Each case should leave the original link intact. Compare the browser's ability to update a file URL in disposable Chrome and Firefox profiles.
