@@ -18,7 +18,7 @@ A reader remembers the title of a paper but cannot remember whether they saved i
 }
 ```
 
-Require a trimmed query of 1–256 characters and an explicit, nonempty source set. Limit results to 1–50 rows, default 10. Optional exact hostname and UTC date bounds narrow the request. Reject unsupported filters per source. A matching title never overrides a failed hostname check.
+Require a query of 1–256 Unicode code points after trimming and an explicit, nonempty set of sources. Return 1–50 rows per page, default 10, or an empty list when nothing matches. Apply exact hostname and UTC date filters before grouping results. Reject unsupported filters per source. If a row lacks a required field, exclude it and report the gap for that source.
 
 ```json
 {
@@ -26,6 +26,7 @@ Require a trimmed query of 1–256 characters and an explicit, nonempty source s
     {
       "title": "Orchards",
       "url": "https://example.org/field",
+      "shortened": false,
       "matches": [
         { "source": "bookmarks", "id": "b4" },
         { "source": "tabs", "id": "t8" }
@@ -71,6 +72,10 @@ Use only the selected profile's browser APIs. Exclude private windows, internal 
 
 Resolve a selected reference in the same session while its snapshot is live. Recheck the source record before returning details. If the tab navigated or the entry disappeared, return `stale_result`. A result can point to a visit, a saved link and an open tab at once. Require a specific source for the next operation.
 
+For a download, the caller passes the search reference to [download source lookup](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/133) as `searchRef`. The worker resolves it from the live search snapshot, checks download inventory access and compares the original record again. An expired snapshot or a different session generation returns `stale_result`. Never match a replacement by filename. History access for search covers only the search query.
+
+Two results can display the same shortened address. Keep their references separate and show the full destination in the extension before the user selects one. Withhold the address if the source grant expired.
+
 Keep source-specific operations separate from search. A history detail can list visits to one selected address in the original interval. A reading list detail can show when a link was saved. Adding a link, setting an explicit read state or removing an entry would require a separate edit grant and confirmation of the exact address. Read back the resulting state after each write. A lost reply requires inspection before another change.
 
 ## Suggest pages to bookmark
@@ -87,7 +92,7 @@ A dashboard refreshed 80 times on Monday can outrank a guide opened on six diffe
 
 Require the user to enable suggestions and grant both history and bookmark access in the selected profile. The extension computes the list locally. Return only the selected candidates, their distinct day counts and the interval covered. Keep the visit log in the browser.
 
-Count the last 1–90 complete calendar days in the local time zone captured at the start of the scan. Exclude today. Count each address once per day, even across a clock change. Rank by days visited, then latest visit and finally address. A visit establishes activity. It cannot establish intent.
+Default to 30 days, a minimum of three distinct days and ten rows. Require integer values with `1 <= minDays <= days <= 90` and `1 <= limit <= 20`. Count the requested number of complete calendar days in the local time zone captured at the start of the scan. Exclude today. Count each address once per day, even across a clock change. Rank by days visited, then latest visit and finally address. A visit establishes activity. It cannot establish intent.
 
 Use exact HTTP(S) addresses. Skip URLs with credentials, queries or fragments and allow users to exclude sites. Keep a site's home page and a frequently visited tool on that site separate. Exclude exact matches anywhere in the accessible bookmark tree. Only show a proposed folder if the user enabled path access. A folder containing other pages from the same host is a suggestion the user can change.
 
@@ -97,7 +102,7 @@ Inspect at most 200 candidate addresses, 5,000 visit records and 2,000 bookmark 
 
 Use a seven-day sample with a three-day minimum. Give the dashboard 80 visits on one day, a guide six visits on six days and a saved page visits on all seven days. Only the guide qualifies. Save it from another window before accepting the suggestion. A fresh membership check must drop it from the edit preview.
 
-Pass selected addresses to the [bookmark review](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/130) only after the user chooses a folder. Dismissing a suggestion leaves history and bookmarks unchanged.
+Give each suggestion a reference valid for 60 seconds in the originating session. After the user chooses a folder, pass the selected reference to [bookmark review](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/130). Recheck both grants, the exact address and bookmark coverage. If another window already saved the page, omit that edit. Dismissing a suggestion leaves history and bookmarks unchanged.
 
 ## Implementation checks
 
