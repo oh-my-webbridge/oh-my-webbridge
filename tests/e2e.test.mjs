@@ -379,6 +379,41 @@ test(
       );
       await call("click", { selector: ref });
       assert.equal(await value("globalThis.clicks"), 3);
+      await value(`{
+        const label = document.createElement('span');
+        label.id = 'option-label';
+        label.textContent = 'Choose item';
+        label.onclick = event => { globalThis.chosen = event.isTrusted };
+        document.body.prepend(label);
+      }`);
+      const labelRef = (await call("snapshot", { compact: false })).tree.match(
+        /(@e\S+) StaticText "Choose item"/u,
+      )?.[1];
+      assert.ok(labelRef);
+      await call("click", { selector: labelRef });
+      assert.equal(await value("globalThis.chosen"), true);
+      await value("document.querySelector('#option-label').remove()");
+      await assert.rejects(call("click", { selector: labelRef }), { code: "stale_ref" });
+      await value(`{
+        const panel = document.createElement('main');
+        panel.textContent = 'Previous view';
+        document.body.append(panel);
+        addEventListener('hashchange', () => {
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            panel.textContent = 'Destination view';
+          }));
+        }, { once: true });
+        location.hash = 'destination';
+      }`);
+      await call("wait", { text: "Destination view", timeoutMs: 3000 });
+      assert.equal(await value("document.querySelector('main').innerText"), "Destination view");
+      assert.deepEqual(
+        await worker.evaluate(async () =>
+          (await chrome.tabs.query({ active: true, lastFocusedWindow: true })).map((tab) => tab.id),
+        ),
+        activeBefore,
+      );
+      await value("document.querySelector('main').remove(); history.replaceState(null, '', '/')");
       await call("fill", { selector: "#name", value: "Avery · 测试" });
       assert.equal(await value("document.querySelector('#name').value"), "Avery · 测试");
       await call("fill", { selector: "#notes", value: "line one\nline two" });
