@@ -73,6 +73,32 @@ Resolve a selected reference in the same session while its snapshot is live. Rec
 
 Keep source-specific operations separate from search. A history detail can list visits to one selected address in the original interval. A reading list detail can show when a link was saved. Adding a link, setting an explicit read state or removing an entry would require a separate edit grant and confirmation of the exact address. Read back the resulting state after each write. A lost reply requires inspection before another change.
 
+## Suggest pages to bookmark
+
+A dashboard refreshed 80 times on Monday can outrank a guide opened on six different days. For a bookmark suggestion, count the days. Use a separate read-only action so a caller can ask for suggestions without changing the query rules above.
+
+```json
+{
+  "session": "reading",
+  "action": "bookmark_suggestions",
+  "args": { "days": 30, "minDays": 3, "limit": 10 }
+}
+```
+
+Require the user to enable suggestions and grant both history and bookmark access in the selected profile. The extension computes the list locally. Return only the selected candidates, their distinct day counts and the interval covered. Keep the visit log in the browser.
+
+Count the last 1–90 complete calendar days in the local time zone captured at the start of the scan. Exclude today. Count each address once per day, even across a clock change. Rank by days visited, then latest visit and finally address. A visit establishes activity. It cannot establish intent.
+
+Use exact HTTP(S) addresses. Skip URLs with credentials, queries or fragments and allow users to exclude sites. Keep a site's home page and a frequently visited tool on that site separate. Exclude exact matches anywhere in the accessible bookmark tree. Only show a proposed folder if the user enabled path access. A folder containing other pages from the same host is a suggestion the user can change.
+
+Inspect at most 200 candidate addresses, 5,000 visit records and 2,000 bookmark nodes per scan. Return up to 20 rows. Flag incomplete history and label counts as lower bounds. If bookmark coverage is incomplete, withhold unverified candidates. If either grant is revoked, discard the result. Offer a narrower history interval when the history scan hits its limit.
+
+### Check the ranking
+
+Use a seven-day sample with a three-day minimum. Give the dashboard 80 visits on one day, a guide six visits on six days and a saved page visits on all seven days. Only the guide qualifies. Save it from another window before accepting the suggestion. A fresh membership check must drop it from the edit preview.
+
+Pass selected addresses to the [bookmark review](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/130) only after the user chooses a folder. Dismissing a suggestion leaves history and bookmarks unchanged.
+
 ## Implementation checks
 
 Start with bookmarks and tabs, then add history, downloads and the reading list independently. Test the same fixture in both browsers with separate grants. Cover matching titles across two windows, duplicate URLs, two addresses differing only by fragment, a download with a private path and an unavailable source. Revoke a grant during paging and check that cached rows become inaccessible. Verify that a search leaves the focused window, session tab set and every source record unchanged.
