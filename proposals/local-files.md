@@ -6,23 +6,28 @@ A reader moves a collection of manuals into an archive. The bookmarks still poin
 
 ## Select the files to check
 
-The user picks a bookmark folder in the extension and grants access to a local directory through a trusted host file picker. A second directory needs a separate grant. The picker returns a short-lived directory ID to the task. Only the local review screen displays absolute paths.
+The user picks a bookmark folder in the extension and grants access to a local directory through a trusted host file picker. If the old and new locations are in different directories, ask the user to select each one. The same directory may serve both roles. The picker returns a short-lived directory ID to the task. Only the local review screen displays absolute paths.
 
 ```json
 {
   "session": "manuals",
   "action": "local_bookmarks",
-  "args": { "cmd": "inspect", "folderId": "b4", "directoryId": "r2" }
+  "args": {
+    "cmd": "inspect",
+    "folderId": "b4",
+    "sourceDirectoryId": "r1",
+    "searchDirectoryId": "r2"
+  }
 }
 ```
 
-The worker selects local file bookmarks in the folder. The daemon checks the original path only if it falls inside an approved directory. Distinguish missing files from denied access, unavailable volumes and paths outside the grant. If a drive is offline, the reader can reconnect it before choosing a replacement. A matching filename elsewhere cannot establish that the original is gone.
+The worker selects local file bookmarks in the folder under the profile's bookmark read grant. Send local addresses only to the paired daemon. Return an inspection ID, opaque bookmark and candidate IDs, match reasons and coverage to the caller. The daemon checks the original path only if it falls inside the source directory. Distinguish missing files from denied access, unavailable volumes and paths outside the grant. If a drive is offline, the reader can reconnect it before choosing a replacement. A matching filename elsewhere cannot establish that the original is gone.
 
 Keep the directory grant local to this profile and session. Expire it after ten minutes, on cancellation or when the session ends. Recheck the grant before returning results and again before applying a change. Keep filenames, absolute paths and file contents out of logs.
 
 ## Show why a candidate matched
 
-The daemon can consult a move record the user selects or look for files inside the approved archive. Use the operating system's file URL handling. Check resolved paths against the selected roots. Skip links to other directories, network shares, special files and unreadable entries. Inspect up to 5,000 directory entries and return up to five candidates per bookmark. Report an incomplete scan and let the user narrow the directory.
+The daemon can consult a move record the user selects or look for files inside the approved archive. Use the operating system's file URL handling. Check resolved paths against the selected roots. Skip links to other directories, network shares, special files and unreadable entries. Inspect at most 2,000 bookmark nodes and 5,000 directory entries per inspection and return up to five candidates per bookmark. Count skipped and inaccessible entries separately. Report an incomplete scan and let the user narrow the directory.
 
 | Evidence                                                     | Review screen                                                                                        |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
@@ -30,7 +35,7 @@ The daemon can consult a move record the user selects or look for files inside t
 | A saved digest matches a candidate                           | Label the content match only if the user authorized reading the candidate and a prior digest exists. |
 | Only names, sizes or dates match                             | Display the candidates together. Leave the selection empty.                                          |
 
-Do not open a document to infer its subject. A move record can be stale. Show the path and evidence at the time of approval, including a choice to leave the link unchanged.
+Do not open a document to infer its subject. A move record can be stale. Show the path and evidence at the time of approval, including a choice to leave the link unchanged. A digest check requires a separate choice for a specific file in the review screen. Show its size before reading. Stop when the grant expires or the file changes. Keep digest values local and discard them when the inspection ends.
 
 ## Confirm a replacement
 
@@ -38,16 +43,16 @@ Do not open a document to infer its subject. A move record can be stale. Show th
 {
   "session": "manuals",
   "action": "local_bookmarks",
-  "args": { "cmd": "preview", "bookmarkId": "b7", "candidateId": "c3" }
+  "args": { "cmd": "preview", "inspectionId": "i2", "bookmarkId": "b7", "candidateId": "c3" }
 }
 ```
 
-Bind both IDs to the inspection and its grants. Require the user to select the file in the local review screen. Show the old and new locations, including any page fragment, and explain that browser sync may copy the local address to another device. Give the user the option to copy the new address locally if the browser cannot edit this kind of bookmark.
+Bind the selection to one inspection, its session generation and both directory grants. Reject a candidate from another inspection even if its filename matches. Require the user to select the file in the local review screen. Build the new file URL from the chosen file and preserve the original fragment. Show the old and new locations, including any page fragment, and explain that browser sync may copy the local address to another device. Give the user the option to copy the new address locally if the browser cannot edit this kind of bookmark.
 
-Reuse the approval and recovery steps in the [bookmark proposal](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/130). This action needs specific permission to replace a local file URL. An ordinary web bookmark edit accepts HTTP(S) addresses only.
+Reuse the approval and recovery steps in the [bookmark proposal](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/130). This action needs specific permission to replace a local file URL. An ordinary web bookmark edit accepts HTTP(S) addresses only. Use the same profile reservation as folder sync. Invalidate any outstanding sync or restore preview covering the changed bookmark. Keep file addresses out of cross-browser copies. A [migration report](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/138) may flag a local link for review but cannot confer directory access.
 
 Immediately before writing, check that the original volume is still available and the old file is still missing within an approved directory. Recheck the bookmark ID and URL, the selected file's identity and its location within the grant. Stop if a check fails or the source state is unknown. Replace only the approved address. Read back the title, folder, position and URL. A lost reply requires inspection of that bookmark before another attempt. Report address verification separately from opening the document.
 
 ## Acceptance cases
 
-Use two editions with the same basename and a filename containing spaces and non-Latin characters. Recover a link ending in `#page=7` and check that the page reference survives. Unmount the source volume, revoke directory access and move the candidate after review in separate runs. Each case should leave the original link intact. Compare the browser's ability to update a file URL in disposable Chrome and Firefox profiles.
+Use two editions with the same basename and a filename containing spaces and non-Latin characters. Recover a link ending in `#page=7` and check that the page reference survives. Unmount the source volume, revoke directory access and move the candidate after review in separate runs. Each case should leave the original link intact. Compare the browser's ability to update a file URL in disposable Chrome and Firefox profiles. Inspect a second folder in the same session and try the first folder's candidate in that preview. Revoke the source grant while the search grant remains active. Both attempts must leave the bookmark unchanged.
