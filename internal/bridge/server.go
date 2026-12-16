@@ -340,6 +340,8 @@ type commandBody struct {
 	TimeoutMS *int `json:"timeoutMs"`
 }
 
+var actionName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+
 func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 	// Every command holds an admitted slot while its body is read and it runs.
 	// Once its browser is resolved, an ordinary command also needs one of that
@@ -366,7 +368,12 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, 400, Reply{Error: &Fault{"invalid_request", "expected one JSON object"}})
 		return
 	}
-	if !validSession(cmd.Session) || cmd.Action == "" {
+	discovery := cmd.Action == "capabilities"
+	if discovery && (cmd.Session != "" || cmd.Browser == "") {
+		jsonOut(w, 400, Reply{Error: &Fault{"invalid_request", "capabilities requires a browser and no session"}})
+		return
+	}
+	if (!discovery && !validSession(cmd.Session)) || cmd.Action == "" {
 		jsonOut(w, 400, Reply{Error: &Fault{"invalid_request", "action and session (1–96 letters, digits, _, ., -) required"}})
 		return
 	}
@@ -388,6 +395,17 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(cmd.Args) == 0 {
 		cmd.Args = json.RawMessage(`{}`)
+	}
+	discoveryLimit := 64 << 10
+	if discovery {
+		var query map[string]string
+		if err := json.Unmarshal(cmd.Args, &query); err != nil || query == nil || (len(query) > 0 && (len(query) != 1 || !actionName.MatchString(query["action"]))) {
+			jsonOut(w, 400, Reply{ID: cmd.ID, Error: &Fault{"invalid_args", "expected an optional action name"}})
+			return
+		}
+		if len(query) == 1 {
+			discoveryLimit = 32 << 10
+		}
 	}
 	artifact := cmd.Action == "screenshot" || cmd.Action == "save_as_pdf"
 	if artifact {
@@ -434,7 +452,18 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(cmd.TimeoutMS)*time.Millisecond)
 	defer cancel()
-	result, err := s.Hub.CallResolved(ctx, target, cmd)
+	var result json.RawMessage
+	if discovery {
+		result, err = s.Hub.CallBrowser(ctx, target, cmd)
+		if err != nil && fault(err).Code == "discovery_unavailable" {
+			result, err = json.Marshal(map[string]string{"browser": target, "state": "unknown"})
+		}
+		if len(result) > discoveryLimit {
+			err = &Fault{"result_too_large", "capability response exceeds the query limit"}
+		}
+	} else {
+		result, err = s.Hub.CallResolved(ctx, target, cmd)
+	}
 	if err == nil && artifact {
 		result, err = s.saveArtifact(ctx, target, cmd, result)
 	}

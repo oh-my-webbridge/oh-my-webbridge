@@ -176,6 +176,89 @@ test(
       );
     });
 
+    await step("discover both workers before choosing a session", async () => {
+      const tabsBefore = [
+        context.pages().length,
+        (await firefox.send("browsingContext.getTree", { maxDepth: 0 })).contexts.length,
+      ];
+      for (const browser of ["chrome", "firefox"]) {
+        const query = async (args = {}) => {
+          const reply = await daemon.command({ browser, action: "capabilities", args });
+          assert.equal(reply.status, 200, JSON.stringify(reply.error));
+          assert.equal(reply.result.browser, browser);
+          return reply.result;
+        };
+        const { actions } = await query();
+        const evaluation = await query({ action: "evaluate" });
+        assert.deepEqual(evaluation.args.required, ["code"]);
+        assert.equal(actions.find((row) => row.action === "evaluate").state, evaluation.state);
+        assert.equal(evaluation.batch, true);
+        assert.equal((await query({ action: "screenshot" })).batch, false);
+        assert.equal(
+          (await query({ action: "cdp" })).state,
+          browser === "chrome" ? "available" : "unsupported",
+        );
+        assert.equal((await query({ action: "missing_action" })).state, "unsupported");
+        assert.equal((await query({ action: "close_tab" })).scope, "owned_tab");
+        assert.equal((await query({ action: "navigate" })).args.required, undefined);
+        const network = await query({ action: "network" });
+        assert.deepEqual(
+          network.subcommands.find((s) => s.cmd === "start").permissions,
+          browser === "firefox" ? ["<all_urls>"] : [],
+        );
+        if (browser === "chrome") {
+          assert.equal(
+            (await query({ action: "upload" })).state,
+            (await worker.evaluate(() => chrome.extension.isAllowedFileSchemeAccess()))
+              ? "available"
+              : "needs_permission",
+          );
+        }
+        assert.equal(
+          (await daemon.command({ browser, action: "capabilities", args: { action: "" } })).error
+            .code,
+          "invalid_args",
+        );
+        const { stdout } = await promisify(execFile)(
+          resolve("dist/omw"),
+          ["capabilities", "--browser", browser, "evaluate"],
+          { env: { ...process.env, OMW_HOME: join(dir, "home") } },
+        );
+        assert.deepEqual(JSON.parse(stdout).result, evaluation);
+        if (browser === "firefox") {
+          assert.deepEqual(evaluation.permissions, ["userScripts"]);
+          assert.equal(Object.hasOwn(evaluation.args.properties, "contextId"), false);
+          assert.equal(
+            (await query({ action: "history" })).args.properties.cmd.enum.includes("list"),
+            false,
+          );
+        }
+      }
+      assert.deepEqual(
+        [
+          context.pages().length,
+          (await firefox.send("browsingContext.getTree", { maxDepth: 0 })).contexts.length,
+        ],
+        tabsBefore,
+      );
+    });
+
+    await step("batch rejects discovery before opening a tab", async () => {
+      for (const browser of ["chrome", "firefox"]) {
+        const session = "batch-" + browser;
+        const result = await command(
+          session,
+          "batch",
+          { steps: [{ action: "navigate", args: { url: site.url } }, { action: "capabilities" }] },
+          browser,
+        );
+        assert.equal(result.error.code, "invalid_args");
+        assert.equal(inChrome(site.url), false);
+        assert.equal(await inFirefox(site.url), false);
+        await call(session, "close_session", {}, browser);
+      }
+    });
+
     await step("an explicit browser binds the session to it", async () => {
       await call("fx", "navigate", { url: `${site.url}?fx=1` }, "firefox");
       await opensIn(`${site.url}?fx=1`, "firefox");

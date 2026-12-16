@@ -36,7 +36,13 @@ export async function connect(session: string, options: { browser?: Browser } = 
     const response = await fetch(`http://${config.address}/command`, {
       method: "POST",
       headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ session, action, args, timeoutMs, ...(browser ? { browser } : {}) }),
+      body: JSON.stringify({
+        session: action === "capabilities" ? undefined : session,
+        action,
+        args,
+        timeoutMs,
+        browser,
+      }),
       signal: options.signal
         ? AbortSignal.any([options.signal, AbortSignal.timeout(timeoutMs + 5000)])
         : AbortSignal.timeout(timeoutMs + 5000),
@@ -59,6 +65,7 @@ export async function connect(session: string, options: { browser?: Browser } = 
     session,
     browser,
     call,
+    capabilities: (action?: string) => call("capabilities", action === undefined ? {} : { action }),
     navigate: (url: string, newTab = false) =>
       call<{ tabId: number; url: string }>("navigate", { url, newTab }),
     preset: (

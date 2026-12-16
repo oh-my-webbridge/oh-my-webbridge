@@ -55,6 +55,8 @@ omw connection                  print the private token, the key fingerprints an
                                 the encryption of each extension connection
 omw call [--browser chrome|firefox] [--timeout-ms N] SESSION ACTION [JSON|-]
                                 run one action (read JSON from stdin with -)
+omw capabilities --browser chrome|firefox [ACTION]
+                                inspect a browser before starting a session
 omw service install             start the daemon at login (launchd, systemd or the
                                 Windows Run key) and start it now
 omw service uninstall           remove the login entry and stop the daemon
@@ -154,6 +156,24 @@ instead, or OMW_UPDATE=off to stop checking.`)
 		return request(c, "POST", "/shutdown", nil)
 	case "start":
 		return start(c)
+	case "capabilities":
+		flags := flag.NewFlagSet("capabilities", flag.ContinueOnError)
+		browser := flags.String("browser", "", "chrome or firefox")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if (*browser != bridge.Chrome && *browser != bridge.Firefox) || flags.NArg() > 1 {
+			return errors.New("usage: omw capabilities --browser chrome|firefox [ACTION]")
+		}
+		query := map[string]string{}
+		if flags.NArg() == 1 {
+			query["action"] = flags.Arg(0)
+		}
+		body, err := json.Marshal(map[string]any{"browser": *browser, "action": "capabilities", "args": query})
+		if err != nil {
+			return err
+		}
+		return request(c, "POST", "/command", body)
 	case "call":
 		cmd, err := callCommand(args[1:], os.Stdin)
 		if err != nil {

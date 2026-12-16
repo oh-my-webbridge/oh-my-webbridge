@@ -62,6 +62,7 @@ type link struct {
 	browser          string
 	version          string
 	extensionVersion string
+	discovery        int
 	filtersSHA256    string
 	adblock          bool
 	conn             *websocket.Conn
@@ -334,6 +335,7 @@ func pushFiltersFrame(l *link, sha256 string, payload []byte) {
 func (h *Hub) Attach(ctx context.Context, c *websocket.Conn, browser string, peer Packet, seal *sealer, offer int) error {
 	adblock := peer.Adblock != nil && *peer.Adblock
 	l := &link{browser: browser, version: peer.BrowserVersion, extensionVersion: peer.ExtensionVersion, filtersSHA256: peer.FiltersSHA256, adblock: adblock, conn: c, seal: seal, closed: make(chan struct{})}
+	l.discovery = peer.Discovery
 	h.mu.Lock()
 	if h.links[browser] != nil {
 		h.mu.Unlock()
@@ -617,6 +619,9 @@ func rerouted(session, resolved, now string, bound bool) *Fault {
 func (h *Hub) CallBrowser(ctx context.Context, browser string, cmd Command) (json.RawMessage, error) {
 	return h.call(ctx, cmd, false, func() (*link, error) {
 		if l := h.live(browser); l != nil {
+			if cmd.Action == "capabilities" && l.discovery != 1 {
+				return nil, &Fault{"discovery_unavailable", "extension does not advertise capability discovery"}
+			}
 			return l, nil
 		}
 		return nil, offline(browser)

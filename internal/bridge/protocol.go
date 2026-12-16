@@ -44,6 +44,7 @@ type Packet struct {
 	Browser          string   `json:"browser,omitempty"`
 	BrowserVersion   string   `json:"browserVersion,omitempty"`
 	ExtensionVersion string   `json:"extensionVersion,omitempty"`
+	Discovery        int      `json:"discovery,omitempty"`
 	DaemonVersion    string   `json:"daemonVersion,omitempty"`
 	Sessions         []string `json:"sessions,omitempty"`
 	FiltersSHA256    string   `json:"filtersSha256,omitempty"`
