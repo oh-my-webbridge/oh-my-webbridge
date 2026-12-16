@@ -37,13 +37,41 @@ Ship mute and unmute first, with an explicit target value. Add discard after bot
 
 The following extensions to this design each need a separate setting, a capability result and a review of browser support. Granting tab controls leaves all three off.
 
-| Tool       | First release                                                                                                                                                                                | Later work                                                                                                                                                                         |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Downloads  | List up to 25 records with basename, progress, state and timestamp. Hide local paths. Distinguish the existing [download action](../docs/content/docs/reference/actions.mdx) from inventory. | Pause or resume a selected transfer after checking its current state. Require confirmation before cancellation. Keep file deletion outside the action.                             |
-| Site data  | Report origin, storage category, measurement scope and whether a size is an estimate. Cover only the selected origin of a held page.                                                         | Preview clearing an explicit category for one origin. If the browser can only clear a wider scope, reject the operation. Explain sign-out and local data loss before confirmation. |
-| Extensions | Show the user a local inventory with name, version, enabled state and declared permissions where supported.                                                                                  | Let the user select entries for a private export or compare two exports. Omit internal identifiers and update URLs by default. Keep enablement and removal in browser settings.    |
+| Tool       | First release                                                                                                                                                                           | Later work                                                                                                                                                                         |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Downloads  | List up to 25 records with opaque ID, basename, size when known, progress, state and time. Hide paths. Keep the [download action](../docs/content/docs/reference/actions.mdx) separate. | Pause or resume a selected transfer after checking its current state. Require confirmation before cancellation. Keep file deletion outside the action.                             |
+| Site data  | Report origin, storage category, measurement scope and whether a size is an estimate. Cover only the selected origin of a held page.                                                    | Preview clearing an explicit category for one origin. If the browser can only clear a wider scope, reject the operation. Explain sign-out and local data loss before confirmation. |
+| Extensions | Show the user a local inventory with name, version, enabled state and declared permissions where supported.                                                                             | Let the user select entries for a private export or compare two exports. Omit internal identifiers and update URLs by default. Keep enablement and removal in browser settings.    |
 
 Cap inventory replies at 64 KiB. Bind pagination to a profile and the current grant. Omit filenames, extension lists and site details from logs. Provide a local clear control for cached observations. Separate browser-wide observations from metrics measured on an individual page.
+
+## Trace a download to its source
+
+Two editions of a manual can both arrive as `guide.pdf`. Let the user select a download by its time and size, then ask which page offered it. A [personal search](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/129) result can supply the same selection after the worker rechecks it.
+
+```json
+{
+  "session": "reading",
+  "action": "downloads",
+  "args": { "cmd": "source", "id": "d7", "includeHistory": false }
+}
+```
+
+Resolve the opaque ID within the current profile, session and inventory snapshot. Require download access again. Return `stale_result` if the record disappeared or changed. Keep the local path and file contents private.
+
+Distinguish three pieces of evidence.
+
+- The transfer URL identifies the file request recorded by the browser. It may point to a temporary address.
+- The recorded referrer can point to an intermediate page. Return it separately from the transfer URL.
+- Nearby visits are candidates. Only include them with `includeHistory: true` and a separate history grant. Consider up to 100 visits in the ten minutes before the download started. Return at most three that match the recorded host or filename, with the reason and time difference.
+
+Show HTTP(S) origins by default. The extension can reveal a selected address for review before opening it. Omit private records, credentials and local files. Keep query strings and fragments out of the response. Looking up a source must never request the file again.
+
+With no recorded referrer, return `referrer: null` even if one nearby visit matches. Report the history lookup as skipped, denied, limited or complete. Missing evidence leaves the source page unknown. A renamed file can be compared with its original download record only when the user can identify that record.
+
+### Check the evidence
+
+Download two files named `guide.pdf` from separate editions. Give the first a recorded referrer and the second only a nearby visit. Select the second record with `includeHistory: true`. The first edition's referrer must stay out of the result. Revoke history access and repeat with a fresh selection. The transfer details remain available, with the history lookup marked denied. Verify that the download count stays at two.
 
 ## Implementation checks
 
