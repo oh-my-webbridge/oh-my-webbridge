@@ -55,6 +55,11 @@ omw connection                  print the private token, the key fingerprints an
                                 the encryption of each extension connection
 omw call [--browser chrome|firefox] [--timeout-ms N] SESSION ACTION [JSON|-]
                                 run one action (read JSON from stdin with -)
+omw contributor on|off|status|clear
+                                manage local call statistics (off by default)
+omw stats                       show recent call timings and failures
+omw report-issue --command ACTION --symptom CLASS
+                                count a symptom and print a local issue draft
 omw service install             start the daemon at login (launchd, systemd or the
                                 Windows Run key) and start it now
 omw service uninstall           remove the login entry and stop the daemon
@@ -106,6 +111,14 @@ instead, or OMW_UPDATE=off to stop checking.`)
 			}
 		}
 		return nil
+	}
+	switch args[0] {
+	case "contributor", "stats", "report-issue":
+		dir, err := config.Dir()
+		if err != nil {
+			return err
+		}
+		return contributorCommand(dir, args, os.Stdout)
 	}
 	var options serveOptions
 	if args[0] == "serve" {
@@ -163,7 +176,7 @@ instead, or OMW_UPDATE=off to stop checking.`)
 		if err != nil {
 			return err
 		}
-		return request(c, "POST", "/command", body)
+		return sendCall(c, cmd, body, os.Stdout, os.Stderr)
 	case "service":
 		switch {
 		case len(args) == 2 && args[1] == "install":
@@ -365,7 +378,7 @@ func printResponse(out io.Writer, res *http.Response) error {
 			if code != "" && len(code) <= 64 && strings.IndexFunc(code, func(r rune) bool {
 				return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_')
 			}) == -1 {
-				return fmt.Errorf("HTTP %d (%s)", res.StatusCode, code)
+				return &callFault{res.StatusCode, code}
 			}
 		}
 		return fmt.Errorf("HTTP %d", res.StatusCode)

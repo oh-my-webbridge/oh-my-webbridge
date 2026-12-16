@@ -205,6 +205,9 @@ func TestWaitTimeoutKeepsItsCode(t *testing.T) {
 	if res.StatusCode != 408 || reply.Error == nil || reply.Error.Code != "wait_timeout" {
 		t.Fatalf("wait deadline: %d %+v", res.StatusCode, reply.Error)
 	}
+	if got := res.Header.Get("X-Omw-Browser"); got != Chrome {
+		t.Fatalf("resolved browser on failed wait: %q", got)
+	}
 }
 
 func TestRecoveryCommandsReachABusyExtension(t *testing.T) {

@@ -4,7 +4,7 @@ icon: Terminal
 description: omw daemon 與命令列用戶端的指令。
 ---
 
-`omw` 是 Go daemon，也是它的命令列用戶端。它監聽 `127.0.0.1:17373`，沒有選項可以綁定其他位址或網路介面。`serve` 與 `start` 執行 daemon。`stop`、`status`、`doctor`、`pair` 與 `call` 需要已在執行中的 daemon。`connection`、`skill`、`install-skill`、`service install`、`service uninstall`、`update`、`version` 與 `help` 不需要 daemon。
+`omw` 是 Go daemon，也是它的命令列用戶端。它監聽 `127.0.0.1:17373`，沒有選項可以綁定其他位址或網路介面。`serve` 與 `start` 執行 daemon。`stop`、`status`、`doctor`、`pair` 與 `call` 需要已在執行中的 daemon。`connection`、`contributor`、`stats`、`report-issue`、`skill`、`install-skill`、`service install`、`service uninstall`、`update`、`version` 與 `help` 不需要 daemon。
 
 | 指令                    | 用途                                               |
 | ----------------------- | -------------------------------------------------- |
@@ -16,6 +16,9 @@ description: omw daemon 與命令列用戶端的指令。
 | `omw pair`              | 印出瀏覽器擴充功能的配對碼。                       |
 | `omw connection`        | 印出 token、金鑰指紋與連線的加密狀態。             |
 | `omw call`              | 對工作階段送出一個動作。                           |
+| `omw contributor`       | 管理本機的 CLI 動作統計。                          |
+| `omw stats`             | 查看動作耗時與失敗次數。                           |
+| `omw report-issue`      | 記錄一次問題並印出 Issue 草稿。                    |
 | `omw service install`   | 登入時啟動 daemon，並立即啟動。                    |
 | `omw service uninstall` | 移除登入項目並停止 daemon。                        |
 | `omw update`            | 安裝最新發行版本並重新啟動 daemon。                |
@@ -169,6 +172,27 @@ omw call --timeout-ms 5000 research wait '{"selector":"#done"}'
 旗標放在工作階段名稱之前。工作階段名稱以 `-` 開頭時，在它前面加上 `--`。
 
 用戶端最多等待 125 秒。回覆照 daemon 送出的內容印出。HTTP 狀態碼為 400 或以上時，指令在印出回覆後以狀態碼 1 結束。
+
+## 貢獻者模式 [#contributor-mode]
+
+貢獻者模式預設關閉。要追查反覆發生的問題時，可先開啟記錄。設定適用於共用此組態目錄的 `omw call` 指令，直接透過 SDK 或 HTTP 送出的請求不計入統計。
+
+```sh
+omw contributor status
+omw contributor on
+omw stats
+omw report-issue --command click --symptom hidden_trap
+omw contributor off
+omw contributor clear
+```
+
+`on` 開啟記錄，重新啟動後仍有效。`off` 停止記錄並保留資料。`clear` 清除歷史記錄，保持原有設定。即使已開啟記錄，也可設定 `OMW_TELEMETRY=0` 暫停該程序的記錄。
+
+`stats` 按 CLI 版本、瀏覽器與動作統計最近 512 次呼叫。`auto` 表示無法確認瀏覽器。`successRate` 介於 0 與 1 之間。耗時以毫秒為單位，列出中位數與第 95 百分位數。批次指令中途失敗算一次失敗。`failedThenEvaluate` 計算失敗後下一筆記錄是同一瀏覽器與版本的 `evaluate` 的次數。多個工作階段的記錄可能交錯，不能只憑次數判斷兩次呼叫是否相關。
+
+`report-issue` 記錄一次觀察結果並印出本機草稿。請指定動作名稱，並選用 `selector_stale`、`hidden_trap`、`timeout`、`cdp_detached`、`extension_disconnected`、`outcome_unknown`、`action_failed`、`truncated`、`silent_miss`、`evaluate_fallback` 或 `other`。同一版本、動作與問題類別共用一個計數器，手動回報不影響成功率。分享前請先檢閱草稿。累積 128 種組合後，需先清除記錄才能新增其他組合。
+
+組態目錄包含 `contributor.enabled` 開啟標記、`contributor.lock` 鎖定檔與儲存樣本及次數的 `contributor.json`。CLI 不會上傳這些檔案，也不會將指令引數、頁面內容、工作階段名稱或錯誤訊息原文寫入其中。
 
 ## service install 與 uninstall [#service-install-and-uninstall]
 
