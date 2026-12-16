@@ -1,0 +1,64 @@
+# Check what reached the other browser
+
+Design proposal for a read-only migration report
+
+A reader copies a project folder from Chrome to Firefox. Both browsers show four entries. One Firefox entry is a personal note, and one Chrome entry opens a browser settings page. The counts match even though the reader cannot use the same four links in Firefox.
+
+## Pick two profiles and a scope
+
+Select the source and destination independently in the extension. Require approval on each side for the categories and folders to compare. The daemon coordinates a read in each profile's own session using the [profile selection proposal](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/128). Show both aliases and the time of each read. Abort on an ambiguous pairing. If one profile goes offline, mark its categories unavailable.
+
+```json
+{
+  "session": "move",
+  "action": "migration",
+  "args": {
+    "cmd": "compare",
+    "source": "desk",
+    "destination": "study",
+    "categories": ["bookmarks"],
+    "folders": [{ "from": "c4", "to": "f9" }]
+  }
+}
+```
+
+Read only the approved categories. Keep the source and destination grants independent. Limit a comparison to 5,000 items and 8 MiB per side. Report a truncated scan as incomplete. Cap result pages at 50 items or 64 KiB. Keep the comparison in local memory for five minutes and discard it when a grant or session ends.
+
+## Count what the reader can verify
+
+Compare records within the selected folders. Prefer confirmed bookmark pairs from [folder sync](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/130). For other entries, use exact addresses and relative folder paths. Preserve query strings and fragments during matching and hide them in the report. Treat ambiguous duplicate matches as unresolved. IDs belong to the browser that issued them.
+
+| Category         | Comparison                                                             | What needs separate review                            |
+| ---------------- | ---------------------------------------------------------------------- | ----------------------------------------------------- |
+| Bookmarks        | Title, address, folder and sibling order                               | Browser pages, local file links and conflicting edits |
+| Saved workspaces | Approved group names, page order and repeated destinations             | Unsupported grouping or a page that requires sign-in  |
+| Extensions       | Identifiers with a verified cross-browser mapping                      | A similar name alone leaves the match unresolved      |
+| Reading list     | Address and read state when available on both sides                    | An unavailable list leaves coverage unknown           |
+| Site preferences | User-selected settings exposed by both browsers for the selected sites | A setting with different meanings in each browser     |
+
+Count each source record once as matched, different, missing, incompatible or unresolved. Count destination-only entries separately. Only report a record as missing when the destination scan finished. A category denied on either side has unknown coverage. Include the observed counts and the reason for any gap. A match confirms stored metadata. Opening a page, checking a file or testing an extension requires a separate user decision.
+
+## Recheck after a transfer
+
+For the four-entry example, two articles match. The third has a different title in Firefox. The browser settings page is incompatible. Firefox also contains the personal note.
+
+```json
+{
+  "category": "bookmarks",
+  "coverage": "complete",
+  "sourceCount": 4,
+  "destinationCount": 4,
+  "matched": 2,
+  "different": 1,
+  "missing": 0,
+  "incompatible": 1,
+  "unresolved": 0,
+  "destinationOnly": 1
+}
+```
+
+The report can hand selected differences to a separate bookmark preview or [workspace restore](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/132). Each operation checks its own grants and asks for approval. Reread both sides after the operation. If the source changed in the meantime, show which records changed and retire the old comparison. Keep the destination's personal note in the new report.
+
+## Acceptance cases
+
+Run the example in both directions. Add a second copy of an article in another folder and move a bookmark between reads. Deny one category, stop a scan early and disconnect the destination. Check that each gap remains visible and that a report alone creates no tabs, changes no settings and writes no records to either browser.
