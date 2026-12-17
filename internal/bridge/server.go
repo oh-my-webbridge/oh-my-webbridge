@@ -469,6 +469,9 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 	} else if cmd.Action == "workspace" {
 		result, err = s.workspaceCommand(ctx, cmd)
 	} else {
+		if cmd.Action == "close_session" && cmd.expected != "" {
+			s.endBookmarkPreviews(cmd)
+		}
 		result, err = s.Hub.CallResolved(ctx, target, cmd)
 	}
 	if err == nil && artifact {
