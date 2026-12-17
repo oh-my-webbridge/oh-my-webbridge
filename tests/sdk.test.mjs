@@ -39,6 +39,18 @@ async function daemon(t, handle) {
   t.after(() => server.close());
 }
 
+test("discovery addresses the browser without naming a session", async (t) => {
+  await daemon(t, (command, res) => {
+    assert.equal(Object.hasOwn(command, "session"), false);
+    assert.equal(command.browser, "firefox");
+    assert.equal(command.action, "capabilities");
+    res.end(JSON.stringify({ result: command.args }));
+  });
+  const client = await connect("reading", { browser: "firefox" });
+  assert.deepEqual(await client.capabilities(), {});
+  assert.deepEqual(await client.capabilities("evaluate"), { action: "evaluate" });
+});
+
 test("SDK preserves session, JSON payloads, cancellation and structured errors", async (t) => {
   const commands = [];
   await daemon(t, (command, res) => {

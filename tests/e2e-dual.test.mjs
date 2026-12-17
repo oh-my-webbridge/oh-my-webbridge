@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -49,18 +49,31 @@ test(
       );
 
     const profile = join(dir, "chrome");
-    const context = await chromium.launchPersistentContext(profile, {
-      executablePath: chromeBin,
-      headless: true,
-      ignoreDefaultArgs: ["--disable-extensions"],
-      args: [
-        "--no-sandbox",
-        "--no-proxy-server",
-        ...(process.platform === "darwin" ? ["--disable-gpu"] : []),
-        `--disable-extensions-except=${resolve("dist/extension")}`,
-        `--load-extension=${resolve("dist/extension")}`,
-      ],
-    });
+    // Headless Chrome cannot confirm the native optional permission prompt.
+    // Pregrant it only in this disposable copy. OMW still starts read-only.
+    const granted = join(dir, "test-extension");
+    await cp(resolve("dist/extension"), granted, { recursive: true });
+    const manifestFile = join(granted, "manifest.json");
+    const manifest = JSON.parse(await readFile(manifestFile, "utf8"));
+    assert.ok(manifest.optional_permissions.includes("bookmarks"));
+    manifest.optional_permissions = manifest.optional_permissions.filter((p) => p !== "bookmarks");
+    manifest.permissions.push("bookmarks");
+    await writeFile(manifestFile, JSON.stringify(manifest));
+    const launch = (dir, extension = resolve("dist/extension")) =>
+      chromium.launchPersistentContext(dir, {
+        downloadsPath: join(dir, "test-downloads"),
+        executablePath: chromeBin,
+        headless: true,
+        ignoreDefaultArgs: ["--disable-extensions"],
+        args: [
+          "--no-sandbox",
+          "--no-proxy-server",
+          ...(process.platform === "darwin" ? ["--disable-gpu"] : []),
+          `--disable-extensions-except=${extension}`,
+          `--load-extension=${extension}`,
+        ],
+      });
+    const context = await launch(profile, granted);
     cleanup.push(async () => {
       await Promise.race([
         context.close().catch((error) => t.diagnostic(`close test Chrome: ${String(error)}`)),
@@ -176,6 +189,89 @@ test(
       );
     });
 
+    await step("discover both workers before choosing a session", async () => {
+      const tabsBefore = [
+        context.pages().length,
+        (await firefox.send("browsingContext.getTree", { maxDepth: 0 })).contexts.length,
+      ];
+      for (const browser of ["chrome", "firefox"]) {
+        const query = async (args = {}) => {
+          const reply = await daemon.command({ browser, action: "capabilities", args });
+          assert.equal(reply.status, 200, JSON.stringify(reply.error));
+          assert.equal(reply.result.browser, browser);
+          return reply.result;
+        };
+        const { actions } = await query();
+        const evaluation = await query({ action: "evaluate" });
+        assert.deepEqual(evaluation.args.required, ["code"]);
+        assert.equal(actions.find((row) => row.action === "evaluate").state, evaluation.state);
+        assert.equal(evaluation.batch, true);
+        assert.equal((await query({ action: "screenshot" })).batch, false);
+        assert.equal(
+          (await query({ action: "cdp" })).state,
+          browser === "chrome" ? "available" : "unsupported",
+        );
+        assert.equal((await query({ action: "missing_action" })).state, "unsupported");
+        assert.equal((await query({ action: "close_tab" })).scope, "owned_tab");
+        assert.equal((await query({ action: "navigate" })).args.required, undefined);
+        const network = await query({ action: "network" });
+        assert.deepEqual(
+          network.subcommands.find((s) => s.cmd === "start").permissions,
+          browser === "firefox" ? ["<all_urls>"] : [],
+        );
+        if (browser === "chrome") {
+          assert.equal(
+            (await query({ action: "upload" })).state,
+            (await worker.evaluate(() => chrome.extension.isAllowedFileSchemeAccess()))
+              ? "available"
+              : "needs_permission",
+          );
+        }
+        assert.equal(
+          (await daemon.command({ browser, action: "capabilities", args: { action: "" } })).error
+            .code,
+          "invalid_args",
+        );
+        const { stdout } = await promisify(execFile)(
+          resolve("dist/omw"),
+          ["capabilities", "--browser", browser, "evaluate"],
+          { env: { ...process.env, OMW_HOME: join(dir, "home") } },
+        );
+        assert.deepEqual(JSON.parse(stdout).result, evaluation);
+        if (browser === "firefox") {
+          assert.deepEqual(evaluation.permissions, ["userScripts"]);
+          assert.equal(Object.hasOwn(evaluation.args.properties, "contextId"), false);
+          assert.equal(
+            (await query({ action: "history" })).args.properties.cmd.enum.includes("list"),
+            false,
+          );
+        }
+      }
+      assert.deepEqual(
+        [
+          context.pages().length,
+          (await firefox.send("browsingContext.getTree", { maxDepth: 0 })).contexts.length,
+        ],
+        tabsBefore,
+      );
+    });
+
+    await step("batch rejects discovery before opening a tab", async () => {
+      for (const browser of ["chrome", "firefox"]) {
+        const session = "batch-" + browser;
+        const result = await command(
+          session,
+          "batch",
+          { steps: [{ action: "navigate", args: { url: site.url } }, { action: "capabilities" }] },
+          browser,
+        );
+        assert.equal(result.error.code, "invalid_args");
+        assert.equal(inChrome(site.url), false);
+        assert.equal(await inFirefox(site.url), false);
+        await call(session, "close_session", {}, browser);
+      }
+    });
+
     await step("an explicit browser binds the session to it", async () => {
       await call("fx", "navigate", { url: `${site.url}?fx=1` }, "firefox");
       await opensIn(`${site.url}?fx=1`, "firefox");
@@ -240,5 +336,733 @@ test(
       for (const session of ["solo-firefox", "fx-bound", "cr", "default"])
         await call(session, "close_session");
     });
+
+    await step("closing a task retires its generation in both workers", async () => {
+      const generations = async (browser) =>
+        browser === "chrome"
+          ? worker.evaluate(
+              async () =>
+                (await chrome.storage.session.get("sessions")).sessions?.reuse?.generation,
+            )
+          : firefox.evaluate(
+              popup,
+              'chrome.storage.session.get("sessions").then(s=>s.sessions?.reuse?.generation)',
+            );
+      for (const browser of ["chrome", "firefox"]) {
+        await call("reuse", "list_tabs", {}, browser);
+        const first = await generations(browser);
+        assert.match(first, /^[A-Z2-7]{26}$/u);
+        await call("reuse", "close_session");
+        await call("reuse", "list_tabs", {}, browser);
+        assert.notEqual(await generations(browser), first);
+        await call("reuse", "close_session");
+      }
+    });
+
+    await step("search limits results to granted sources and the current generation", async () => {
+      const settings = await context.newPage();
+      await settings.goto(new URL("app.html#settings", worker.url()).href);
+      const fxSettings = await firefox.openExtensionPage("app.html#settings");
+      const toggle = async (browser, grant, enabled) => {
+        const selector = '[role="switch"][data-access="' + grant + '"]';
+        if (browser === "chrome") {
+          await settings.locator(selector).click({ timeout: 5000 });
+          await until(
+            async () =>
+              (await settings.locator(selector).getAttribute("aria-checked")) === String(enabled),
+            "Chrome " + grant,
+          );
+        } else {
+          await until(
+            () =>
+              firefox.evaluate(
+                fxSettings,
+                `document.querySelector('${selector}')?.getAttribute("aria-checked")==="${!enabled}"`,
+              ),
+            "Firefox control " + grant,
+          );
+          await firefox.click(fxSettings, selector);
+          await until(
+            () =>
+              firefox.evaluate(
+                fxSettings,
+                `document.querySelector('${selector}')?.getAttribute("aria-checked")==="${enabled}"`,
+              ),
+            "Firefox " + grant,
+          );
+        }
+      };
+      for (const browser of ["chrome", "firefox"]) {
+        const args = { query: "orchard", sources: ["tabs", "history", "reading_list"], limit: 1 };
+        const session = "finder-" + browser;
+        const disabled = await command(session, "search", args, browser);
+        assert.equal(disabled.error?.code, "search_unavailable", JSON.stringify(disabled));
+        await toggle(browser, "tabs", true);
+        for (const suffix of ["a", "b", "a"])
+          await call(
+            session,
+            "navigate",
+            { url: site.url + "?orchard=1#" + suffix, newTab: true },
+            browser,
+          );
+        const before = await call(session, "list_tabs");
+        const page = await call(session, "search", args);
+        assert.equal(page.sources.tabs, "complete");
+        assert.equal(page.sources.history, "disabled");
+        assert.equal(page.sources.reading_list, browser === "chrome" ? "disabled" : "unsupported");
+        assert.equal(page.partial, true);
+        assert.equal(page.items[0].shortened, true);
+        assert.equal(JSON.stringify(page).includes("orchard"), false);
+        assert.ok(page.nextCursor);
+        const next = { ...args, cursor: page.nextCursor };
+        const last = await call(session, "search", next);
+        assert.equal(last.nextCursor, null);
+        assert.equal(page.items[0].url, last.items[0].url);
+        assert.equal(page.items[0].matches.length + last.items[0].matches.length, 3);
+        const selected = { source: "tabs", searchRef: page.items[0].matches[0].id };
+        assert.deepEqual(
+          (await call(session, "search_detail", selected)).matches[0],
+          page.items[0].matches[0],
+        );
+        assert.equal(
+          (await command(session, "search", { ...next, query: "other" })).error.code,
+          "stale_cursor",
+        );
+        assert.deepEqual(await call(session, "list_tabs"), before);
+        await toggle(browser, "tabs", false);
+        assert.equal((await command(session, "search", next)).error.code, "stale_cursor");
+        assert.equal(
+          (await command(session, "search_detail", selected)).error.code,
+          "stale_result",
+        );
+        await toggle(browser, "tabs", true);
+        const fresh = await call(session, "search", args);
+        await call(session, "close_session");
+        assert.equal(
+          (await command(session, "search", { ...args, cursor: fresh.nextCursor }, browser)).error
+            .code,
+          "stale_cursor",
+        );
+        await call(session, "close_session");
+        await toggle(browser, "tabs", false);
+      }
+      for (const source of ["history", "bookmarks", "suggestions"])
+        await toggle("firefox", source, true);
+      const guide = site.url + "guide";
+      const saved = site.url + "saved";
+      await firefox.evaluate(
+        fxSettings,
+        `(async()=>{
+        await browser.bookmarks.create({url:${JSON.stringify(saved)},title:"Orchard handbook"});
+        const noon=new Date();
+        noon.setHours(12,0,0,0);
+        for(let i=1;i<=7;i++){
+          noon.setDate(noon.getDate()-1);
+          const visitTime=noon.getTime();
+          await browser.history.addUrl({url:${JSON.stringify(saved)},visitTime});
+          if(i<7)await browser.history.addUrl({url:${JSON.stringify(guide)},visitTime});
+          if(i===1)for(let j=0;j<80;j++)await browser.history.addUrl({url:${JSON.stringify(site.url + "dashboard")},visitTime:visitTime+j*1000});
+        }
+      })()`,
+      );
+      const books = await call(
+        "suggest",
+        "search",
+        { query: "orchard", sources: ["bookmarks"] },
+        "firefox",
+      );
+      assert.equal(books.items[0].url, saved);
+      const prefs = { days: 7, minDays: 3, limit: 10 };
+      const suggestions = await call("suggest", "bookmark_suggestions", prefs);
+      const excluded = await call("suggest", "bookmark_suggestions", {
+        ...prefs,
+        excludeHosts: [new URL(guide).hostname],
+      });
+      assert.deepEqual(excluded.items, []);
+      assert.deepEqual(
+        suggestions.items.map((row) => [row.url, row.days]),
+        [[guide, 6]],
+      );
+      await firefox.evaluate(
+        fxSettings,
+        `browser.bookmarks.create({url:${JSON.stringify(guide)},title:"Bookmarked guide"})`,
+      );
+      assert.deepEqual((await call("suggest", "bookmark_suggestions", prefs)).items, []);
+      await call("suggest", "close_session");
+      const clients = {};
+      for (const browser of ["firefox", "chrome"]) {
+        const library = "library-" + browser;
+        const read = (args) => call(library, "bookmarks", args, browser);
+        const invoke = (args) => command(library, "bookmarks", args, browser);
+        if (browser === "chrome") {
+          assert.equal((await invoke({ cmd: "roots" })).error.code, "needs_permission");
+          await toggle(browser, "bookmarks", true);
+        }
+        const { items: roots } = await read({ cmd: "roots" });
+        assert.ok(roots.length);
+        const parentId = roots.find((node) => node.kind === "folder" && !node.managed).id;
+        const proposal = {
+          cmd: "preview",
+          edits: [{ op: "create", parentId, title: "Orchard shelf" }],
+        };
+        assert.equal((await invoke(proposal)).error.code, "needs_permission");
+        await toggle(browser, "editBookmarks", true);
+        const approve = async () => {
+          if (browser === "firefox") {
+            await until(
+              () => firefox.evaluate(fxSettings, '!!document.querySelector("#approve-bookmarks")'),
+              "Firefox bookmark review",
+            );
+            await firefox.click(fxSettings, "#approve-bookmarks");
+            await until(
+              () =>
+                firefox.evaluate(
+                  fxSettings,
+                  'chrome.storage.session.get("bookmarkReview").then(r=>r.bookmarkReview?.approved)',
+                ),
+              "Firefox approval",
+            );
+          } else {
+            await settings.locator("#approve-bookmarks").click({ timeout: 5000 });
+            await until(
+              () =>
+                worker.evaluate(
+                  async () =>
+                    (await chrome.storage.session.get("bookmarkReview")).bookmarkReview?.approved,
+                ),
+              "Chrome approval",
+            );
+          }
+        };
+        const apply = async (edits) => {
+          const { previewId } = await read({ cmd: "preview", edits });
+          const request = { cmd: "apply", previewId };
+          assert.equal((await invoke(request)).error.code, "approval_required");
+          await approve();
+          const receipt = await read(request);
+          assert.equal(receipt.state, "complete", JSON.stringify(receipt));
+          assert.deepEqual(await read(request), receipt);
+          return receipt.confirmed;
+        };
+        const [folder] = await apply(proposal.edits);
+        const [first, second] = await apply(
+          ["first", "second"].map((title) => ({
+            op: "create",
+            title,
+            url: guide,
+            parentId: folder,
+          })),
+        );
+        const children = () => read({ cmd: "children", parentId: folder });
+        assert.deepEqual(
+          (await children()).items.map((row) => row.id),
+          [first, second],
+        );
+        const groups = await read({ cmd: "duplicates", parentId: folder });
+        assert.equal(groups.items.length, 2);
+        assert.equal(groups.items[0].group, groups.items[1].group);
+        const { nextCursor } = await read({ cmd: "children", parentId: folder, limit: 1 });
+        await apply([{ op: "move", id: first, parentId: folder, index: 1 }]);
+        assert.equal(
+          (await invoke({ cmd: "children", parentId: folder, limit: 1, cursor: nextCursor })).error
+            .code,
+          "stale_cursor",
+        );
+        assert.deepEqual(
+          (await children()).items.map((row) => row.id),
+          [second, first],
+        );
+        await apply([{ op: "move", id: first, parentId: folder, index: 0 }]);
+        assert.deepEqual(
+          (await children()).items.map((row) => row.id),
+          [first, second],
+        );
+        const { previewId } = await read({ cmd: "preview", edits: [{ op: "remove", id: first }] });
+        await approve();
+        if (browser === "firefox")
+          await firefox.evaluate(
+            fxSettings,
+            `browser.bookmarks.update(${JSON.stringify(first)},{title:"other"})`,
+          );
+        else await worker.evaluate((id) => chrome.bookmarks.update(id, { title: "other" }), first);
+        assert.equal((await invoke({ cmd: "apply", previewId })).error.code, "stale_preview");
+        assert.equal((await children()).items[0].title, "other");
+        await apply([
+          { op: "remove", id: first },
+          { op: "remove", id: second },
+        ]);
+        const [shared] = await apply(
+          ["A", browser === "chrome" ? "B" : "C"].map((title) => ({
+            op: "create",
+            parentId: folder,
+            title,
+            url: site.url + "book-" + title,
+          })),
+        );
+        clients[browser] = { approve, read, invoke, folder, children, shared, apply };
+      }
+      const { chrome: left, firefox: right } = clients;
+      const peer = await (await daemon.get("/profiles")).json();
+      const start = {
+        cmd: "sync_preview",
+        parentId: left.folder,
+        peerFolderId: right.folder,
+        peerProfile: peer.find((p) => p.browser === "firefox").id,
+      };
+      assert.equal((await left.invoke(start)).error.code, "needs_permission");
+      for (const browser of ["firefox", "chrome"]) await toggle(browser, "syncBookmarks", true);
+      const firstSync = await left.read(start);
+      assert.deepEqual(
+        firstSync.sides.map((v) => v.changes.map((c) => c.after.title)),
+        [["C"], ["B"]],
+      );
+      const dispatch = { cmd: "sync_apply", previewId: firstSync.previewId };
+      const reverse = await right.invoke({
+        cmd: "sync_preview",
+        parentId: right.folder,
+        peerFolderId: left.folder,
+        peerProfile: peer.find((p) => p.browser === "chrome").id,
+      });
+      assert.equal(reverse.error.code, "busy");
+      await mkdir("dist/qa", { recursive: true });
+      await settings
+        .locator("section")
+        .filter({ has: settings.locator("#approve-bookmarks") })
+        .last()
+        .screenshot({ path: "dist/qa/bookmark-sync.png", timeout: 5000 });
+      const titles = async (c) => (await c.children()).items.map((row) => row.title);
+      await left.approve();
+      assert.equal((await left.invoke(dispatch)).error.code, "approval_required");
+      assert.equal((await left.invoke({ ...dispatch, cmd: "apply" })).error.code, "invalid_args");
+      assert.deepEqual(await titles(left), ["A", "B"]);
+      assert.deepEqual(await titles(right), ["A", "C"]);
+      await right.approve();
+      const outcome = await left.read(dispatch);
+      assert.equal(outcome.state, "complete", JSON.stringify(outcome));
+      assert.deepEqual(await left.read(dispatch), outcome);
+      assert.deepEqual(await left.read({ ...dispatch, cmd: "sync_status" }), outcome);
+      for (const client of [left, right]) assert.deepEqual(await titles(client), ["A", "B", "C"]);
+      const savedPair = { cmd: "sync_preview", pairId: outcome.pairId };
+      const next = await left.read(savedPair);
+      assert.equal(
+        (await left.invoke({ cmd: "sync_forget", pairId: outcome.pairId })).error.code,
+        "busy",
+      );
+      assert.deepEqual(
+        next.sides.map((s) => s.changes),
+        [[], []],
+      );
+      await left.read({ cmd: "sync_cancel", previewId: next.previewId });
+      await left.apply([{ op: "rename", id: left.shared, title: "Left" }]);
+      await right.apply([{ op: "rename", id: right.shared, title: "Right" }]);
+      const conflict = await left.read(savedPair);
+      assert.equal(conflict.conflicts[0].reason, "different_values");
+      const resolved = await left.read({ ...savedPair, decisions: { [left.shared]: "first" } });
+      assert.deepEqual(
+        resolved.sides.map((s) => s.changes.length),
+        [0, 1],
+      );
+      await left.approve();
+      await right.approve();
+      await worker.evaluate((id) => chrome.bookmarks.update(id, { title: "Late" }), left.shared);
+      assert.equal(
+        (await left.invoke({ cmd: "sync_apply", previewId: resolved.previewId })).error.code,
+        "stale_preview",
+      );
+      assert.deepEqual(await titles(right), ["Right", "B", "C"]);
+      await left.read({ cmd: "sync_forget", pairId: outcome.pairId });
+      for (const browser of ["firefox", "chrome"]) {
+        await toggle(browser, "syncBookmarks", false);
+        await toggle(browser, "editBookmarks", false);
+        await call("library-" + browser, "close_session");
+      }
+      for (const source of ["suggestions", "bookmarks", "history"])
+        await toggle("firefox", source, false);
+      await settings.close();
+      await firefox.send("browsingContext.close", { context: fxSettings });
+    });
+
+    const openSettings = async (browser) => {
+      const isFx = browser === "firefox";
+      const page = isFx
+        ? await firefox.openExtensionPage("app.html#settings")
+        : await context.newPage();
+      if (!isFx) await page.goto(new URL("app.html#settings", worker.url()).href);
+      const evaluate = (expression) =>
+        isFx ? firefox.evaluate(page, expression) : page.evaluate(expression);
+      const visible = (sel) =>
+        until(
+          () => evaluate("!!document.querySelector(" + JSON.stringify(sel) + ")"),
+          browser + " " + sel,
+        );
+      const click = async (sel) => {
+        await visible(sel);
+        if (isFx) await firefox.click(page, sel);
+        else await page.locator(sel).click({ timeout: 5000 });
+      };
+      const toggle = async (key, enabled) => {
+        const selector = '[role="switch"][data-access="' + key + '"]';
+        await visible(selector + '[aria-checked="' + !enabled + '"]');
+        await click(selector);
+        await visible(selector + '[aria-checked="' + enabled + '"]');
+      };
+      const close = () =>
+        isFx ? firefox.send("browsingContext.close", { context: page }) : page.close();
+      return { page, evaluate, visible, click, toggle, close };
+    };
+
+    for (const browser of ["chrome", "firefox"]) {
+      await step(browser + " inbox delivers reviewed items only to the selected task", async () => {
+        const client = "reader-" + browser;
+        const src = "source-" + browser;
+        const other = "other-" + browser;
+        const url = site.url + "?private=handoff-" + browser + "#section";
+        await call(src, "navigate", { url }, browser);
+        const request = (cmd, id) => call(client, "inbox", { cmd, id }, browser);
+        const read = (session, id, cmd = "get") => command(session, "inbox", { cmd, id }, browser);
+        assert.deepEqual((await request("list")).items, []);
+        const isFx = browser === "firefox";
+        const { page, evaluate, visible, click, close } = await openSettings(browser);
+        const id = await evaluate(
+          `chrome.tabs.query({}).then(ts=>ts.find(t=>t.url===${JSON.stringify(url)}).id)`,
+        );
+        const preview = async () => {
+          await click("#inbox-tabs");
+          await click('[data-inbox-tab="' + id + '"]');
+          await click("#inbox-preview");
+          await visible("#inbox-review");
+          assert.equal(
+            await evaluate(
+              'document.querySelector("#inbox-review").textContent.includes("private=")',
+            ),
+            false,
+          );
+          await evaluate(
+            `(()=>{const select=document.querySelector("#inbox-destination");select.value=${JSON.stringify(client)};select.dispatchEvent(new Event("change",{bubbles:true}))})()`,
+          );
+          await visible("#inbox-send:enabled");
+        };
+        const send = async () => {
+          await click("#inbox-send");
+          await visible("#inbox-tabs");
+          return (await request("list")).items.at(-1);
+        };
+        await preview();
+        await click("#inbox-cancel");
+        await visible("#inbox-tabs");
+        assert.deepEqual((await request("list")).items, []);
+        await preview();
+        if (!isFx) await page.locator("#inbox-review").screenshot({ path: "dist/qa/inbox.png" });
+        const item = await send();
+        assert.equal(item.kind, "page");
+        assert.equal(item.origin, new URL(site.url).origin);
+        assert.equal("source" in item, false);
+        assert.equal((await read(other, item.id)).error.code, "item_unavailable");
+        assert.equal((await read(client, item.id, "ack")).error.code, "unread");
+        const content = await request("get", item.id);
+        assert.equal(content.source, site.url);
+        assert.deepEqual(await request("get", item.id), content);
+        assert.equal((await request("status", item.id)).status, "read");
+        const ack = await request("ack", item.id);
+        assert.equal(ack.status, "acknowledged");
+        assert.deepEqual(await request("ack", item.id), ack);
+        assert.equal((await read(client, item.id)).error.code, "item_unavailable");
+        await preview();
+        await click("#inbox-review > label:nth-of-type(2) input");
+        const second = await send();
+        assert.notEqual(second.id, item.id);
+        assert.equal((await request("get", second.id)).source, url);
+        await click('[data-revoke="' + second.id + '"]');
+        await until(
+          async () => (await read(client, second.id)).error?.code === "item_unavailable",
+          "revoked item",
+        );
+        await preview();
+        const stale = await send();
+        await preview();
+        await call(client, "close_session");
+        assert.equal((await read(client, stale.id)).error.code, "item_unavailable");
+        await visible("#inbox-send:disabled");
+        await click("#inbox-cancel");
+        await visible("#inbox-tabs");
+        await preview();
+        await call(src, "navigate", { url: site.url + "?changed" });
+        await visible("#inbox-tabs");
+        assert.deepEqual((await request("list")).items, []);
+        await close();
+        for (const name of [src, client, other]) await call(name, "close_session");
+      });
+    }
+
+    for (const browser of ["chrome", "firefox"]) {
+      await step(browser + " restores one new tab per approved workspace position", async () => {
+        const source = "friday-" + browser;
+        const target = "monday-" + browser;
+        const send = (s, args) => call(s, "workspace", args, browser);
+        const denied = async (s, args, code) => {
+          const reply = await command(s, "workspace", args, browser);
+          assert.equal(reply.error?.code, code, JSON.stringify(reply));
+        };
+        const ui = await openSettings(browser);
+        const approve = async () => {
+          await ui.click("#approve-workspace");
+          await ui.visible("#workspace-review [role=status]");
+        };
+        await denied(source, { cmd: "list" }, "needs_permission");
+        await ui.toggle("workspaces", true);
+        const urls = ["a", "b", "a"].map((value) => site.url + "?test=" + value);
+        const tabIds = [];
+        for (const url of urls) {
+          const { tabId } = await call(source, "navigate", { newTab: true, url }, browser);
+          tabIds.push(tabId);
+        }
+        const capture = { cmd: "preview", name: "Field notes", tabIds };
+        await denied(target, capture, "invalid_args");
+        const stale = await send(source, capture);
+        await approve();
+        await call(source, "navigate", { url: site.url + "?new" });
+        await denied(source, { cmd: "save", previewId: stale.previewId }, "stale_preview");
+        await call(source, "navigate", { url: urls[2] });
+        const preview = await send(source, capture);
+        const save = { cmd: "save", previewId: preview.previewId };
+        await denied(source, save, "approval_required");
+        assert.equal(JSON.stringify(preview).includes("?test"), false);
+        await approve();
+        const saved = await send(source, save);
+        const { id, revision } = saved;
+        assert.equal(saved.count, 3);
+        assert.deepEqual((await send(target, { cmd: "list" })).items, [saved]);
+        const plan = { cmd: "plan", id, revision };
+        await denied(source, plan, "session_not_empty");
+        await denied(target, { ...plan, revision: revision + 1 }, "stale_revision");
+        const cancelled = await send(target, plan);
+        await ui.click("#cancel-workspace");
+        await ui.visible("body:not(:has(#workspace-review))");
+        await denied(target, { cmd: "restore", planId: cancelled.planId }, "stale_preview");
+        assert.equal((await call(target, "list_tabs")).tabs.length, 0);
+        const { planId } = await send(target, plan);
+        const restore = { cmd: "restore", planId };
+        await denied(target, restore, "approval_required");
+        await ui.visible("#approve-workspace");
+        if (browser === "chrome")
+          await ui.page.locator("#workspace-review").screenshot({ path: "dist/qa/workspace.png" });
+        await approve();
+        assert.equal((await send(target, restore)).accepted, true);
+        assert.equal((await send(target, restore)).accepted, undefined);
+        const status = () => send(target, { cmd: "status", planId });
+        await until(
+          async () => (await status()).state !== "opening",
+          "finish workspace restore",
+          40000,
+        );
+        const receipt = await status();
+        assert.equal(receipt.state, "complete", JSON.stringify(receipt));
+        assert.equal(new Set(receipt.opened).size, 3);
+        assert.deepEqual(receipt.created, receipt.opened);
+        assert.deepEqual(await send(target, restore), receipt);
+        const reopened = (await call(target, "list_tabs")).tabs;
+        assert.deepEqual(
+          reopened.map((t) => t.tabId),
+          receipt.opened,
+        );
+        assert.deepEqual(
+          reopened.map((t) => t.url),
+          urls,
+        );
+        await call(target, "close_session");
+        assert.deepEqual(
+          (await call(source, "list_tabs")).tabs.map((t) => t.tabId),
+          tabIds,
+        );
+        const remove = await send(source, { cmd: "delete_preview", id, revision });
+        await approve();
+        assert.equal(
+          (await send(source, { cmd: "delete", previewId: remove.previewId })).deleted,
+          id,
+        );
+        assert.deepEqual((await send(source, { cmd: "list" })).items, []);
+        await call(source, "close_session");
+        await ui.toggle("workspaces", false);
+        await ui.close();
+      });
+    }
+
+    for (const browser of ["chrome", "firefox"]) {
+      await step(browser + " checks mute approvals and separates download evidence", async () => {
+        const ui = await openSettings(browser);
+        const s = "activity-" + browser;
+        const read = (action, args) => call(s, action, args, browser);
+        const refuse = async (action, args, code) => {
+          const reply = await command(s, action, args, browser);
+          assert.equal(reply.error?.code, code, JSON.stringify(reply));
+        };
+        const tabs = (args) => read("tabs", args);
+        await refuse("tabs", { cmd: "inspect" }, "needs_permission");
+        await ui.toggle("taskTabs", true);
+        const ids = [];
+        for (const suffix of ["first", "second", "first"]) {
+          const { tabId } = await read("navigate", {
+            newTab: true,
+            url: site.url + "?v=" + suffix,
+          });
+          ids.push(tabId);
+        }
+        const inspect = () => tabs({ cmd: "inspect" });
+        const rows = await inspect();
+        assert.deepEqual(rows.duplicates, [[ids[0], ids[2]]]);
+        assert.equal(JSON.stringify(rows).includes("?v="), false);
+        const preview = (muted) =>
+          tabs({ cmd: "preview", operation: "mute", tabIds: [ids[2]], muted });
+        const approve = async () => {
+          await ui.click("#approve-tabs");
+          await ui.visible("#task-tab-review [role=status]");
+        };
+        const first = await preview(true);
+        assert.ok(first.previewId, JSON.stringify(first));
+        await ui.visible("#approve-tabs");
+        if (browser === "chrome")
+          await ui.page.locator("#task-tab-review").screenshot({ path: "dist/qa/task-tabs.png" });
+        const change = { cmd: "apply", previewId: first.previewId };
+        await refuse("tabs", change, "approval_required");
+        await approve();
+        await read("navigate", { url: site.url + "?changed" });
+        assert.equal((await tabs(change)).results[0].state, "skipped");
+        for (const muted of [true, false]) {
+          const plan = await preview(muted);
+          assert.ok(plan.previewId, JSON.stringify(plan));
+          await approve();
+          const apply = { cmd: "apply", previewId: plan.previewId };
+          assert.equal((await tabs(apply)).results[0].state, "confirmed");
+          assert.equal((await inspect()).items.find((t) => t.tabId === ids[2]).muted, muted);
+          await refuse("tabs", apply, "stale_preview");
+        }
+        await ui.toggle("taskTabs", false);
+        const list = () => read("downloads", { cmd: "list" });
+        await refuse("downloads", { cmd: "list" }, "needs_permission");
+        await ui.toggle("downloadRecords", true);
+        const file = site.url + "download.txt?edition=";
+        for (const edition of [1, 2]) {
+          await ui.evaluate(
+            "chrome.downloads.download(" +
+              JSON.stringify({
+                url: file + edition,
+                filename: "edition-" + edition + "/guide.txt",
+                saveAs: false,
+              }) +
+              ")",
+          );
+          await until(
+            async () =>
+              (await list()).items.filter((d) => d.state === "complete").length === edition,
+            "two local downloads",
+          );
+        }
+        const before = site.hits("/download.txt");
+        const records = await list();
+        assert.equal(records.items.length, 2);
+        assert.equal(JSON.stringify(records).includes("edition-"), false);
+        const [a, b] = records.items;
+        assert.notEqual(a.id, b.id);
+        const args = { cmd: "source", id: a.id, includeHistory: true };
+        const result = await read("downloads", args);
+        assert.equal(result.transfer, new URL(site.url).origin);
+        assert.equal(result.referrer, null);
+        assert.equal(result.history.state, "denied");
+        if (browser === "firefox") {
+          await ui.toggle("history", true);
+          const withHistory = await read("downloads", args);
+          assert.equal(withHistory.history.state, "complete");
+          assert.ok(withHistory.history.visits.some((row) => row.reason === "host"));
+          assert.equal(withHistory.referrer, null);
+          await ui.toggle("history", false);
+          assert.equal((await read("downloads", args)).history.state, "denied");
+        }
+        await ui.toggle("downloads", true);
+        const search = await read("search", { query: "download.txt", sources: ["downloads"] });
+        const searchRef = search.items[0].matches[0].id;
+        const selected = await read("downloads", { cmd: "source", searchRef });
+        assert.equal(selected.transfer, result.transfer);
+        assert.equal(selected.history.state, "skipped");
+        await refuse("downloads", { ...args, searchRef }, "invalid_args");
+        await ui.toggle("downloads", false);
+        await refuse("downloads", { cmd: "source", searchRef }, "needs_permission");
+        assert.equal((await list()).items.length, 2);
+        assert.equal(site.hits("/download.txt"), before);
+        const recent = await ui.evaluate(
+          'chrome.downloads.search({orderBy:["-startTime"]}).then(([d])=>({id:d.id,url:d.url,start:d.startTime}))',
+        );
+        assert.ok(recent.url.startsWith(file));
+        assert.equal(recent.start, a.startTime);
+        await ui.evaluate("chrome.downloads.erase({id:" + recent.id + "})");
+        await refuse("downloads", args, "stale_result");
+        assert.equal((await list()).items.length, 1);
+        await ui.toggle("downloadRecords", false);
+        await ui.close();
+        await call(s, "close_session");
+      });
+    }
+
+    await step(
+      "profile aliases survive a daemon restart with the original Chrome offline",
+      async () => {
+        const cli = async (...args) => {
+          const { stdout } = await promisify(execFile)(resolve("dist/omw"), args, {
+            env: { ...process.env, OMW_HOME: join(dir, "home") },
+          });
+          return JSON.parse(stdout);
+        };
+        const profiles = () => cli("profiles", "list");
+        const first = (await profiles()).find((p) => p.browser === "chrome");
+        assert.ok(first.connected);
+        await cli("profiles", "rename", first.id, "research");
+        const second = await launch(join(dir, "another-chrome"));
+        try {
+          const other = second.serviceWorkers()[0] ?? (await second.waitForEvent("serviceworker"));
+          await other.evaluate(
+            (token) => chrome.storage.local.set({ token, paused: false }),
+            daemon.token,
+          );
+          await browsersAre(["chrome", "chrome", "firefox"], "two Chrome profiles");
+          const otherProfile = (await profiles()).find(
+            (p) => p.browser === "chrome" && p.id !== first.id,
+          );
+          await assert.rejects(cli("profiles", "rename", otherProfile.id, "research"));
+          assert.equal((await command("unbound", "list_tabs")).error.code, "ambiguous_profile");
+          assert.equal((await daemon.get("/json/list")).status, 409);
+          assert.equal(
+            (await cli("capabilities", "--profile", "research", "evaluate")).result.state,
+            "available",
+          );
+          const url = site.url + "?paired=1";
+          await cli("call", "--profile", "research", "paired", "navigate", JSON.stringify({ url }));
+          await opensIn(url, "chrome");
+          assert.equal(
+            second.pages().some((page) => page.url() === url),
+            false,
+          );
+          const conflict = await daemon.command({
+            session: "paired",
+            profile: otherProfile.id,
+            action: "list_tabs",
+          });
+          assert.equal(conflict.error.code, "session_profile");
+          await cli("profiles", "rename", first.id, "papers");
+          await cli("profiles", "rename", otherProfile.id, "research");
+          await pauseChrome(true);
+          await browsersAre(["chrome", "firefox"], "original profile offline");
+          await daemon.stop();
+          await daemon.start();
+          await browsersAre(["chrome", "firefox"], "restarted daemon");
+          assert.equal((await command("paired", "list_tabs")).error.code, "browser_offline");
+          assert.equal((await profiles()).find((p) => p.alias === "papers").id, first.id);
+          await pauseChrome(false);
+          await browsersAre(["chrome", "chrome", "firefox"], "original profile returned");
+          assert.equal((await call("paired", "list_tabs")).tabs.length, 1);
+          await call("paired", "close_session");
+        } finally {
+          await second.close();
+        }
+      },
+    );
   },
 );
