@@ -1,4 +1,6 @@
 import { unavailable } from "../capabilities.js";
+import { extract, invalidateProjection } from "../extract.js";
+import type { Projection } from "../project.js";
 import { releaseTabs } from "../release-tabs.js";
 import { releaseLayer } from "../activity.js";
 import { presetConfig, type Preset } from "../filters.js";
@@ -498,6 +500,17 @@ async function act(command: Command, budget: Budget): Promise<object> {
     return { success: true, closed: owned.length };
   }
   const tabId = await tabFor(name, s, args);
+  if (action === "extract") {
+    if ((await chrome.tabs.get(tabId)).discarded) fail("stale_cursor", "the tab was discarded");
+    return extract(
+      tabId,
+      args,
+      budget,
+      () => JSON.stringify(scopeOf(tabId) ?? null),
+      async (options) =>
+        record(await callPage(tabId, "extract", pageArgs(options)), "extract") as Projection,
+    );
+  }
   if (pageActions.has(action)) {
     // page.js checks these arguments again before it reads the page.
     if (action === "get" || (action === "locate" && (args.cmd ?? "get") === "get")) getArgs(args);
@@ -598,6 +611,7 @@ async function act(command: Command, budget: Budget): Promise<object> {
     }
     case "frame": {
       const cmd = frameCommand(args);
+      if (cmd !== "list") invalidateProjection(tabId);
       if (cmd === "main") {
         resetScope(tabId);
         return { frame: "main" };

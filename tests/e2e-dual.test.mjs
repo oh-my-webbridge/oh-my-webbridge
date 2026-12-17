@@ -1765,6 +1765,145 @@ test(
       });
     }
 
+    for (const browser of ["chrome", "firefox"]) {
+      await step(browser + " pages through a frozen report in the selected frame", async () => {
+        const session = "report-" + browser;
+        const read = (action, args) => call(session, action, args, browser);
+        const extract = (args) => read("extract", args);
+        const reject = async (args, code) => {
+          const response = await command(session, "extract", args, browser);
+          assert.equal(response.error?.code, code, JSON.stringify(response));
+        };
+        const url = site.url + "report";
+        const batch = await command(
+          session,
+          "batch",
+          {
+            steps: [
+              { action: "navigate", args: { url } },
+              { action: "extract", args: { type: "tables", external: true } },
+            ],
+          },
+          browser,
+        );
+        assert.equal(batch.error?.code, "invalid_args");
+        assert.deepEqual((await read("list_tabs")).tabs, []);
+        await read("navigate", { url });
+        const root = { selector: "article" };
+        const outline = await extract({ ...root, type: "outline" });
+        assert.deepEqual(
+          outline.items.map((h) => [h.level, h.text]),
+          [
+            [1, "果樹"],
+            [3, "Plots"],
+            [3, "Plots"],
+          ],
+        );
+        await reject({ type: "links", selector: "h3" }, "ambiguous_selector");
+        await reject({ type: "links", selector: "aside" }, "element_missing");
+        const args = { type: "links", ...root, external: true, limit: 1 };
+        const first = await extract(args);
+        assert.equal(first.items[0].href, "https://docs.example.org/files/a");
+        assert.equal(first.items[0].heading, "Plots");
+        const cursor = { cursor: first.nextCursor };
+        assert.ok(cursor.cursor);
+        await reject({ ...cursor, type: "links" }, "invalid_args");
+        await read("click", { selector: "#rewrite" });
+        const second = await extract(cursor);
+        assert.equal(second.items[0].text, "Second");
+        assert.equal(second.complete, true);
+        assert.equal(second.nextCursor, null);
+        assert.deepEqual(await extract(cursor), second);
+        assert.equal((await extract({ ...args, limit: 10 })).items[1].text, "Changed");
+        await reject(cursor, "stale_cursor");
+        const table = await extract({ ...root, type: "tables", limit: 2 });
+        const more = await extract({ cursor: table.nextCursor });
+        assert.equal(more.items[0].row, 2);
+        assert.equal(more.items[0].spans[0].row, 1);
+        assert.equal(more.items[0].headers[0].cells[0].text, "Tree");
+        assert.equal(more.items[1].tableId, 1);
+        assert.equal(more.items[0].cells[0].text, "");
+        const sections = await extract({ selector: "#sections", type: "tables", limit: 2 });
+        const middle = await extract({ cursor: sections.nextCursor });
+        const end = await extract({ cursor: middle.nextCursor });
+        assert.deepEqual(middle.items[1].spans, []);
+        assert.deepEqual(
+          middle.items[0].spans.map((s) => [s.cell.text, s.cell.rowSpan, s.row, s.until]),
+          [
+            ["North", 0, 1, 3],
+            ["Apple", 8, 1, 3],
+          ],
+        );
+        assert.deepEqual(
+          end.items[0].spans.map((s) => s.cell.text),
+          ["South"],
+        );
+        assert.equal(end.items[1].group, "tfoot");
+        assert.deepEqual(end.items[1].spans, []);
+        assert.equal(end.items[1].headers[0].cells[0].text, "Area");
+        assert.equal(end.complete, true);
+        const huge = await extract({ selector: "#big", type: "tables" });
+        assert.equal(huge.complete, false);
+        assert.equal(huge.nextCursor, null);
+        assert.equal(huge.warnings[0].code, "row_too_large");
+        const scan = await extract({ selector: "#long", type: "links" });
+        assert.equal(scan.warnings[0].code, "scan_limit");
+        const code = await extract({ ...root, type: "code_blocks" });
+        assert.equal(code.items[0].text, "x  y");
+        const data = await extract({ selector: "head", type: "structured_data" });
+        assert.equal(data.items[0].error, "invalid_block");
+        assert.equal(data.items[1].data.name, "Report");
+        const citation = await extract({ selector: "head", type: "citation" });
+        assert.deepEqual(
+          citation.items.filter((f) => f.field === "date").map((f) => f.value),
+          ["2022", "2023"],
+        );
+        assert.equal(
+          citation.items.some((f) => f.field === "author"),
+          false,
+        );
+        assert.equal(
+          (await extract({ type: "feeds", selector: "head" })).items[0].href,
+          "https://docs.example.org/files/feed",
+        );
+        assert.equal(site.hits("/unvisited"), 0);
+        const main = await extract(args);
+        await read("frame", { selector: "#child" });
+        await reject({ cursor: main.nextCursor }, "stale_cursor");
+        assert.deepEqual((await extract({ type: "outline" })).items, []);
+        const base = `http://localhost:${site.port}/library/`;
+        const links = await extract({ type: "links", external: true });
+        assert.deepEqual(
+          links.items.map(({ text, href }) => [text, href]),
+          [
+            ["Index", base],
+            ["Part", base + "#part"],
+          ],
+        );
+        const meta = await extract({ type: "citation", selector: "head" });
+        assert.equal(
+          meta.items.find((row) => row.source === "canonical")?.value,
+          new URL("../manual", base).href,
+        );
+        const feeds = await extract({ type: "feeds" });
+        assert.equal(feeds.items[0]?.href, base + "changes");
+        const images = await extract({ type: "images" });
+        assert.equal(images.items.length, 1);
+        const [chart] = images.items;
+        assert.deepEqual([chart.alt, chart.width, chart.height], ["Chart", 42, 15]);
+        assert.deepEqual((await extract({ type: "images", external: true })).items, []);
+        await read("click", { selector: "#select-note" });
+        await reject({ type: "selection" }, "selection_unavailable");
+        for (const path of ["/library/", "/library/changes", "/manual", "/unvisited"])
+          assert.equal(site.hits(path), 0, path);
+        await read("frame", { cmd: "main" });
+        const old = await extract(args);
+        await read("navigate", { url: site.url + "next" });
+        await reject({ cursor: old.nextCursor }, "stale_cursor");
+        await call(session, "close_session");
+      });
+    }
+
     await step(
       "profile aliases survive a daemon restart with the original Chrome offline",
       async () => {

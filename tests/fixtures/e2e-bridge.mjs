@@ -134,6 +134,52 @@ export async function startSite() {
       res.end(body);
     };
     if (path === "/") return html(formPage);
+    if (path === "/report")
+      return html(`<!doctype html><meta charset="utf-8">
+    <base href="https://docs.example.org/files/"><title>Report</title>
+    <meta name="citation_date" content="2022"><meta name="citation_publication_date" content="2023">
+    <link rel="alternate" type="application/rss+xml" href="feed">
+    <script type="application/ld+json">{</script>
+    <script type="application/ld+json">{"name":"Report"}</script>
+    <article><h1>果樹</h1><h3>Plots</h3>
+    <a href="a">First</a><a href="a" id="second">Second</a><h3>Plots</h3>
+    <button id="rewrite" onclick="document.querySelector('#second').textContent='Changed'">Edit</button>
+    <a href="http://127.0.0.1:${port}/unvisited">Same origin</a>
+    <table><caption>Apples</caption><thead><tr><th>Tree</th><th>Count</th></tr></thead>
+    <tbody><tr><td rowspan="2">A</td><td>1</td></tr>
+    <tr><td><table><tr><td>2</td></tr></table></td></tr></tbody></table>
+    <pre><code class="language-ts">x  y</code></pre></article>
+    <iframe id="child" src="http://127.0.0.1:${port}/report-frame"></iframe>
+    <table id="sections">
+      <thead><tr><th>Area</th><th>Tree</th><th>Count</th></tr></thead>
+      <tbody>
+        <tr><td rowspan="0">North</td><td rowspan="8">Apple</td><td>1</td></tr>
+        <template><tr><td>Placeholder</td></tr></template>
+        <tr><td>2</td></tr>
+      </tbody>
+      <tbody>
+        <tr><td rowspan="0">South</td><td>Pear</td><td>7</td></tr>
+        <tr><td>Cherry</td><td>3</td></tr>
+      </tbody>
+      <tfoot><tr><td colspan="2">Total</td><td>13</td></tr></tfoot>
+    </table>
+    <table id="big"><tr>${"<td>1234567890</td>".repeat(1000)}</tr></table>
+    <div id="long">${"<i></i>".repeat(5001)}</div>`);
+    if (path === "/report-frame")
+      return html(`<!doctype html><title>References</title>
+    <base href="http://localhost:${port}/library/">
+    <link rel="Canonical" href="../manual">
+    <link rel="Alternate" type="Application/Atom+XML" href="changes">
+    <nav><a>Label</a><a href="">Index</a><a href="#part">Part</a>
+      <a href="http://127.0.0.1:${port}/unvisited">Internal</a></nav>
+    <img alt="Chart" width="96" height="48" src="http://127.0.0.1:${port}/chart.svg">
+    <img alt="Placeholder">
+    <p id="note" contenteditable="true">Draft</p>
+    <button id="select-note" onclick="getSelection().selectAllChildren(document.querySelector('#note'))">Select</button>`);
+    if (path === "/chart.svg") {
+      res.setHeader("Content-Type", "image/svg+xml");
+      return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="42" height="15"/>');
+    }
     if (path === "/next") return html("<!doctype html><title>Next page</title><p>Next</p>");
     if (path === "/frame")
       return html(

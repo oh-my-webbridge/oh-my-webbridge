@@ -1,6 +1,7 @@
 import { access, sources, permissions as sourcePermissions } from "./access.js";
 import {
   actionArgKeys,
+  recordTypes,
   subcommands,
   separateBatchActions,
   fail,
@@ -83,6 +84,7 @@ const integers = new Set([
   "timeoutMs",
 ]);
 const booleans = new Set([
+  "external",
   "muted",
   "includeHistory",
   "foldersOnly",
@@ -102,6 +104,7 @@ const booleans = new Set([
   "compact",
 ]);
 function property(key: string, commands?: string[]) {
+  if (key === "type") return { enum: recordTypes };
   if (key === "fields") return { type: "array", items: { type: "string" } };
   if (key === "operation" && commands?.includes("inspect")) return { enum: ["mute"] };
   if (key === "tabIds") return { type: "array", items: { type: "integer" } };

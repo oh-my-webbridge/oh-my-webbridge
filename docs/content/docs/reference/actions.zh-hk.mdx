@@ -143,6 +143,23 @@ omw call reading tabs '{"cmd":"apply","previewId":"PREVIEW_ID"}'
 
 重新連線後，先前的靜音授權會失效。若在執行 `apply` 時斷線，請用 `inspect` 查看哪些分頁的靜音狀態已變更。以相同的目標狀態重新預覽，再確認其餘分頁。
 
+## 從選取的框架擷取記錄 [#extract-records-from-the-selected-frame]
+
+每次選擇一種記錄。指定選擇器時，必須在目前框架內恰好選到一個元素。擷取連結或圖片時，可用 `external: true` 只保留與頁面不同來源的網址。瀏覽器會依文件的基準網址解析相對連結。`href` 為空字串時會指向基準網址，缺少 `href` 的元素則會略過。
+
+```sh
+omw call research extract '{"type":"links","selector":"article","external":true,"limit":20}'
+omw call research extract '{"cursor":"NEXT_CURSOR"}'
+omw call research extract '{"type":"tables","selector":"#results"}'
+omw call research extract '{"type":"citation","selector":"head"}'
+```
+
+將第一頁的 `nextCursor` 填入 `cursor`，在一分鐘內單獨傳送這個參數。每頁的 JSON 上限為 64 KiB。讀取後續頁面時會沿用第一次擷取的記錄。若要查看網頁上的新內容，請重新擷取。切換框架、前往其他頁面或重新擷取後，原來的 `cursor` 會失效。若 `complete` 為 `false` 且 `nextCursor` 為 `null`，請查看 `warnings` 並縮小範圍。
+
+擷取 `tables` 時，每筆記錄對應一個 `<tr>`。`headers` 保留先前的表頭，`spans` 列出從前面的 `<tr>` 延伸至此的 `<th>` 和 `<td>`。換頁時也會保留這些資料。當 `row` 達到 `until` 或進入另一個 `thead`、`tbody` 或 `tfoot` 時，該項目便會從 `spans` 中移除。`rowSpan: 0` 表示延伸至目前區段的末尾。
+
+其他類型包括 `outline`、`images`、`code_blocks`、`selection`、`metadata`、`feeds`、`structured_data` 與 `article`。選取的文字必須完全位於指定元素內，且不能包含可編輯欄位。
+
 ## 導覽與分頁 [#navigation-and-tabs]
 
 | 動作            | 引數                                                            | 備註                                                                                                                                                                                                      |
