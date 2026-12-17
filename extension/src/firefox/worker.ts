@@ -1,9 +1,10 @@
 import { capabilities } from "../capabilities.js";
 import { personalAction } from "../personal.js";
 import { startInbox } from "../inbox.js";
-import { watchWorkspaces, routeWorkspace } from "../workspace.js";
+import { watchWorkspaces, routeWorkspace, stopWorkspaceOpens } from "../workspace.js";
 import { watchAccess, routeWatch } from "../watch.js";
-import { watchBookmarkRecovery } from "../bookmarks.js";
+import { resetBookmarkSync, watchBookmarkRecovery } from "../bookmarks.js";
+import { resetTabReview } from "../task-tabs.js";
 import { watchFileReviews } from "../local-bookmarks.js";
 import {
   actionFinished,
@@ -28,6 +29,9 @@ import { callPage, resetScope, scopeOf } from "./inject.js";
 import { refreshActivePresets } from "./presets.js";
 
 async function hello(): Promise<Hello> {
+  stopWorkspaceOpens();
+  await resetBookmarkSync();
+  await resetTabReview();
   const [sessions, info, prefs] = await Promise.all([
     sessionNames(),
     chrome.runtime.getBrowserInfo(),

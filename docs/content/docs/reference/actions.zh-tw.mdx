@@ -79,6 +79,12 @@ omw call library bookmarks '{"cmd":"sync_preview","parentId":"42","peerProfile":
 
 每份預覽都會顯示另一端的設定檔別名和 ID。若在同步前變更任一別名，請重新預覽並核對兩端的名稱。
 
+同步時，OMW 會核對兩端所選資料夾的路徑，以及直接存放在其中的項目。每端最多 2,000 項，包含子資料夾和略過的連結。移動所選資料夾或變更其中的項目後，請重新預覽。其他資料夾內的書籤不計入上限。單獨呼叫 `preview` 編輯書籤時，OMW 會檢查整棵書籤樹，最多 2,000 項。每次檢查的資料量上限為 2 MiB。
+
+關閉原任務或任一端中斷連線時，本機服務會取消尚未開始的同步。兩端都連線後，請重新預覽並分別確認。
+
+若寫入中斷，請在原任務中呼叫 `sync_status`。本機服務在執行期間最多保留 24 小時的同步結果。`confirmed` 列出兩端各自確認的書籤 ID。`uncertain` 的兩個數字分別表示要檢查哪一端的哪一項變更，都從 0 開始計算。若有這個欄位，請先核對該端的資料夾，再重新同步。
+
 ## 將網頁傳送給任務 [#send-a-page-to-a-task]
 
 在主頁面的右鍵選單選擇 **傳送到 OMW**，或從擴充功能設定選取最多 10 個分頁。傳送前請核對任務名稱與預覽內容。預設會省略網址參數和片段。任務會收到一份副本，原分頁的控制權維持不變。
@@ -107,6 +113,14 @@ omw call monday workspace '{"cmd":"status","planId":"PLAN_ID"}'
 
 同一份設定檔最多可儲存 20 個工作區。每個工作區最多包含 32 個頁面，合計上限為 64 KiB。瀏覽器會為每個勾選的頁面開啟新分頁，並保留目前顯示的分頁。呼叫 `status` 查看進度。`created` 列出已建立的分頁 ID，`opened` 列出已完成導覽的分頁 ID。`ordinals` 會保留每個頁面在原清單中的位置，從 0 開始計算。例如，`[2]` 表示只選取第三頁。
 
+若開啟網頁時斷線，請先核對原任務的分頁和上次的回執。若已確認開啟的分頁都還在，且瀏覽器已記下每次嘗試建立的分頁 ID，請用相同的工作區 ID 和版本呼叫 `plan`，並傳入前一次的計畫 ID。
+
+```sh
+omw call monday workspace '{"cmd":"plan","id":"WORKSPACE_ID","revision":1,"planId":"PLAN_ID"}'
+```
+
+這次預覽只列出尚未嘗試開啟的網頁。請另行檢查標記為 `uncertain` 的網頁。在設定中確認現有分頁並核准所選網頁後，請用新的計畫 ID 呼叫 `restore`。OMW 會在預覽時、開始還原時以及每次開啟網頁前，核對任務的分頁 ID 和順序。您可以用計畫 ID 查詢本次回執和先前最多 32 份回執。
+
 ## 查詢下載來源或將任務分頁靜音 [#trace-a-download-or-mute-task-tabs]
 
 在設定中分別開啟下載記錄與任務分頁控制。一次最多列出 25 筆下載記錄。依檔名、時間與大小選擇 ID。若也已開啟下載搜尋，請在搜尋結果的 `matches` 中找出 `source` 為 `downloads` 的項目。將該項目的 `id` 填入 `searchRef`，省略下載清單的 `id`。
@@ -121,7 +135,11 @@ omw call reading tabs '{"cmd":"apply","previewId":"PREVIEW_ID"}'
 
 `transfer` 顯示下載記錄中的來源，`finalOrigin` 顯示重新導向後的來源，`referrer` 顯示引薦頁的來源。各欄只列出通訊協定、主機與連接埠。瀏覽器未提供的欄位會回傳 `null`。取得瀏覽記錄權限後，將 `includeHistory` 設為 `true` 可查詢下載前十分鐘內可能相關的頁面，最多列出三筆。下載後再次造訪同一頁面，仍可查到先前的造訪記錄。
 
+要找出上次造訪時間早於指定時間的背景分頁，請執行 `omw call reading tabs '{"cmd":"inspect","lastAccessedBefore":1767225600000}'`。請填入大於零的 Unix 時間戳記，單位為毫秒。結果會略過各視窗目前選取的分頁。`unknownLastAccessed` 會列出因時間缺漏或無效而略過的背景分頁數量。重複網址只計入符合條件的分頁。
+
 要將分頁靜音，請從 `inspect` 的結果選取任務分頁 ID。在設定中確認預覽後，呼叫 `apply` 並逐一檢查結果。若要解除靜音，請使用 `muted: false` 重新預覽並確認。
+
+重新連線後，先前的靜音授權會失效。若在執行 `apply` 時斷線，請用 `inspect` 查看哪些分頁的靜音狀態已變更。以相同的目標狀態重新預覽，再確認其餘分頁。
 
 ## 從選取的框架擷取記錄 [#extract-records-from-the-selected-frame]
 
@@ -136,11 +154,15 @@ omw call research extract '{"type":"citation","selector":"head"}'
 
 將第一頁的 `nextCursor` 填入 `cursor`，在一分鐘內單獨傳送這個參數。每頁的 JSON 上限為 64 KiB。讀取後續頁面時會沿用第一次擷取的記錄。若要查看網頁上的新內容，請重新擷取。切換框架、前往其他頁面或重新擷取後，原來的 `cursor` 會失效。若 `complete` 為 `false` 且 `nextCursor` 為 `null`，請查看 `warnings` 並縮小範圍。
 
+擷取 `tables` 時，每筆記錄對應一個 `<tr>`。`headers` 保留先前的表頭，`spans` 列出從前面的 `<tr>` 延伸至此的 `<th>` 和 `<td>`。換頁時也會保留這些資料。當 `row` 達到 `until` 或進入另一個 `thead`、`tbody` 或 `tfoot` 時，該項目便會從 `spans` 中移除。`rowSpan: 0` 表示延伸至目前區段的末尾。
+
 其他類型包括 `outline`、`images`、`code_blocks`、`selection`、`metadata`、`feeds`、`structured_data` 與 `article`。選取的文字必須完全位於指定元素內，且不能包含可編輯欄位。
 
 ## 追蹤網頁中指定區域的變化 [#watch-part-of-a-page]
 
 在設定中勾選「允許定期檢查網頁」，再用任務分頁開啟要追蹤的網址。`selector` 指定要讀取的區域，`ready` 指定用來判斷頁面是否就緒的標記。兩個選擇器各自只能選到一個可見元素。在擴充功能中確認網址、內容和檢查間隔後，再呼叫 `add`。每次檢查都會沿用這份設定檔目前的登入狀態。
+
+請選取無法編輯且不含表單欄位的區域。若網站在該區域內加入編輯器或表單欄位，檢查會暫停並回傳 `needs_review`，保留上次的版本。區域內的 `<input type="hidden">` 不會觸發暫停。
 
 ```sh
 omw call reading watch '{"cmd":"preview","url":"https://example.org/news","selector":"main","ready":"h1","intervalMinutes":60}'
@@ -164,6 +186,8 @@ omw call layout diagnose '{"selector":"#buy","marker":"h1","checks":["layout","s
 ```
 
 `viewportFraction` 表示元素的外框有多少位於框架的可見範圍內。`visibleFraction` 另計入元素的可見狀態與上層元素的裁切範圍。`clippedBy` 列出造成裁切的上層元素。`samples` 會列出各取樣點命中的元素標籤。若 `within` 為 `false`，該點就沒有命中目標或其子元素。透明的遮罩也可能接收到點擊。
+
+目標或上層元素使用 `transform`、`translate`、`rotate` 或 `scale` 時，`transformed` 會是 `true`。若 HTML 容器經過縮放，OMW 會先依照水平與垂直方向的縮放比例調整裁切邊界，再檢查各取樣點。若內容經過旋轉或傾斜，以矩形外框計算的比例可能高於實際可見比例。
 
 SDK 的 `compareDiagnostics` 會核對頁面網址、兩個選擇器、標記文字與語系。若標記被隱藏，會回傳 `marker_missing`。回應只包含識別資料的雜湊值，省略標記文字。
 
