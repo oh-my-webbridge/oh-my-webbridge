@@ -195,6 +195,17 @@ test(
         assert.deepEqual(evaluation.args.required, ["code"]);
         assert.equal(actions.find((row) => row.action === "evaluate").state, evaluation.state);
         assert.equal(evaluation.batch, true);
+        const wait = await query({ action: "wait" });
+        assert.equal(wait.state, "available");
+        assert.deepEqual(wait.permissions, []);
+        if (browser === "firefox") {
+          assert.deepEqual(wait.argumentPermissions.expression, {
+            state: evaluation.state,
+            permissions: ["userScripts"],
+          });
+        } else {
+          assert.equal(Object.hasOwn(wait, "argumentPermissions"), false);
+        }
         assert.equal((await query({ action: "screenshot" })).batch, false);
         assert.equal(
           (await query({ action: "cdp" })).state,

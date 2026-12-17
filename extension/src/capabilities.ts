@@ -134,7 +134,7 @@ export async function capabilities(browser: Browser, args: Args = {}) {
       ? await chrome.extension.isAllowedFileSchemeAccess()
       : true;
   const scripts =
-    firefox && (!action || action === "evaluate")
+    firefox && (!action || action === "evaluate" || action === "wait")
       ? await chrome.permissions.contains({ permissions: ["userScripts"] })
       : true;
   const sites =
@@ -203,6 +203,10 @@ export async function capabilities(browser: Browser, args: Args = {}) {
           : "held_tab",
       batch: !separateBatchActions.includes(action),
       permissions,
+      argumentPermissions:
+        firefox && action === "wait"
+          ? { expression: { state: state("evaluate"), permissions: ["userScripts"] } }
+          : undefined,
       subcommands: commands?.map((cmd) => {
         const needsSites = firefox && action === "network" && cmd === "start";
         return {

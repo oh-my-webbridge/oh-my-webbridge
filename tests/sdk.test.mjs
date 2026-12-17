@@ -67,6 +67,8 @@ test("SDK preserves session, JSON payloads, cancellation and structured errors",
     value: 'Avery · "x"\n✓',
   });
   assert.equal("browser" in commands[0], false, "daemon routing decides without a browser");
+  await assert.rejects(bridge.capabilities(), { code: "invalid_request" });
+  assert.equal(commands.length, 1, "unaddressed discovery stays local");
   await assert.rejects(bridge.call("fail"), {
     code: "stale_ref",
     message: "take a fresh snapshot",

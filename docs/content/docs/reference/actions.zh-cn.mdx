@@ -12,11 +12,14 @@ description: 命令端点、每个浏览器动作、选择器语法与错误码�
 
 | 字段        | 类型   | 意义                                                                                                            |
 | ----------- | ------ | --------------------------------------------------------------------------------------------------------------- |
-| `session`   | string | 会话名称，由 1 到 96 个字符组成，可用字母（包括 CJK）、数字、`_`、`.` 或 `-`。必填。                            |
+| `session`   | string | 会话名称，由 1 到 96 个字符组成，可用字母（包括 CJK）、数字、`_`、`.` 或 `-`。除了 `capabilities` 以外皆必填。  |
 | `action`    | string | 下列表格中的动作名称。必填。                                                                                    |
 | `args`      | object | 动作参数。默认为 `{}`。                                                                                         |
 | `timeoutMs` | number | 期限，单位为毫秒，范围 1 到 120000，默认 30000。它涵盖排队与运行。其他值（包括 0）会以 `invalid_request` 失败。 |
-| `browser`   | string | `chrome` 或 `firefox`。省略时，依序使用已绑定到该会话的浏览器、唯一已连接的浏览器，或 Chrome。                  |
+| `browser`   | string | `chrome` 或 `firefox`。一般命令优先使用原有绑定。尚未绑定时优先使用已连接的 Chrome，其次是 Firefox。            |
+| `profile`   | string | [profiles](./cli.mdx#profiles) 列出的个人资料 ID 或别名。                                                       |
+
+查找[动作与权限](./cli.mdx#capabilities)时可发送 `{"browser":"firefox","action":"capabilities","args":{"action":"wait"}}`。请指定 `browser` 或 `profile`，省略 `session`。这项查找须单独发送。
 
 本文是一个 JSON 对象，上限 2 MiB，不可含有未知字段。名称与既有绑定重复的会话，依 [会话与标签页](../sessions.mdx) 的规则路由。
 

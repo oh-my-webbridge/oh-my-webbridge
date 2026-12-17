@@ -10,11 +10,14 @@ Every browser action goes through `POST /command` on the daemon at `http://127.0
 
 | Field       | Type   | Meaning                                                                                                                                           |
 | ----------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `session`   | string | Session name, 1 to 96 letters (including CJK), digits, `_`, `.` or `-`. Required.                                                                 |
+| `session`   | string | Session name, 1 to 96 letters (including CJK), digits, `_`, `.` or `-`. Required except for `capabilities`.                                       |
 | `action`    | string | Action name from the tables below. Required.                                                                                                      |
 | `args`      | object | Action arguments. Defaults to `{}`.                                                                                                               |
 | `timeoutMs` | number | Deadline in milliseconds, 1 to 120000, default 30000. It covers queueing and execution. Another value, including 0, fails with `invalid_request`. |
-| `browser`   | string | `chrome` or `firefox`. Omit to use the browser already bound to the session, or the only connected one, or Chrome.                                |
+| `browser`   | string | `chrome` or `firefox`. Ordinary calls default to the session binding, then Chrome if connected, then Firefox.                                     |
+| `profile`   | string | Paired profile ID or alias from [profiles](./cli.mdx#profiles).                                                                                   |
+
+To query [capabilities](./cli.mdx#capabilities), send `{"browser":"firefox","action":"capabilities","args":{"action":"wait"}}`. Use either `browser` or `profile` and omit `session`. Send this query separately from a batch.
 
 The body is one JSON object of at most 2 MiB with no unknown fields. A session name that repeats a binding is routed by the rules on [Sessions and tabs](../sessions.mdx).
 
