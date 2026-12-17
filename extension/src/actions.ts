@@ -67,6 +67,8 @@ import { readChunk, readRange, visiblePageText } from "./page-read.js";
 import { extract, invalidateProjection } from "./extract.js";
 import { project, type Projection } from "./project.js";
 import { samplePage, type Sample } from "./watch-page.js";
+import { diagnose } from "./diagnose-page.js";
+import { diagnostic } from "./diagnostic.js";
 import { snapshot } from "./snapshot.js";
 import {
   assertOwner,
@@ -870,6 +872,17 @@ async function run(command: Command, budget: Budget): Promise<object> {
         title: tab.title,
         ...(await snapshot(tabId, args, snapshotDefaults)),
       };
+    case "diagnose":
+      if (tab.discarded) fail("stale_document", "the tab was discarded");
+      return diagnostic(
+        name,
+        tabId,
+        args,
+        budget,
+        () => JSON.stringify(selectedScope(tabId) ?? null),
+        (options) =>
+          evaluate<JsonObject>(tabId, `(${diagnose.toString()})(${JSON.stringify(options)})`),
+      );
     case "watch":
       if (budget.stage !== "sample" || !topDocument(tabId) || tab.discarded)
         fail("needs_review", "select a live main document");

@@ -135,6 +135,14 @@ export async function startSite() {
       res.end(body);
     };
     if (path === "/") return html(formPage);
+    if (path === "/layouts")
+      return html(
+        '<!doctype html><iframe id="wide" width="760" height="180" src="/layout"></iframe><iframe id="narrow" width="360" height="180" src="/layout"></iframe><iframe id="other" width="760" height="180" src="/layout"></iframe>',
+      );
+    if (path === "/layout")
+      return html(
+        `<!doctype html><html lang="en"><style>section{width:200px;height:48px;overflow:hidden;position:relative}button {display:inline-block;width:100px;height:36px;} i{position:absolute;inset:0;opacity:0}@media(max-width:500px){button{margin-left:240px}}</style><h1>Order A</h1><section><button id="buy">Pay</button><i></i></section><input><script>if(frameElement.id==="other")document.querySelector("h1").textContent="Order B"</script></html>`,
+      );
     if (path === "/notices")
       return html(
         `<!doctype html><title>Notices</title><h1>News</h1><time>${Date.now()}</time><main>${notice}</main>`,

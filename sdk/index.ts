@@ -73,6 +73,8 @@ export async function connect(
     profile,
     call,
     capabilities: (action?: string) => call("capabilities", action === undefined ? {} : { action }),
+    diagnose: (selector: string, options: Pick<Args, "marker" | "checks" | "properties"> = {}) =>
+      call<Observation>("diagnose", { ...options, selector }),
     navigate: (url: string, newTab = false) =>
       call<{ tabId: number; url: string }>("navigate", { url, newTab }),
     preset: (
@@ -94,4 +96,29 @@ export async function connect(
       call<T>("cdp", { method, params, sessionId }),
     close: () => call("close_session"),
   };
+}
+
+export type Observation = {
+  markerKey: string | null;
+  ready: boolean | null;
+  locale: string;
+  origin: string;
+  viewport: { width: number; height: number; scale: number };
+  layout?: Json;
+  styles?: Json;
+  accessibility?: Json;
+  fonts?: Json;
+  performance?: Json;
+};
+
+export function compareDiagnostics(left: Observation, right: Observation) {
+  const reason =
+    !left.ready || !right.ready || !left.markerKey || !right.markerKey
+      ? "marker_missing"
+      : left.markerKey !== right.markerKey
+        ? "page_changed"
+        : left.locale !== right.locale
+          ? "locale_changed"
+          : null;
+  return { comparable: !reason, reason, left, right };
 }

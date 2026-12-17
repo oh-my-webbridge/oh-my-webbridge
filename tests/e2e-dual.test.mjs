@@ -1202,6 +1202,56 @@ test(
       assert.equal(site.hits("/notices"), 10);
     });
 
+    await step("compare clipped controls in wide and narrow frames across browsers", async () => {
+      const { compareDiagnostics } = await import("../dist/sdk.mjs");
+      const captures = [];
+      for (const browser of ["chrome", "firefox"]) {
+        const session = "layout-" + browser;
+        const read = (action, args) => call(session, action, args, browser);
+        await read("navigate", { url: site.url + "layouts" });
+        for (const view of ["wide", "narrow", "other"]) {
+          await read("frame", { selector: "#" + view });
+          const row = await read("diagnose", {
+            selector: "#buy",
+            marker: "h1",
+            checks: ["layout", "styles", "accessibility", "fonts", "performance"],
+          });
+          assert.equal(row.viewport.width, view === "narrow" ? 360 : 760);
+          assert.equal(row.frame, "frame_boundary");
+          assert.equal(row.ready, true);
+          assert.equal(row.accessibility.hasName, true);
+          assert.equal(row.fonts.rendered, "unavailable");
+          assert.equal(row.performance.state, "observed");
+          assert.equal(row.styles.display, "inline-block");
+          assert.equal(row.layout.viewportFraction, 1);
+          assert.equal(row.layout.visibleFraction, view === "narrow" ? 0 : 1);
+          if (view === "narrow") assert.deepEqual(row.layout.clippedBy, ["section"]);
+          else
+            assert.ok(
+              row.layout.samples.length === 3 &&
+                row.layout.samples.every((p) => p.hit === "i" && !p.within),
+            );
+          assert.ok(!JSON.stringify(row).includes("Order"));
+          const field = await read("diagnose", { selector: "input" });
+          assert.equal(field.accessibility.hasName, false);
+          assert.equal(compareDiagnostics(field, field).reason, "marker_missing");
+          for (const [args, code] of [
+            [{ selector: "*" }, "ambiguous_selector"],
+            [{ selector: "#buy", properties: ["background-image"] }, "invalid_args"],
+          ]) {
+            const response = await command(session, "diagnose", args, browser);
+            assert.equal(response.error?.code, code, JSON.stringify(response));
+          }
+          captures.push(row);
+          await read("frame", { cmd: "main" });
+        }
+        await call(session, "close_session");
+      }
+      assert.equal(compareDiagnostics(captures[0], captures[1]).comparable, true);
+      assert.equal(compareDiagnostics(captures[0], captures[3]).comparable, true);
+      assert.equal(compareDiagnostics(captures[0], captures[2]).reason, "page_changed");
+    });
+
     await step(
       "profile aliases survive a daemon restart with the original Chrome offline",
       async () => {
