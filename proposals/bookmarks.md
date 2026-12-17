@@ -137,6 +137,16 @@ Apply the approved lists in a fixed profile order. Each side can succeed indepen
 
 Start with shared link A. Chrome adds B after A and Firefox adds C after A. With Chrome first, both lists should end in the order A, B, C. Each preview should add one link. Approve only Chrome and verify that both trees stay unchanged. Approve Firefox and verify three links on each side. Run again and expect two empty previews. Rename the same link differently in both browsers. Resolve the conflict, change the source after approval and verify that both approvals expire. Repeat with a disconnect between writes. Interrupt a create before the new ID reaches the daemon. Add an identical link from another window. Expect an unresolved entry and zero automatic retries. Cancel a 600-link move after batch 12 and check that the next preview contains only the remaining 300 moves.
 
+## Check an interrupted sync
+
+Chrome approves a preview and then loses the connection. Firefox cancels the sync. The disconnected profile can miss that cancellation and still display its approval on reconnect.
+
+The browsers store session data for the extension. [Chromium](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/extensions/browser/api/storage/session_storage_manager.cc#L306-L325) keys writes and removals by extension ID and [clears the data on extension unload](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/extensions/browser/api/storage/session_storage_manager.cc#L368-L373). [Firefox](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/toolkit/components/extensions/parent/ext-storage.js#L342-L360) passes the extension to the session store. OMW must retire the review when its own connection ends.
+
+Bind each preview to both connections and the original task. Cancel the preview if either profile disconnects or the caller closes that task. On reconnect, discard the previous sync approval and release the empty task that the daemon opened in the other profile. Keep ordinary tasks even when their names follow the same pattern.
+
+Once writes begin, stop before the next edit. Keep each confirmed ID and identify any edit that still needs an acknowledgement. A repeated request for the same preview returns the receipt. Check the affected folder before preparing another sync.
+
 ## Implementation checks
 
 Use disposable Chrome and Firefox profiles. Verify tree order with duplicate folder names and nonnumeric IDs. Move a link in both directions within one folder. Edit the destination from another window between preview and apply. Deny the backup write, revoke access, interrupt a create after dispatch and try the same approval twice. Compare the restored folder by title, address and order after importing it into the other browser.

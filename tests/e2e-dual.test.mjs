@@ -377,7 +377,7 @@ test(
       }
     });
 
-    await step("search limits results to granted sources and the current generation", async () => {
+    const openLibrarySettings = async () => {
       const settings = await context.newPage();
       await settings.goto(new URL("app.html#settings", worker.url()).href);
       const fxSettings = await firefox.openExtensionPage("app.html#settings");
@@ -410,6 +410,11 @@ test(
           );
         }
       };
+      return { settings, fxSettings, toggle };
+    };
+    const { settings, fxSettings, toggle } = await openLibrarySettings();
+    const guide = site.url + "guide";
+    await step("search limits results to granted sources and the current generation", async () => {
       for (const browser of ["chrome", "firefox"]) {
         const args = { query: "orchard", sources: ["tabs", "history", "reading_list"], limit: 1 };
         const session = "finder-" + browser;
@@ -509,7 +514,6 @@ test(
       await call("chapters", "close_session");
       for (const source of ["history", "bookmarks", "suggestions"])
         await toggle("firefox", source, true);
-      const guide = site.url + "guide";
       const saved = site.url + "saved";
       await firefox.evaluate(
         fxSettings,
@@ -574,7 +578,9 @@ test(
       );
       assert.deepEqual((await call("suggest", "bookmark_suggestions", prefs)).items, []);
       await call("suggest", "close_session");
-      const clients = {};
+    });
+    const clients = {};
+    await step("bookmark edits check the selected folder and final order", async () => {
       for (const browser of ["firefox", "chrome"]) {
         const library = "library-" + browser;
         const read = (args) => call(library, "bookmarks", args, browser);
@@ -687,20 +693,113 @@ test(
         );
         clients[browser] = { approve, read, invoke, folder, children, shared, apply };
       }
-      const { chrome: left, firefox: right } = clients;
-      const peer = await (await daemon.get("/profiles")).json();
-      const peerLabel = (browser) => {
-        const { id, alias } = peer.find((p) => p.browser === browser);
-        return alias + " (" + id + ")";
-      };
-      const start = {
-        cmd: "sync_preview",
-        parentId: left.folder,
-        peerFolderId: right.folder,
-        peerProfile: peer.find((p) => p.browser === "firefox").id,
-      };
+    });
+    const { chrome: left, firefox: right } = clients;
+    const peer = await (await daemon.get("/profiles")).json();
+    const peerLabel = (browser) => {
+      const { id, alias } = peer.find((p) => p.browser === browser);
+      return alias + " (" + id + ")";
+    };
+    const start = {
+      cmd: "sync_preview",
+      parentId: left.folder,
+      peerFolderId: right.folder,
+      peerProfile: peer.find((p) => p.browser === "firefox").id,
+    };
+    const peers = [
+      {
+        name: "chrome",
+        api: "chrome",
+        client: left,
+        pause: pauseChrome,
+        evaluate: (expr) => settings.evaluate(expr),
+      },
+      {
+        name: "firefox",
+        api: "browser",
+        client: right,
+        pause: pauseFirefox,
+        evaluate: (expr) => firefox.evaluate(fxSettings, expr),
+      },
+    ];
+    await step("a disconnect or a closed task cancels both bookmark previews", async () => {
       assert.equal((await left.invoke(start)).error.code, "needs_permission");
       for (const browser of ["firefox", "chrome"]) await toggle(browser, "syncBookmarks", true);
+      const sessions = () =>
+        Promise.all(
+          peers.map((p) =>
+            p.evaluate(
+              'chrome.storage.session.get("sessions").then(({sessions})=>JSON.stringify(Object.entries(sessions).map(([name,task])=>[name,task.generation]).sort()))',
+            ),
+          ),
+        );
+      const dismissed = (p) =>
+        until(
+          () =>
+            p.evaluate(
+              'chrome.storage.session.get("bookmarkReview").then(({bookmarkReview})=>!bookmarkReview)',
+            ),
+          p.name + " dismissed the interrupted sync",
+        );
+      const ordinary = ["sync-" + "A".repeat(26), "sync-" + "B".repeat(26)];
+      for (const [i, p] of peers.entries()) await call(ordinary[i], "list_tabs", {}, p.name);
+      const retained = await sessions();
+      const contents = () =>
+        Promise.all(
+          peers.map(async ({ client }) =>
+            (await client.children()).items.map(({ id, title, index }) => ({ id, title, index })),
+          ),
+        );
+      const original = await contents();
+      for (const [source, target] of [peers, peers.toReversed()]) {
+        const request = {
+          cmd: "sync_preview",
+          parentId: source.client.folder,
+          peerFolderId: target.client.folder,
+          peerProfile: peer.find((p) => p.browser === target.name).id,
+        };
+        for (const offline of [target, source]) {
+          const { previewId } = await source.client.read(request);
+          await source.client.approve();
+          await target.client.approve();
+          const connected = offline === source ? target : source;
+          await offline.pause(true);
+          await browsersAre([connected.name], "one side of the sync disconnected");
+          if (offline === target) {
+            await until(async () => {
+              const response = await source.client.invoke({ cmd: "sync_cancel", previewId });
+              if (response.error?.code === "busy") return false;
+              assert.equal(response.result?.state, "cancelled", JSON.stringify(response));
+              return true;
+            }, "cancel while the peer is offline");
+          }
+          await dismissed(connected);
+          await offline.pause(false);
+          await browsersAre(["chrome", "firefox"], "both sync profiles reconnected");
+          await dismissed(offline);
+          await until(
+            async () => (await sessions()).every((s, i) => s === retained[i]),
+            "retire only the temporary task",
+          );
+          const stopped = await source.client.read({ cmd: "sync_status", previewId });
+          assert.equal(stopped.state, "cancelled");
+          assert.deepEqual(await source.client.read({ cmd: "sync_apply", previewId }), stopped);
+          assert.deepEqual(await contents(), original);
+        }
+      }
+      for (const name of ordinary) await call(name, "close_session");
+      const closing = await left.read(start);
+      await left.approve();
+      await right.approve();
+      await call("library-chrome", "close_session");
+      await Promise.all(peers.map(dismissed));
+      assert.equal(
+        (await left.invoke({ cmd: "sync_apply", previewId: closing.previewId })).error?.code,
+        "stale_preview",
+      );
+      assert.deepEqual(await contents(), original);
+    });
+    await step("two-way sync applies only the changes approved in both profiles", async () => {
       const firstSync = await left.read(start);
       assert.deepEqual(
         firstSync.sides.map((v) => v.changes.map((c) => c.after.title)),
@@ -804,16 +903,94 @@ test(
       );
       assert.deepEqual(await titles(right), ["Right", "B", "C"]);
       await left.read({ cmd: "sync_forget", pairId: outcome.pairId });
-      for (const browser of ["firefox", "chrome"]) {
-        await toggle(browser, "syncBookmarks", false);
-        await toggle(browser, "editBookmarks", false);
-        await call("library-" + browser, "close_session");
-      }
-      for (const source of ["suggestions", "bookmarks", "history"])
-        await toggle("firefox", source, false);
-      await settings.close();
-      await firefox.send("browsingContext.close", { context: fxSettings });
     });
+    for (const [source, target] of [peers, peers.toReversed()]) {
+      await step(
+        "sync retains the receipt when " + target.name + " disconnects during a write",
+        async () => {
+          const pair = [source, target];
+          const folderIds = await Promise.all(
+            pair.map((p, i) =>
+              p.evaluate(`(async()=>{
+ const b=${p.api}.bookmarks;
+ const folder=await b.create({parentId:${JSON.stringify(p.client.folder)},title:"Reading queue"});
+ const source=${i === 0};
+ for(let n=0;n<(source ? 8 : 1);n++) {
+   await b.create({parentId:folder.id,title:source ? "Chapter "+n : "Appendix",url:${JSON.stringify(site.url + p.name + "/read/")}+n});
+ }
+ return folder.id;
+})()`),
+            ),
+          );
+          const rows = () =>
+            Promise.all(
+              pair.map((p, i) =>
+                p.evaluate(
+                  `${p.api}.bookmarks.getChildren(${JSON.stringify(folderIds[i])}).then(rows=>JSON.stringify(rows.map(b=>[b.id,b.title,b.url])))`,
+                ),
+              ),
+            );
+          const { previewId, sides } = await source.client.read({
+            cmd: "sync_preview",
+            parentId: folderIds[0],
+            peerFolderId: folderIds[1],
+            peerProfile: peer.find((p) => p.browser === target.name).id,
+          });
+          assert.deepEqual(
+            sides.map((s) => s.changes.length),
+            [1, 8],
+          );
+          await source.client.approve();
+          await target.client.approve();
+          // Disconnect on the first real create in the destination folder.
+          await target.evaluate(`(()=>{
+ const events=${target.api}.bookmarks.onCreated;
+ const pause=(_id,bookmark)=>{
+   if(bookmark.parentId!==${JSON.stringify(folderIds[1])})return;
+   events.removeListener(pause);
+   void chrome.storage.local.set({paused:true});
+ };
+ events.addListener(pause);
+ return true;
+})()`);
+          const apply = { cmd: "sync_apply", previewId };
+          const stopped = await source.client.read(apply);
+          assert.equal(stopped.state, "stopped", JSON.stringify(stopped));
+          await browsersAre([source.name], "destination disconnected during a write");
+          await target.pause(false);
+          await browsersAre(["chrome", "firefox"], "destination reconnected after a write");
+          const after = await rows();
+          const [first, second] = after.map((row) => JSON.parse(row));
+          assert.equal(first.length, 9);
+          assert.equal(first.at(-1)[1], "Appendix");
+          assert.deepEqual(stopped.confirmed[0], [first.at(-1)[0]]);
+          const chapters = second.filter(([, title]) => title.startsWith("Chapter "));
+          assert.ok(chapters.length > 0 && chapters.length < 8);
+          const acknowledged = stopped.confirmed[1] ?? [];
+          assert.deepEqual(
+            acknowledged,
+            chapters.slice(0, acknowledged.length).map(([id]) => id),
+          );
+          if (stopped.uncertain) assert.deepEqual(stopped.uncertain, [1, acknowledged.length]);
+          if (chapters.length !== acknowledged.length) {
+            assert.equal(chapters.length, acknowledged.length + 1);
+            assert.ok(stopped.uncertain);
+          }
+          assert.deepEqual(await source.client.read({ cmd: "sync_status", previewId }), stopped);
+          assert.deepEqual(await source.client.read(apply), stopped);
+          assert.deepEqual(await rows(), after);
+        },
+      );
+    }
+    for (const browser of ["firefox", "chrome"]) {
+      await toggle(browser, "syncBookmarks", false);
+      await toggle(browser, "editBookmarks", false);
+      await call("library-" + browser, "close_session");
+    }
+    for (const source of ["suggestions", "bookmarks", "history"])
+      await toggle("firefox", source, false);
+    await settings.close();
+    await firefox.send("browsingContext.close", { context: fxSettings });
 
     await step(
       "profile aliases survive a daemon restart with the original Chrome offline",

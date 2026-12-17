@@ -12,6 +12,7 @@ import {
 } from "./bookmark-plan.js";
 import { accessEpoch } from "./search.js";
 import { suggestionsAllowed } from "./suggestions.js";
+import { releaseTemporarySessions } from "./state.js";
 import { fail, type Args, type Budget } from "./protocol.js";
 
 type Plan = {
@@ -44,6 +45,17 @@ export type Receipt = {
 export type Recovery = { id: string; expires: number; records: Entry[] };
 let pending: Plan | undefined;
 let busy = false;
+
+// The other profile may have cancelled the preview while this one was offline.
+// Keep local edits and recovery receipts independent of the connection.
+export async function resetBookmarkSync() {
+  if (pending?.sync) pending = undefined;
+  await releaseTemporarySessions();
+  const { bookmarkReview } = await chrome.storage.session.get<{ bookmarkReview?: Review }>(
+    "bookmarkReview",
+  );
+  if (bookmarkReview?.sync) await chrome.storage.session.remove("bookmarkReview");
+}
 
 async function history() {
   const { bookmarkReceipts = [], bookmarkRecovery = [] } = (await chrome.storage.local.get([
@@ -174,6 +186,10 @@ async function preview(args: Args, generation: string, budget: Budget) {
     expires = Date.now() + 120000;
   const review: Review = { id, expires, changes, sync };
   await chrome.storage.session.set({ bookmarkReview: review });
+  if (budget.signal.aborted || Date.now() >= budget.deadline) {
+    await chrome.storage.session.remove("bookmarkReview");
+    budget.check();
+  }
   pending = { id, expires, revision, generation, original, edits, changes, sync };
   return { previewId: id, expires, changes };
 }
@@ -284,7 +300,7 @@ export async function bookmarks(args: Args, generation: string, budget: Budget) 
   try {
     await requireBookmarks();
     const { receipts, backups } = await history();
-    if (stage === "scan") return await scan(args, budget);
+    if (stage === "scan" || stage === "sync_destination") return await scan(args, budget);
     if (pending && (pending.expires <= Date.now() || pending.revision !== accessEpoch())) {
       pending = undefined;
       await chrome.storage.session.remove("bookmarkReview");
