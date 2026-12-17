@@ -52,6 +52,7 @@ type Server struct {
 	uploads       uploadBudget
 	pairing       pairing
 	bookmarks     bookmarkJobs
+	inspections   inspectionCache
 	// Channel holds the keys of encrypted extension connections. Without
 	// it the daemon accepts only unencrypted (omw.v1) connections.
 	Channel *ChannelKeys
@@ -466,6 +467,8 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if cmd.Action == "bookmarks" {
 		result, err = s.bookmarkCommand(ctx, cmd)
+	} else if cmd.Action == "local_bookmarks" {
+		result, err = s.localBookmarks(ctx, cmd)
 	} else if cmd.Action == "workspace" {
 		result, err = s.workspaceCommand(ctx, cmd)
 	} else {

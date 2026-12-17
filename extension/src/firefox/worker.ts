@@ -5,6 +5,7 @@ import { watchWorkspaces, routeWorkspace, stopWorkspaceOpens } from "../workspac
 import { watchAccess, routeWatch } from "../watch.js";
 import { resetBookmarkSync, watchBookmarkRecovery } from "../bookmarks.js";
 import { resetTabReview } from "../task-tabs.js";
+import { watchFileReviews } from "../local-bookmarks.js";
 import {
   actionFinished,
   actionStarted,
@@ -135,6 +136,7 @@ startIndicator();
 startReleaseCheck();
 startActivity(paintFirefox);
 watchBookmarkRecovery();
+watchFileReviews();
 startInbox();
 watchWorkspaces();
 watchAccess();

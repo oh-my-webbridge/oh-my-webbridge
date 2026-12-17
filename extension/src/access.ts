@@ -10,6 +10,7 @@ export type Grant =
   | "workspaces"
   | "taskTabs"
   | "pageWatch"
+  | "localFiles"
   | "downloadRecords";
 export type Access = "disabled" | "available" | "needs_permission" | "unsupported";
 export const labels: Record<Grant, MessageKey> = {
@@ -24,6 +25,7 @@ export const labels: Record<Grant, MessageKey> = {
   workspaces: "savedWorkspaces",
   taskTabs: "taskTabControls",
   pageWatch: "watchAccess",
+  localFiles: "localFiles",
   downloadRecords: "downloadRecords",
 };
 export const permissions: Partial<Record<Grant, "history" | "bookmarks" | "readingList">> = {

@@ -5,6 +5,7 @@ import { watchWorkspaces, routeWorkspace, stopWorkspaceOpens } from "./workspace
 import { watchAccess, routeWatch } from "./watch.js";
 import { resetBookmarkSync, watchBookmarkRecovery } from "./bookmarks.js";
 import { resetTabReview } from "./task-tabs.js";
+import { watchFileReviews } from "./local-bookmarks.js";
 import { presetEvent, refreshActivePresets } from "./presets.js";
 import { applyFiltersUpdate, currentFiltersSha256 } from "./filters.js";
 import { debuggerDetached, execute, forgetTab, releasePageClients } from "./actions.js";
@@ -185,6 +186,7 @@ startIndicator();
 startReleaseCheck();
 startActivity(paintChrome);
 watchBookmarkRecovery();
+watchFileReviews();
 void initSessions(releaseInherited).catch((error: Error) =>
   console.error("restore sessions", fault(error).message),
 );

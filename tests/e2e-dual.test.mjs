@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -2127,6 +2128,168 @@ test(
       assert.equal(compareDiagnostics(captures[0], captures[3]).comparable, true);
       assert.equal(compareDiagnostics(captures[0], captures[2]).reason, "page_changed");
     });
+
+    if (process.platform !== "win32")
+      for (const browser of ["chrome", "firefox"]) {
+        await step(browser + " repairs only a reviewed missing file bookmark", async () => {
+          const ui = await openSettings(browser);
+          const session = "manuals-" + browser;
+          const read = (args) => call(session, "local_bookmarks", args, browser);
+          const reject = async (args, code) => {
+            const r = await command(session, "local_bookmarks", args, browser);
+            assert.equal(r.error?.code, code);
+          };
+          if (browser === "firefox") await ui.toggle("bookmarks", true);
+          await ui.toggle("editBookmarks", true);
+          const root = await realpath(dir);
+          const source = join(root, "old-" + browser);
+          const search = join(root, "archive-" + browser);
+          const name = "手册 100% #1 %2F.pdf";
+          await mkdir(source);
+          for (const version of ["A", "B"]) {
+            await mkdir(join(search, version), { recursive: true });
+            await writeFile(join(search, version, name), version);
+          }
+          const fragment = "#page=7&part=one%2Ftwo%20%23x";
+          const old = pathToFileURL(join(source, name)).href + fragment;
+          const encoded = pathToFileURL(source).href + "%2F" + encodeURIComponent(name);
+          const api = browser === "chrome" ? "chrome" : "browser";
+          const { folderId, id, shelfId, otherId } = await ui.evaluate(`(async()=>{
+ const b=${api}.bookmarks;
+ const root=(await b.getTree())[0].children.find(n=>!n.unmodifiable&&!n.url);
+ const shelf=await b.create({parentId:root.id,title:"Shelf"});
+ const other=await b.create({parentId:root.id,title:"Shelf"});
+ const folder=await b.create({parentId:shelf.id,title:"Library"});
+ const link=await b.create({parentId:folder.id,title:"Manual",url:${JSON.stringify(old)}});
+ await b.create({parentId:folder.id,title:"Encoded separator",url:${JSON.stringify(encoded)}});
+ return {folderId:folder.id,id:link.id,shelfId:shelf.id,otherId:other.id};
+ })()`);
+          const saved = () =>
+            ui.evaluate(`${api}.bookmarks.get(${JSON.stringify(id)}).then(rows=>rows[0].url)`);
+          const prepare = { cmd: "prepare", folderId };
+          await reject(prepare, "needs_permission");
+          await ui.toggle("localFiles", true);
+          let captureHeading = browser === "chrome";
+          const inspect = async () => {
+            const { inspectionId } = await read(prepare);
+            const req = { cmd: "inspect", inspectionId };
+            await reject(req, "approval_required");
+            await ui.visible("#file-source");
+            if (captureHeading) {
+              await ui.page
+                .locator("#file-review h2")
+                .screenshot({ path: "dist/qa/file-folder.png" });
+              captureHeading = false;
+            }
+            const path = await ui.evaluate(
+              'document.querySelector("#file-review bdi").textContent',
+            );
+            assert.ok(path.endsWith("Shelf / Library (" + folderId + ")"), path);
+            await ui.evaluate(
+              `(()=>{document.querySelector("#file-source").value=${JSON.stringify(source)};document.querySelector("#file-search").value=${JSON.stringify(search)};return true})()`,
+            );
+            await ui.click("#file-grant");
+            await ui.visible("#file-ready");
+            const report = await read(req);
+            assert.equal(JSON.stringify(report).includes("file:"), false);
+            assert.equal(JSON.stringify(report).includes(root), false);
+            assert.equal(report.partial, false);
+            assert.equal(report.items.length, 2);
+            assert.equal(report.items[1].status, "unsupported");
+            assert.deepEqual(report.items[1].candidates, []);
+            const item = report.items[0];
+            assert.equal(item.status, "missing");
+            assert.equal(item.candidates.length, 2);
+            return { inspectionId, item };
+          };
+          const choose = async () => {
+            const { inspectionId, item } = await inspect();
+            const ids = {
+              inspectionId,
+              bookmarkId: item.bookmarkId,
+              candidateId: item.candidates[0].candidateId,
+            };
+            await reject({ ...ids, cmd: "preview", candidateId: "stale" }, "stale_preview");
+            await reject({ ...ids, cmd: "preview" }, "approval_required");
+            await ui.click("#file-choice-" + ids.candidateId);
+            await ui.visible("#file-chosen");
+            assert.deepEqual(await read({ cmd: "selection", inspectionId }), ids);
+            await read({ ...ids, cmd: "preview" });
+            const apply = { ...ids, cmd: "apply" };
+            await reject(apply, "approval_required");
+            await ui.click("#file-approve");
+            await ui.visible("#file-approved");
+            return apply;
+          };
+          const first = await choose();
+          await writeFile(join(source, name), "restored");
+          await reject(first, "stale_preview");
+          assert.ok((await saved()) === old);
+          await rename(join(source, name), join(source, "restored.pdf"));
+          const second = await choose();
+          await reject(first, "stale_preview");
+          for (const version of ["A", "B"]) await writeFile(join(search, version, name), "changed");
+          await reject(second, "stale_preview");
+          assert.ok((await saved()) === old);
+          const third = await choose();
+          await ui.click("#file-cancel");
+          await reject(third, "stale_preview");
+          const moved = await choose();
+          const moveFolder = (parentId) =>
+            ui.evaluate(
+              `${api}.bookmarks.move(${JSON.stringify(folderId)},{parentId:${JSON.stringify(parentId)}}).then(()=>true)`,
+            );
+          await moveFolder(otherId);
+          await reject(moved, "stale_preview");
+          await until(
+            () => ui.evaluate('!document.querySelector("#file-review")'),
+            "close the review after the bookmark folder moves",
+          );
+          await moveFolder(shelfId);
+          await reject(moved, "stale_preview");
+          assert.equal(await saved(), old);
+          // The same profile can replace a report more often than the daemon's
+          // limit on simultaneous inspections across profiles.
+          let prior;
+          for (let i = 0; i < 17; i++) {
+            const { inspectionId } = await inspect();
+            if (prior) await reject({ cmd: "selection", inspectionId: prior }, "stale_preview");
+            prior = inspectionId;
+          }
+          const revoked = await choose();
+          await ui.toggle("localFiles", false);
+          await until(
+            () => ui.evaluate('!document.querySelector("#file-review")'),
+            "withdraw directory review",
+          );
+          await ui.toggle("localFiles", true);
+          await reject(revoked, "stale_preview");
+          assert.equal(await saved(), old);
+          const unavailable = await choose();
+          const offline = source + "-offline";
+          await rename(source, offline);
+          await reject(unavailable, "stale_preview");
+          assert.equal(await saved(), old);
+          await rename(offline, source);
+          const last = await choose();
+          await ui.evaluate(
+            `${api}.bookmarks.create({parentId:${JSON.stringify(otherId)},title:"Unrelated",url:${JSON.stringify(site.url + "new-note")}}).then(()=>true)`,
+          );
+          const result = await read(last);
+          assert.equal(result.state, "address_verified");
+          assert.equal(result.opened, false);
+          const target = await saved();
+          assert.ok(
+            ["A", "B"].some((v) => target === pathToFileURL(join(search, v, name)).href + fragment),
+          );
+          await reject(last, "stale_preview");
+          await ui.toggle("localFiles", false);
+          await ui.toggle("editBookmarks", false);
+          if (browser === "firefox") await ui.toggle("bookmarks", false);
+          await call(session, "close_session");
+          await ui.close();
+        });
+      }
 
     await step(
       "profile aliases survive a daemon restart with the original Chrome offline",

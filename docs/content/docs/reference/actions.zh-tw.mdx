@@ -191,6 +191,26 @@ omw call layout diagnose '{"selector":"#buy","marker":"h1","checks":["layout","s
 
 SDK 的 `compareDiagnostics` 會核對頁面網址、兩個選擇器、標記文字與語系。若標記被隱藏，會回傳 `marker_missing`。回應只包含識別資料的雜湊值，省略標記文字。
 
+## 修復本機檔案書籤 [#repair-a-local-file-bookmark]
+
+在 macOS 或 Linux 上，請在設定中開啟書籤存取、編輯與本機檔案檢查功能。將書籤資料夾 ID 傳給 `prepare`。在設定中填入原始目錄和要搜尋的目錄，確認後再呼叫 `inspect`。
+
+```sh
+omw call manuals local_bookmarks '{"cmd":"prepare","folderId":"FOLDER_ID"}'
+omw call manuals local_bookmarks '{"cmd":"inspect","inspectionId":"REVIEW_ID"}'
+omw call manuals local_bookmarks '{"cmd":"selection","inspectionId":"REVIEW_ID"}'
+omw call manuals local_bookmarks '{"cmd":"preview","inspectionId":"REVIEW_ID","bookmarkId":"BOOKMARK_ID","candidateId":"FILE_ID"}'
+omw call manuals local_bookmarks '{"cmd":"apply","inspectionId":"REVIEW_ID","bookmarkId":"BOOKMARK_ID","candidateId":"FILE_ID"}'
+```
+
+在設定中核對書籤資料夾的路徑和 ID。同一次檢查請沿用 `prepare` 回傳的 `inspectionId`。選擇檔案後，呼叫 `selection`，將取得的兩個 ID 傳給 `preview`。核對新網址並確認後，呼叫 `apply`。若移動了書籤資料夾，請重新檢查。
+
+本次授權有效十分鐘。只檢查所選資料夾第一層的書籤和子資料夾，合計最多 2,000 項，其中連到本機檔案的書籤最多 100 個。資料夾路徑和這些項目的資料合計不得超過 2 MiB。搜尋時最多檢查 5,000 個目錄項目，每個失效書籤最多列出五個候選檔案。
+
+檔名相同時仍需核對版本。`address_verified` 表示瀏覽器已儲存新網址，並保留書籤標題、資料夾與位置。檢查期間不會開啟檔案。若原連結指定了 PDF 頁碼，新網址會保留該片段。
+
+每份設定檔一次只能檢查一個資料夾。`prepare` 成功後，前一次檢查就會失效。變更存取設定或瀏覽器權限時，擴充功能會取消這次檢查。請核對權限，重新呼叫 `prepare`。
+
 ## 導覽與分頁 [#navigation-and-tabs]
 
 | 動作            | 引數                                                            | 備註                                                                                                                                                                                                      |
