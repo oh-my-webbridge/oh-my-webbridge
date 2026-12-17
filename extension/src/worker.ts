@@ -3,6 +3,7 @@ import { personalAction } from "./personal.js";
 import { startInbox } from "./inbox.js";
 import { watchWorkspaces, routeWorkspace, stopWorkspaceOpens } from "./workspace.js";
 import { resetBookmarkSync, watchBookmarkRecovery } from "./bookmarks.js";
+import { resetTabReview } from "./task-tabs.js";
 import { presetEvent, refreshActivePresets } from "./presets.js";
 import { applyFiltersUpdate, currentFiltersSha256 } from "./filters.js";
 import { debuggerDetached, execute, forgetTab, releasePageClients } from "./actions.js";
@@ -45,6 +46,7 @@ type UserAgentData = {
 async function hello(): Promise<Hello> {
   stopWorkspaceOpens();
   await resetBookmarkSync();
+  await resetTabReview();
   const agent = (navigator as Navigator & { userAgentData?: UserAgentData }).userAgentData;
   const [sessions, versions, prefs] = await Promise.all([
     sessionNames(),

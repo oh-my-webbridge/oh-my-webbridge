@@ -141,6 +141,8 @@ omw call reading tabs '{"cmd":"apply","previewId":"PREVIEW_ID"}'
 
 要將分頁靜音，請從 `inspect` 的結果選取任務分頁 ID。在設定中確認預覽後，呼叫 `apply` 並逐一檢查結果。若要解除靜音，請使用 `muted: false` 重新預覽並確認。
 
+重新連線後，先前的靜音授權會失效。若在執行 `apply` 時斷線，請用 `inspect` 查看哪些分頁的靜音狀態已變更。以相同的目標狀態重新預覽，再確認其餘分頁。
+
 ## 導覽與分頁 [#navigation-and-tabs]
 
 | 動作            | 引數                                                            | 備註                                                                                                                                                                                                      |

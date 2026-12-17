@@ -22,6 +22,21 @@ type Preview = {
 let pending: Preview | undefined;
 let locked = false;
 let watching = false;
+function readTabReview() {
+  return chrome.storage.session.get<{ approvedTabs?: string; tabReview?: TabReview }>([
+    "approvedTabs",
+    "tabReview",
+  ]);
+}
+export async function resetTabReview() {
+  const plan = pending;
+  pending = undefined;
+  if (!plan) {
+    const { tabReview, approvedTabs } = await readTabReview();
+    if (pending || (!tabReview && !approvedTabs)) return;
+  }
+  await chrome.storage.session.remove(["tabReview", "approvedTabs"]);
+}
 async function requireGrant() {
   if ((await access("taskTabs")) !== "available")
     fail("needs_permission", "enable task tab controls in Settings");
@@ -43,16 +58,18 @@ function observe() {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "session" && changes.sessions && pending) {
       const sessions = changes.sessions.newValue as Record<string, Session> | undefined;
-      if (sessions?.[pending.review.session]?.generation !== pending.generation) {
-        pending = undefined;
-        void chrome.storage.session.remove(["tabReview", "approvedTabs"]);
-      }
+      if (sessions?.[pending.review.session]?.generation !== pending.generation)
+        void resetTabReview();
     }
-    if (area === "session" && changes.tabReview && !changes.tabReview.newValue) pending = undefined;
-    if (area === "local" && (changes["access.taskTabs"] || changes.channel || changes.token)) {
+    if (
+      area === "session" &&
+      changes.tabReview &&
+      !changes.tabReview.newValue &&
+      pending?.review.id === (changes.tabReview.oldValue as TabReview | undefined)?.id
+    )
       pending = undefined;
-      void chrome.storage.session.remove(["tabReview", "approvedTabs"]);
-    }
+    if (area === "local" && (changes["access.taskTabs"] || changes.channel || changes.token))
+      void resetTabReview();
   });
   watching = true;
 }
@@ -119,10 +136,7 @@ export function inspectTaskTabs(args: Args, tabs: chrome.tabs.Tab[], session: Se
 
 async function apply(args: Args, session: Session, generation: string, budget: Budget) {
   const plan = pending;
-  const { approvedTabs, tabReview } = await chrome.storage.session.get<{
-    approvedTabs?: string;
-    tabReview?: TabReview;
-  }>(["approvedTabs", "tabReview"]);
+  const { approvedTabs, tabReview } = await readTabReview();
   if (
     !plan ||
     plan.used ||
@@ -174,8 +188,6 @@ async function apply(args: Args, session: Session, generation: string, budget: B
       break;
     }
   }
-  pending = undefined;
-  await chrome.storage.session.remove(["tabReview", "approvedTabs"]);
   return { results, remaining: entries.slice(results.length).map((e) => e.tabId) };
 }
 export async function taskTabs(args: Args, generation: string, budget: Budget, name: string) {
@@ -188,7 +200,13 @@ export async function taskTabs(args: Args, generation: string, budget: Budget, n
   locked = true;
   try {
     const session = await getSession(name);
-    if (args.cmd === "apply") return await apply(args, session, generation, budget);
+    if (args.cmd === "apply") {
+      try {
+        return await apply(args, session, generation, budget);
+      } finally {
+        if (pending?.used) await resetTabReview();
+      }
+    }
     const tabs = await Promise.all(
       [...session.tabs, ...session.borrowed].map((id) => chrome.tabs.get(id)),
     );
@@ -231,10 +249,7 @@ export async function taskTabs(args: Args, generation: string, budget: Budget, n
     };
     pending = { review, generation, epoch, urls };
     if (urls.size) await chrome.storage.session.set({ tabReview: review });
-    else {
-      pending = undefined;
-      await chrome.storage.session.remove("tabReview");
-    }
+    else await resetTabReview();
     return {
       previewId: urls.size ? review.id : undefined,
       decisions: entries.map(({ tabId, reason }) => ({ tabId, reason, eligible: !reason })),

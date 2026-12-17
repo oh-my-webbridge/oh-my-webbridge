@@ -139,6 +139,8 @@ To find background tabs last accessed before a cutoff, use `omw call reading tab
 
 For audio, select task-owned tab IDs from `inspect`. Approve the preview in Settings before calling `apply`. Check each result for skipped tabs. To unmute, preview `muted: false` and approve the new list.
 
+Reconnecting clears pending audio approvals. If the connection drops during `apply`, use `inspect` to check which tabs changed. Request another preview with the same target state and approve the remaining tabs.
+
 ## Navigation and tabs
 
 | Action          | Arguments                                                         | Notes                                                                                                                                                                                                                                                             |

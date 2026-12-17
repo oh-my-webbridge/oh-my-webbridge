@@ -43,6 +43,12 @@ Ship mute and unmute first, with an explicit target value. Add discard after bot
 
 Exclude tabs reserved for a workspace restore, scheduled check or diagnostic run while that operation owns them. Check the reservation again at dispatch. If a tab has been released to the user or borrowed by another session since review, skip it. Never wake a discarded page to inspect its eligibility.
 
+## Check audio after a disconnect
+
+When applying a mute change, [Chromium](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/chrome/browser/extensions/api/tabs/tabs_api.cc#L1460-L1465) passes an explicit state and the extension ID to the tab helper. In [web contents](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/content/browser/web_contents/web_contents_impl.cc#L2926-L2946), an actual change updates the audio stream and notifies observers. [Firefox](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/browser/components/extensions/parent/ext-tabs.js#L929-L933) checks the current state before asking the [native tab](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/browser/components/tabbrowser/content/tab.mjs#L872-L889) to toggle audio and record the source of the change.
+
+The connection can drop between the browser changing a tab and the caller receiving its result. If `apply` returns `outcome_unknown`, call `inspect` and check each tab’s `muted` field. Start a new preview with the same target state. The preview skips tabs that already match. It reports `unchanged` when the tab passes all earlier checks, including those for active and pinned tabs. Approve the remaining tabs in Settings.
+
 ## Keep profile tools separate
 
 The following extensions to this design each need a separate setting, a capability result and a review of browser support. Granting tab controls leaves all three off.

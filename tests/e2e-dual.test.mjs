@@ -1601,6 +1601,63 @@ test(
           assert.equal((await inspect()).items.find((t) => t.tabId === ids[2]).muted, muted);
           await refuse("tabs", apply, "stale_preview");
         }
+        const group = [...ids];
+        for (let i = 0; i < 5; i++) {
+          const { tabId } = await read("navigate", { newTab: true, url: site.url + "?audio=" + i });
+          group.push(tabId);
+        }
+        const mute = () => tabs({ cmd: "preview", operation: "mute", muted: true, tabIds: group });
+        const pause = browser === "chrome" ? pauseChrome : pauseFirefox;
+        const other = browser === "chrome" ? "firefox" : "chrome";
+        const stale = await mute();
+        await approve();
+        await pause(true);
+        await browsersAre([other], "disconnect before applying the mute");
+        await pause(false);
+        await browsersAre(["chrome", "firefox"], "reconnect before applying the mute");
+        await ui.visible("body:not(:has(#task-tab-review))");
+        await refuse("tabs", { cmd: "apply", previewId: stale.previewId }, "stale_preview");
+        const batch = await mute();
+        assert.ok(
+          batch.decisions.every((d) => d.eligible),
+          JSON.stringify(batch),
+        );
+        await approve();
+        await ui.evaluate(`(()=>{
+ const changed=${api}.tabs.onUpdated;
+ const pause=(id,fields)=>{
+   if(id!==${group[0]} || !fields.mutedInfo?.muted)return;
+   changed.removeListener(pause);
+   void chrome.storage.local.set({paused:true});
+ };
+ changed.addListener(pause);
+ return true;
+})()`);
+        const attempt = { cmd: "apply", previewId: batch.previewId };
+        await refuse("tabs", attempt, "outcome_unknown");
+        await browsersAre([other], "disconnect during mute");
+        await pause(false);
+        await browsersAre(["chrome", "firefox"], "reconnect after mute");
+        const mutedIds = async () =>
+          (await inspect()).items.filter((t) => t.muted).map((t) => t.tabId);
+        const changed = await mutedIds();
+        assert.ok(changed.length && changed.length < group.length, JSON.stringify(changed));
+        assert.deepEqual(changed, group.slice(0, changed.length));
+        await refuse("tabs", attempt, "stale_preview");
+        assert.deepEqual(await mutedIds(), changed);
+        await ui.visible("body:not(:has(#task-tab-review))");
+        const retry = await mute();
+        assert.deepEqual(
+          retry.decisions.filter((d) => d.eligible).map((d) => d.tabId),
+          group.slice(changed.length),
+        );
+        await approve();
+        const resumed = await tabs({ cmd: "apply", previewId: retry.previewId });
+        assert.deepEqual(
+          resumed.results.filter((r) => r.state === "confirmed").map((r) => r.tabId),
+          group.slice(changed.length),
+        );
+        assert.deepEqual(await mutedIds(), group);
         await ui.toggle("taskTabs", false);
         const list = () => read("downloads", { cmd: "list" });
         await refuse("downloads", { cmd: "list" }, "needs_permission");

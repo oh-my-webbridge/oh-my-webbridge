@@ -141,6 +141,8 @@ omw call reading tabs '{"cmd":"apply","previewId":"PREVIEW_ID"}'
 
 要将标签页静音，请从 `inspect` 的结果选取任务标签页 ID。在设置中确认预览后，调用 `apply` 并逐一检查结果。若要解除静音，请使用 `muted: false` 重新预览并确认。
 
+重新连接后，先前的静音授权会失效。若在运行 `apply` 时断线，请用 `inspect` 查看哪些标签页的静音状态已变更。以相同的目标状态重新预览，再确认其余标签页。
+
 ## 导航与标签页 [#navigation-and-tabs]
 
 | 动作            | 参数                                                          | 备注                                                                                                                                                                                                        |
