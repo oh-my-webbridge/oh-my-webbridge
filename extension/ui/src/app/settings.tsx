@@ -4,8 +4,9 @@ import {
   validToken,
   type ChannelStatus,
 } from "@ext/status.ts";
+import { access, labels, setAccess, sources, type Grant } from "@ext/access.ts";
 import { ChevronRightIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type * as React from "react";
 import { PageTitle } from "@/components/rail-page";
 import { ReleaseNotice } from "@/components/release-notice";
@@ -145,6 +146,55 @@ function TokenRow(): React.ReactElement {
   );
 }
 
+function AccessRow({ grant }: { grant: Grant }): React.ReactElement {
+  const { t } = useI18n();
+  const [enabled, setEnabled] = useState<boolean>();
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    let epoch = 0;
+    const read = () => {
+      const version = ++epoch;
+      void access(grant).then((value) => {
+        if (version === epoch) setEnabled(value === "available");
+      });
+    };
+    read();
+    chrome.permissions.onAdded.addListener(read);
+    chrome.permissions.onRemoved.addListener(read);
+    const changed = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === "local" && "access." + grant in changes) read();
+    };
+    chrome.storage.onChanged.addListener(changed);
+    return () => {
+      epoch++;
+      chrome.permissions.onAdded.removeListener(read);
+      chrome.permissions.onRemoved.removeListener(read);
+      chrome.storage.onChanged.removeListener(changed);
+    };
+  }, [grant]);
+  const id = "access-" + grant;
+  return (
+    <Row
+      label={t(labels[grant])}
+      htmlFor={id}
+      description={grant === "suggestions" ? t("suggestHelp") : undefined}
+    >
+      <Switch
+        id={id}
+        data-access={grant}
+        checked={enabled === true}
+        disabled={saving || enabled === undefined}
+        onCheckedChange={(value) => {
+          setSaving(true);
+          void setAccess(grant, value)
+            .catch(() => toastManager.add({ title: t("accessError"), type: "error" }))
+            .finally(() => setSaving(false));
+        }}
+      />
+    </Row>
+  );
+}
+
 export function Settings(): React.ReactElement {
   const { t } = useI18n();
   const connection = useConnection();
@@ -216,6 +266,14 @@ export function Settings(): React.ReactElement {
               <ReleaseNotice check={releaseCheck} daemon={versions?.daemon} />
             </div>
           )}
+        </Group>
+        <Group title={t("searchGroup")}>
+          {sources.map((source) =>
+            isFirefox && source === "reading_list" ? null : (
+              <AccessRow key={source} grant={source} />
+            ),
+          )}
+          <AccessRow grant="suggestions" />
         </Group>
         <Group title={t("groupPages")}>
           <Row description={t("activityDescription")} htmlFor="activity" label={t("activityLabel")}>

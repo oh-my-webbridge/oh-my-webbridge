@@ -1,4 +1,5 @@
 import { capabilities } from "../capabilities.js";
+import { personalAction } from "../personal.js";
 import {
   actionFinished,
   actionStarted,
@@ -85,6 +86,8 @@ function rectOf(value: Json): Rect | undefined {
 // own, so the frame is drawn only for the main frame.
 async function tracked(command: Command, budget: Budget): Promise<object> {
   if (command.action === "capabilities") return capabilities("firefox", command.args);
+  const personal = personalAction(command, budget);
+  if (personal) return personal;
   const args = command.args ?? {};
   const tabId = args.tabId ?? args.tab ?? currentTab(command.session);
   if (tabId === undefined) return execute(command, budget);

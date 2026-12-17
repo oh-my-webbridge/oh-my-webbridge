@@ -3,6 +3,17 @@ export type JsonObject = { [key: string]: Json };
 
 export type Args = {
   action?: string;
+  sources?: string[];
+  source?: string;
+  limit?: number;
+  cursor?: string;
+  searchRef?: string;
+  host?: string;
+  start?: string;
+  end?: string;
+  days?: number;
+  minDays?: number;
+  excludeHosts?: string[];
   preset?: "anti-ad" | "zen" | "none";
   environment?: boolean;
   zen?: { images?: boolean; fonts?: boolean; css?: boolean; javascript?: boolean };
@@ -104,7 +115,12 @@ export type Request = {
 };
 // signal aborts when the request reaches its deadline or is cancelled. deadline
 // is the request deadline in epoch milliseconds.
-export type Budget = { signal: AbortSignal; check: () => void; deadline: number };
+export type Budget = {
+  signal: AbortSignal;
+  check: () => void;
+  deadline: number;
+  generation?: string;
+};
 export type Fault = { code: string; message: string };
 export function fail(code: string, message: string): never {
   throw { code, message } satisfies Fault;
@@ -135,6 +151,9 @@ const selectorOnlyArgs = [...tabTargetArgs, "selector"] as const;
 const zenArgKeys = ["images", "fonts", "css", "javascript"] as const;
 
 export const actionArgKeys: Record<string, readonly string[]> = {
+  search: ["query", "sources", "limit", "cursor", "host", "start", "end"],
+  search_detail: ["source", "searchRef"],
+  bookmark_suggestions: ["days", "minDays", "limit", "excludeHosts"],
   navigate: ["url", "newTab", ...tabTargetArgs, "group_title", ...presetArgs],
   window_new: ["url", ...presetArgs],
   borrow_tab: ["url", "tabId"],
@@ -637,6 +656,9 @@ export function idleWindow(idle: Args["idle"]): number | undefined {
   return idle;
 }
 export const separateBatchActions = [
+  "search",
+  "search_detail",
+  "bookmark_suggestions",
   "capabilities",
   "batch",
   "close_session",

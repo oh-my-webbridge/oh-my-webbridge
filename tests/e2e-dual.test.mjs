@@ -348,6 +348,142 @@ test(
       }
     });
 
+    await step("search limits results to granted sources and the current generation", async () => {
+      const settings = await context.newPage();
+      await settings.goto(new URL("app.html#settings", worker.url()).href);
+      const fxSettings = await firefox.openExtensionPage("app.html#settings");
+      const toggle = async (browser, grant, enabled) => {
+        const selector = '[role="switch"][data-access="' + grant + '"]';
+        if (browser === "chrome") {
+          await settings.locator(selector).click({ timeout: 5000 });
+          await until(
+            async () =>
+              (await settings.locator(selector).getAttribute("aria-checked")) === String(enabled),
+            "Chrome " + grant,
+          );
+        } else {
+          await until(
+            () =>
+              firefox.evaluate(
+                fxSettings,
+                `document.querySelector('${selector}')?.getAttribute("aria-checked")==="${!enabled}"`,
+              ),
+            "Firefox control " + grant,
+          );
+          await firefox.click(fxSettings, selector);
+          await until(
+            () =>
+              firefox.evaluate(
+                fxSettings,
+                `document.querySelector('${selector}')?.getAttribute("aria-checked")==="${enabled}"`,
+              ),
+            "Firefox " + grant,
+          );
+        }
+      };
+      for (const browser of ["chrome", "firefox"]) {
+        const args = { query: "orchard", sources: ["tabs", "history", "reading_list"], limit: 1 };
+        const session = "finder-" + browser;
+        const disabled = await command(session, "search", args, browser);
+        assert.equal(disabled.error?.code, "search_unavailable", JSON.stringify(disabled));
+        await toggle(browser, "tabs", true);
+        for (const suffix of ["a", "b", "a"])
+          await call(
+            session,
+            "navigate",
+            { url: site.url + "?orchard=1#" + suffix, newTab: true },
+            browser,
+          );
+        const before = await call(session, "list_tabs");
+        const page = await call(session, "search", args);
+        assert.equal(page.sources.tabs, "complete");
+        assert.equal(page.sources.history, "disabled");
+        assert.equal(page.sources.reading_list, browser === "chrome" ? "disabled" : "unsupported");
+        assert.equal(page.partial, true);
+        assert.equal(page.items[0].shortened, true);
+        assert.equal(JSON.stringify(page).includes("orchard"), false);
+        assert.ok(page.nextCursor);
+        const next = { ...args, cursor: page.nextCursor };
+        const last = await call(session, "search", next);
+        assert.equal(last.nextCursor, null);
+        assert.equal(page.items[0].url, last.items[0].url);
+        assert.equal(page.items[0].matches.length + last.items[0].matches.length, 3);
+        const selected = { source: "tabs", searchRef: page.items[0].matches[0].id };
+        assert.deepEqual(
+          (await call(session, "search_detail", selected)).matches[0],
+          page.items[0].matches[0],
+        );
+        assert.equal(
+          (await command(session, "search", { ...next, query: "other" })).error.code,
+          "stale_cursor",
+        );
+        assert.deepEqual(await call(session, "list_tabs"), before);
+        await toggle(browser, "tabs", false);
+        assert.equal((await command(session, "search", next)).error.code, "stale_cursor");
+        assert.equal(
+          (await command(session, "search_detail", selected)).error.code,
+          "stale_result",
+        );
+        await toggle(browser, "tabs", true);
+        const fresh = await call(session, "search", args);
+        await call(session, "close_session");
+        assert.equal(
+          (await command(session, "search", { ...args, cursor: fresh.nextCursor }, browser)).error
+            .code,
+          "stale_cursor",
+        );
+        await call(session, "close_session");
+        await toggle(browser, "tabs", false);
+      }
+      for (const source of ["history", "bookmarks", "suggestions"])
+        await toggle("firefox", source, true);
+      const guide = site.url + "guide";
+      const saved = site.url + "saved";
+      await firefox.evaluate(
+        fxSettings,
+        `(async()=>{
+        await browser.bookmarks.create({url:${JSON.stringify(saved)},title:"Orchard handbook"});
+        const noon=new Date();
+        noon.setHours(12,0,0,0);
+        for(let i=1;i<=7;i++){
+          noon.setDate(noon.getDate()-1);
+          const visitTime=noon.getTime();
+          await browser.history.addUrl({url:${JSON.stringify(saved)},visitTime});
+          if(i<7)await browser.history.addUrl({url:${JSON.stringify(guide)},visitTime});
+          if(i===1)for(let j=0;j<80;j++)await browser.history.addUrl({url:${JSON.stringify(site.url + "dashboard")},visitTime:visitTime+j*1000});
+        }
+      })()`,
+      );
+      const books = await call(
+        "suggest",
+        "search",
+        { query: "orchard", sources: ["bookmarks"] },
+        "firefox",
+      );
+      assert.equal(books.items[0].url, saved);
+      const prefs = { days: 7, minDays: 3, limit: 10 };
+      const suggestions = await call("suggest", "bookmark_suggestions", prefs);
+      const excluded = await call("suggest", "bookmark_suggestions", {
+        ...prefs,
+        excludeHosts: [new URL(guide).hostname],
+      });
+      assert.deepEqual(excluded.items, []);
+      assert.deepEqual(
+        suggestions.items.map((row) => [row.url, row.days]),
+        [[guide, 6]],
+      );
+      await firefox.evaluate(
+        fxSettings,
+        `browser.bookmarks.create({url:${JSON.stringify(guide)},title:"Bookmarked guide"})`,
+      );
+      assert.deepEqual((await call("suggest", "bookmark_suggestions", prefs)).items, []);
+      await call("suggest", "close_session");
+      for (const source of ["suggestions", "bookmarks", "history"])
+        await toggle("firefox", source, false);
+      await settings.close();
+      await firefox.send("browsingContext.close", { context: fxSettings });
+    });
+
     await step(
       "profile aliases survive a daemon restart with the original Chrome offline",
       async () => {
