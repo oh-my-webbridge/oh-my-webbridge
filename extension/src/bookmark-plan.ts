@@ -1,6 +1,6 @@
-import { type Entry, byteSize, project, textId } from "./bookmark-tree.js";
+import { type Entry, byteSize, children, entry, project, textId } from "./bookmark-tree.js";
 import { destination } from "./records.js";
-import { fail, type Args } from "./protocol.js";
+import { fail, type Args, type Budget } from "./protocol.js";
 import { suggestionURL } from "./suggestions.js";
 
 export type Edit = NonNullable<Args["edits"]>[number];
@@ -48,6 +48,54 @@ function path(rows: Entry[], record: Entry) {
     titles.unshift(current.title);
   }
   return titles;
+}
+export function folderLabel(rows: Entry[], id: string) {
+  const selected = node(rows, id);
+  const names = [...path(rows, selected), selected.title].filter(Boolean);
+  return names.join(" / ") + " (" + selected.id + ")";
+}
+
+export function checkFolderSize(rows: Entry[], id: string, creates = 0) {
+  if (rows.filter((row) => row.parentId === id).length > 2000)
+    fail("result_too_large", "choose a folder with up to 2000 direct entries");
+  // Allow for a browser-assigned ID and dateAdded on each new link.
+  if (byteSize(rows) + creates * 288 > 2 * 1024 * 1024)
+    fail("result_too_large", "folder review exceeds 2 MiB");
+}
+
+export async function folderInventory(id: string, check: Budget["check"]) {
+  const rows: Entry[] = [];
+  let current: string | undefined = id;
+  while (current) {
+    check();
+    let row: Entry;
+    try {
+      row = await entry(current);
+    } catch {
+      fail("stale_preview", "the selected bookmark path is unavailable");
+    }
+    if (
+      row.kind !== "folder" ||
+      row.managed ||
+      (current === id && row.protected) ||
+      rows.length > 100
+    )
+      fail("invalid_args", "select a writable folder below a browser root");
+    rows.unshift(row);
+    current = row.parentId;
+  }
+  if (rows.length < 3) fail("invalid_args", "choose a folder below a browser root");
+  check();
+  let items: Entry[];
+  try {
+    items = await children(id);
+  } catch {
+    fail("stale_preview", "the selected bookmark folder is unavailable");
+  }
+  check();
+  const result = rows.concat(items);
+  checkFolderSize(result, id);
+  return result;
 }
 const siblings = (rows: Entry[], id?: string) =>
   rows.filter((r) => r.parentId === id).sort((a, b) => a.index - b.index);

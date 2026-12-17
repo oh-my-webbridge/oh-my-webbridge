@@ -2,7 +2,10 @@ import { browse, byteSize, digest, requireBookmarks, textId, type Entry } from "
 import { access } from "./access.js";
 import { destination } from "./records.js";
 import {
+  checkFolderSize,
   commitChange,
+  folderInventory,
+  folderLabel,
   inventory,
   sameTree,
   simulate,
@@ -12,7 +15,8 @@ import {
 } from "./bookmark-plan.js";
 import { accessEpoch } from "./search.js";
 import { suggestionsAllowed } from "./suggestions.js";
-import { fail, type Args, type Budget } from "./protocol.js";
+import { releaseTemporarySessions } from "./state.js";
+import { expired, fail, type Args, type Budget } from "./protocol.js";
 
 type Plan = {
   id: string;
@@ -29,7 +33,7 @@ export type Review = {
   expires: number;
   changes: Change[];
   approved?: boolean;
-  sync?: { folder: string; peer: string; links: Entry[] };
+  sync?: { folderId: string; folder: string; peer: string; links: Entry[] };
 };
 export type Receipt = {
   id: string;
@@ -44,6 +48,17 @@ export type Receipt = {
 export type Recovery = { id: string; expires: number; records: Entry[] };
 let pending: Plan | undefined;
 let busy = false;
+
+// The other profile may have cancelled the preview while this one was offline.
+// Keep local edits and recovery receipts independent of the connection.
+export async function resetBookmarkSync() {
+  if (pending?.sync) pending = undefined;
+  await releaseTemporarySessions();
+  const { bookmarkReview } = await chrome.storage.session.get<{ bookmarkReview?: Review }>(
+    "bookmarkReview",
+  );
+  if (bookmarkReview?.sync) await chrome.storage.session.remove("bookmarkReview");
+}
 
 async function history() {
   const { bookmarkReceipts = [], bookmarkRecovery = [] } = (await chrome.storage.local.get([
@@ -121,23 +136,21 @@ async function syncAccess() {
     fail("needs_permission", "enable bookmark sync in both profiles");
 }
 
-function selection(rows: Entry[], parentId?: string) {
-  const folder = rows.find((row) => row.id === textId(parentId));
-  if (!folder?.parentId || folder.kind !== "folder" || folder.managed || folder.protected)
-    fail("invalid_args", "choose a writable folder below a browser root");
+function selection(rows: Entry[], parentId: string) {
   const items = rows.filter((row) => row.parentId === parentId);
   const links = items.filter(
     (row) => row.kind === "link" && !row.protected && !row.managed && destination(row.url),
   );
-  return { folder: folder.title, links, skipped: items.length - links.length };
+  return { links, skipped: items.length - links.length };
 }
 
 async function scan(args: Args, budget: Budget) {
   const epoch = accessEpoch();
   await syncAccess();
-  const rows = await inventory();
+  const id = textId(args.parentId);
+  const rows = await folderInventory(id, budget.check);
   const revision = await digest(rows);
-  const selected = selection(rows, args.parentId);
+  const selected = selection(rows, id);
   await syncAccess();
   budget.check();
   if (epoch !== accessEpoch()) fail("stale_preview", "bookmark access changed");
@@ -146,15 +159,16 @@ async function scan(args: Args, budget: Budget) {
 
 async function preview(args: Args, generation: string, budget: Budget) {
   const revision = accessEpoch();
-  await requireBookmarks(true);
   const paired = budget.stage === "review";
+  if (paired) await syncAccess();
+  else await requireBookmarks(true);
   const edits = paired && args.edits?.length === 0 ? [] : await validate(args.edits, generation);
-  const original = await inventory();
+  const folderId = paired ? textId(args.parentId) : undefined;
+  const original = folderId ? await folderInventory(folderId, budget.check) : await inventory();
   let sync: Review["sync"];
-  if (paired) {
-    await syncAccess();
+  if (folderId) {
     if (args.revision !== (await digest(original))) fail("stale_preview", "refresh both folders");
-    const { folder, links } = selection(original, args.parentId);
+    const { links } = selection(original, folderId);
     for (const edit of edits)
       if (
         edit.op === "create"
@@ -163,10 +177,21 @@ async function preview(args: Args, generation: string, budget: Budget) {
             (edit.op === "move" && edit.parentId !== args.parentId)
       )
         fail("invalid_args", "the change is outside the selected folder");
-    sync = { folder, links, peer: textId(args.peerProfile) };
+    sync = {
+      folderId,
+      folder: folderLabel(original, folderId),
+      links,
+      peer: textId(args.peerProfile),
+    };
   }
   const rows = structuredClone(original);
-  const changes = edits.map((edit, index) => simulate(rows, edit, "new-" + index));
+  let creates = 0;
+  const changes = edits.map((edit, index) => {
+    const change = simulate(rows, edit, "new-" + index);
+    if (edit.op === "create") creates++;
+    if (folderId) checkFolderSize(rows, folderId, creates);
+    return change;
+  });
   if (byteSize(changes) > 64000) fail("result_too_large", "select fewer bookmark edits");
   budget.check();
   if (revision !== accessEpoch()) fail("stale_preview", "bookmark access changed");
@@ -174,14 +199,22 @@ async function preview(args: Args, generation: string, budget: Budget) {
     expires = Date.now() + 120000;
   const review: Review = { id, expires, changes, sync };
   await chrome.storage.session.set({ bookmarkReview: review });
+  if (budget.signal.aborted || Date.now() >= budget.deadline) {
+    await chrome.storage.session.remove("bookmarkReview");
+    budget.check();
+  }
   pending = { id, expires, revision, generation, original, edits, changes, sync };
   return { previewId: id, expires, changes };
+}
+
+function readPlan(plan: Plan, check: Budget["check"]) {
+  return plan.sync ? folderInventory(plan.sync.folderId, check) : inventory();
 }
 
 async function verify(plan: Plan, expected: Entry[], budget: Budget) {
   if (plan.sync) await syncAccess();
   else await requireBookmarks(true);
-  const actual = await inventory();
+  const actual = await readPlan(plan, budget.check);
   budget.check();
   if (plan.expires <= Date.now() || plan.revision !== accessEpoch() || !sameTree(expected, actual))
     fail("stale_preview", "review the updated bookmark tree");
@@ -258,7 +291,12 @@ async function write(plan: Plan, receipt: Receipt, receipts: Receipt[], budget: 
         fail("stale_preview", "bookmark access changed");
       const id = await commitChange(plan.changes[i]!);
       simulate(expected, edit, id);
-      if (!sameTree(expected, await inventory()))
+      // A disconnect stops dispatch. Finish the local receipt for the edit the browser accepted.
+      const actual = await readPlan(plan, () => {
+        if (Date.now() >= budget.deadline) expired();
+        if (accessEpoch() !== plan.revision) fail("stale_preview", "bookmark access changed");
+      });
+      if (!sameTree(expected, actual))
         fail("outcome_unknown", "bookmark readback differs from the approved change");
       receipt.confirmed.push(id);
       delete receipt.uncertain;
@@ -284,7 +322,7 @@ export async function bookmarks(args: Args, generation: string, budget: Budget) 
   try {
     await requireBookmarks();
     const { receipts, backups } = await history();
-    if (stage === "scan") return await scan(args, budget);
+    if (stage === "scan" || stage === "sync_destination") return await scan(args, budget);
     if (pending && (pending.expires <= Date.now() || pending.revision !== accessEpoch())) {
       pending = undefined;
       await chrome.storage.session.remove("bookmarkReview");

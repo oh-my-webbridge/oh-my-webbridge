@@ -79,6 +79,12 @@ For two profiles, choose one folder below a browser root in each. Sync covers di
 
 Each preview shows the other profile’s alias and ID. If either alias changes before you apply the plan, request new previews and check both names again.
 
+For sync, each profile checks the selected folder’s path and up to 2,000 direct entries, including subfolders and skipped links. Moving the folder or changing those entries invalidates the review. Other folders can hold more bookmarks. A manual `preview` checks up to 2,000 entries across the entire tree. Each scan must fit in 2 MiB.
+
+Closing the original task or disconnecting either profile cancels a pending sync. Once both profiles reconnect, request two new previews.
+
+If a sync stops during a write, read `sync_status` in the original task. The daemon keeps the receipt for up to 24 hours while it runs. `confirmed` lists the IDs acknowledged by each profile. If `uncertain` is present, its two zero-based positions identify the profile and the edit to check. Inspect the affected folder before starting another sync.
+
 ## Send a page to a task
 
 Use **Send to OMW** in the main page’s context menu or choose up to ten tabs in extension settings. Check the destination task and the content before sending. The preview omits URL parameters and fragments by default. The task receives a copy and the source tab stays under its current owner’s control.
@@ -106,6 +112,14 @@ omw call monday workspace '{"cmd":"status","planId":"PLAN_ID"}'
 ```
 
 Each profile holds up to 20 workspaces. A workspace stores up to 32 pages within 64 KiB. Each approved position opens a separate background tab. Check `status` after dispatch. The receipt lists tab IDs in `created` and records completed navigations in `opened`. The `ordinals` array maps each selected page to its original zero-based position. For example, `[2]` means only the third page was selected.
+
+After an interruption, check the existing task tabs and the last receipt. If the task still holds the confirmed tabs and the browser recorded every attempted tab ID, pass the last plan ID to `plan` with the same workspace and revision.
+
+```sh
+omw call monday workspace '{"cmd":"plan","id":"WORKSPACE_ID","revision":1,"planId":"PLAN_ID"}'
+```
+
+The review lists pages the browser has yet to try. Check any page marked `uncertain` separately. Confirm the existing tabs and approve the selection in Settings, then call `restore` with the new plan ID. OMW checks the task’s tab IDs and their order at preview, at restore and before each open. You can still look up the current receipt and up to 32 earlier receipts by plan ID.
 
 ## Trace a download or mute task tabs
 

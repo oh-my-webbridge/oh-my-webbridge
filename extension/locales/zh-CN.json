@@ -17,6 +17,8 @@
   "workspaceOpen": "允许这个任务打开所选网页",
   "workspaceDelete": "删除这个工作区",
   "workspaceContact": "打开网页会连接到下列网站，每个项目会打开一个新标签页。",
+  "workspaceUnknown": "第 {page} 页可能已打开，这次会略过该页。",
+  "workspaceChecked": "我已核对任务的标签页，这次只打开上方勾选的剩余网页。",
   "workspacePrivate": "这个网址包含参数或片段。",
   "workspaceRepeat": "重复的网址",
   "workspaceSize": "已保存在本机 ({count} 字节)",
