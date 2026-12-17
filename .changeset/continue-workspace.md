@@ -2,6 +2,6 @@
 "oh-my-webbridge": minor
 ---
 
-# Continue opening a workspace after a disconnect
+# Resume an interrupted workspace restore
 
-Check the task’s tabs and the last restore receipt. Pass the previous `planId` to `plan` with the same workspace ID and revision. Review the remaining pages in Settings and use the new plan ID to open them. Pages the browser already tried stay out of the new plan, including a page whose load status is uncertain. ([#132](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/132))
+After a disconnect, check the tabs already open and pass the last `planId` to `plan`. The next preview lists only pages the browser has yet to try. A page whose load status is uncertain stays out of the list. ([#132](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/132))
