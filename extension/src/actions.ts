@@ -64,6 +64,8 @@ import {
 import { releaseTabs } from "./release-tabs.js";
 import { quadRect } from "./layer.js";
 import { readChunk, readRange, visiblePageText } from "./page-read.js";
+import { extract, invalidateProjection } from "./extract.js";
+import { project, type Projection } from "./project.js";
 import { snapshot } from "./snapshot.js";
 import {
   assertOwner,
@@ -817,6 +819,7 @@ async function run(command: Command, budget: Budget): Promise<object> {
     return sendRoot(stream.tabId, "IO.read", { handle: stream.handle, size: 65536 });
   }
   const { tabId, tab } = await tabFor(name, s, args, budget);
+  if (action === "frame" && args.cmd !== "list") invalidateProjection(tabId);
   const extra = await feature(action, tabId, args, budget);
   if (extra !== undefined) {
     if (action === "emulate") {
@@ -866,6 +869,16 @@ async function run(command: Command, budget: Budget): Promise<object> {
         title: tab.title,
         ...(await snapshot(tabId, args, snapshotDefaults)),
       };
+    case "extract":
+      if (tab.discarded) fail("stale_cursor", "the tab was discarded");
+      return extract(
+        tabId,
+        args,
+        budget,
+        () => JSON.stringify(selectedScope(tabId) ?? null),
+        (options) =>
+          evaluate<Projection>(tabId, `(${project.toString()})(${JSON.stringify(options)})`),
+      );
     case "read_page": {
       const [offset, size] = readRange(args);
       return evaluate(

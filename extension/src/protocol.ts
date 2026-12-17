@@ -2,6 +2,8 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 export type JsonObject = { [key: string]: Json };
 
 export type Args = {
+  type?: string;
+  external?: boolean;
   action?: string;
   id?: string;
   parentId?: string;
@@ -181,6 +183,7 @@ const selectorOnlyArgs = [...tabTargetArgs, "selector"] as const;
 const zenArgKeys = ["images", "fonts", "css", "javascript"] as const;
 
 export const actionArgKeys: Record<string, readonly string[]> = {
+  extract: ["type", "selector", "external", "limit", "cursor"],
   tabs: ["cmd", "fields", "tabIds", "operation", "muted", "previewId"],
   downloads: ["cmd", "id", "searchRef", "includeHistory", "limit"],
   workspace: ["cmd", "id", "name", "revision", "tabIds", "previewId", "planId", "offset"],
@@ -732,6 +735,44 @@ export function idleWindow(idle: Args["idle"]): number | undefined {
     fail("invalid_args", "idle must be true or 50–5000 ms");
   return idle;
 }
+export const recordTypes = [
+  "outline",
+  "links",
+  "images",
+  "code_blocks",
+  "tables",
+  "selection",
+  "article",
+  "metadata",
+  "feeds",
+  "structured_data",
+  "citation",
+];
+export function validateExtraction(args: Args) {
+  if (args.cursor !== undefined) {
+    if (typeof args.cursor !== "string" || !args.cursor || Object.keys(args).length !== 1)
+      fail("invalid_args", "pass a cursor on its own");
+    return;
+  }
+  if (
+    !args.type ||
+    !recordTypes.includes(args.type) ||
+    Object.keys(args).some((k) => !actionArgKeys.extract!.includes(k))
+  )
+    fail("invalid_args", "select one supported record type");
+  if (
+    args.external !== undefined &&
+    (!["links", "images"].includes(args.type) || typeof args.external !== "boolean")
+  )
+    fail("invalid_args", "external is a boolean for links and images");
+  if (
+    args.selector !== undefined &&
+    (typeof args.selector !== "string" || !args.selector.trim() || args.selector.length > 2048)
+  )
+    fail("invalid_args", "select one root");
+  if (args.limit !== undefined && !integerIn(args.limit, 1, 100))
+    fail("invalid_args", "limit must be 1–100");
+}
 export const separateBatchActions = [
   "tabs",
   "downloads",
@@ -779,6 +820,9 @@ export function batchSteps(
       fail("invalid_args", `${field}: run ${step.action} as a separate call`);
     try {
       switch (step.action) {
+        case "extract":
+          validateExtraction(args);
+          break;
         case "wait":
           validateWaitArgs(args);
           break;
