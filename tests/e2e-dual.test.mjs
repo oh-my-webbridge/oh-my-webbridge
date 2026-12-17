@@ -2303,13 +2303,13 @@ test(
           const api = browser === "firefox" ? "browser" : "chrome";
           const profile = profiles.find((p) => p.browser === browser);
           const extra = browser === "chrome" ? "chrome://settings/" : site.url + "personal";
-          const folder = await ui.evaluate(`(async()=>{
+          const { folder, builtIn } = await ui.evaluate(`(async()=>{
  const b=${api}.bookmarks;
  const root=(await b.getTree())[0].children.find(n=>!n.unmodifiable&&!n.url);
  const folder=await b.create({parentId:root.id,title:"Reading"});
  const urls=${JSON.stringify([...urls, extra])};
  for(const [i,url] of urls.entries())await b.create({parentId:folder.id,url,title:i===2?${JSON.stringify(browser)}:String(i)});
- return folder.id;
+ return {folder:folder.id,builtIn:root.id};
  })()`);
           const tree = () =>
             ui.evaluate(
@@ -2354,6 +2354,7 @@ test(
             browser,
             api,
             folder,
+            builtIn,
             profile,
             session,
             tree,
@@ -2368,6 +2369,25 @@ test(
         assert.equal((await left.invoke(start)).error.code, "needs_permission");
         for (const s of sides) await s.ui.toggle("migration", true);
         assert.equal((await left.invoke(left.pair(left))).error.code, "invalid_args");
+        for (const [a, b] of [sides, sides.toReversed()]) {
+          for (const folders of [
+            [{ from: a.builtIn, to: b.folder }],
+            [{ from: a.folder, to: b.builtIn }],
+          ]) {
+            const reply = await a.invoke({ ...a.pair(b), folders });
+            assert.equal(
+              reply.error?.code,
+              "invalid_args",
+              a.browser + " to " + b.browser + ": " + JSON.stringify(reply),
+            );
+            for (const side of sides) {
+              const pending = await side.ui.evaluate(
+                `${side.api}.storage.session.get("migrationReview").then(r=>Boolean(r.migrationReview))`,
+              );
+              assert.equal(pending, false);
+            }
+          }
+        }
         const countTabs = async () => [
           context.pages().length,
           (await firefox.send("browsingContext.getTree", { maxDepth: 0 })).contexts.length,
@@ -2611,12 +2631,52 @@ test(
           );
         }
         const sync = (args) => call(left.session, "bookmarks", args, left.browser);
-        const plan = await sync({
+        const proposal = {
           cmd: "sync_preview",
           parentId: shelves[0].folder,
           peerProfile: right.profile.id,
           peerFolderId: shelves[1].folder,
+        };
+        // The same task can have a pending sync and a read-only comparison.
+        const reviews = async (side) =>
+          JSON.parse(
+            await side.ui.evaluate(`(async()=>{
+ const {sessions, bookmarkReview, migrationReview} = await chrome.storage.session.get(["sessions","bookmarkReview","migrationReview"]);
+ return JSON.stringify({
+   sync: Boolean(bookmarkReview),
+   comparison: Boolean(migrationReview),
+   temporary: Object.values(sessions).filter(task=>task.temporary).length
+ });
+})()`),
+          );
+        const draft = await sync(proposal);
+        const report = await left.read({
+          ...start,
+          folders: [{ from: shelves[0].folder, to: shelves[1].folder }],
         });
+        const concurrent = await right.invoke({
+          ...right.pair(left),
+          folders: [{ from: shelves[1].folder, to: shelves[0].folder }],
+        });
+        assert.equal(concurrent.error?.code, "busy");
+        assert.deepEqual(await reviews(left), { sync: true, comparison: true, temporary: 0 });
+        assert.deepEqual(await reviews(right), { sync: true, comparison: true, temporary: 2 });
+        await call(left.session, "close_session");
+        for (const side of sides) {
+          assert.deepEqual(await reviews(side), { sync: false, comparison: false, temporary: 0 });
+        }
+        assert.equal(
+          (await left.invoke({ cmd: "page", reportId: report.reportId })).error?.code,
+          "stale_ref",
+        );
+        const prior = await command(
+          left.session,
+          "bookmarks",
+          { cmd: "sync_apply", previewId: draft.previewId },
+          left.browser,
+        );
+        assert.equal(prior.error?.code, "stale_preview");
+        const plan = await sync(proposal);
         for (const side of sides) {
           await side.ui.click("#approve-bookmarks");
           await until(

@@ -215,7 +215,7 @@ omw call manuals local_bookmarks '{"cmd":"apply","inspectionId":"REVIEW_ID","boo
 
 ## 比对两份个人资料的书签文件夹 [#compare-bookmark-folders]
 
-在两份个人资料中打开书签读取和比对权限。将 `c4` 和 `f9` 换成来源和目的地文件夹的 ID。运行 `compare` 后，在两端的扩展程序中核对个人资料别名、ID 和书签文件夹路径。两端都同意后，即可读取报告。
+在两份个人资料中打开书签读取和比对权限。请在每个浏览器的内置书签文件夹下选择要比对的子文件夹。将 `c4` 和 `f9` 换成来源和目的地文件夹的 ID。运行 `compare` 后，在两端的扩展程序中核对个人资料别名、ID 和书签文件夹路径。两端都同意后，即可读取报告。
 
 ```sh
 omw call --profile desk move migration '{"cmd":"compare","source":"desk","destination":"travel","categories":["bookmarks"],"folders":[{"from":"c4","to":"f9"}]}'

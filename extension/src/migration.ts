@@ -74,7 +74,11 @@ async function breadcrumb(id: string, budget: Budget) {
   while (parent) {
     budget.check();
     const row = await entry(parent);
-    if (!row.parentId) break;
+    if (!row.parentId) {
+      // Firefox exposes built-in folders as children of the root without folderType.
+      if (path.length === 1) fail("invalid_args", "choose a bookmark folder below a browser root");
+      break;
+    }
     if (path.length >= 64 || row.managed) fail("invalid_args", "choose a shorter, unmanaged path");
     path.unshift({ id: row.id, title: row.title });
     parent = row.parentId;

@@ -213,7 +213,7 @@ A profile has one active inspection. A successful `prepare` replaces its previou
 
 ## Compare bookmark folders
 
-Enable bookmark access and comparison in both profiles. Replace `c4` and `f9` with the source and destination folder IDs. Run `compare`, then check the profile aliases, IDs and bookmark folder path in each extension. Approve both sides before requesting a page.
+Enable bookmark access and comparison in both profiles. In each profile, choose a folder inside the bookmarks bar or another built-in folder. Replace `c4` and `f9` with the source and destination folder IDs. Run `compare`, then check the profile aliases, IDs and bookmark folder path in each extension. Approve both sides before requesting a page.
 
 ```sh
 omw call --profile desk move migration '{"cmd":"compare","source":"desk","destination":"travel","categories":["bookmarks"],"folders":[{"from":"c4","to":"f9"}]}'

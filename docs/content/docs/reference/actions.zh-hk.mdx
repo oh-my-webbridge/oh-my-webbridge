@@ -215,7 +215,7 @@ omw call manuals local_bookmarks '{"cmd":"apply","inspectionId":"REVIEW_ID","boo
 
 ## 比對兩份設定檔的書籤資料夾 [#compare-bookmark-folders]
 
-在兩份設定檔中開啓書籤讀取和比對權限。將 `c4` 和 `f9` 換成來源和目的地資料夾的 ID。執行 `compare` 後，在兩端的擴充功能中核對設定檔別名、ID 和書籤資料夾路徑。兩端都同意後，即可讀取報告。
+在兩份設定檔中開啓書籤讀取和比對權限。請在每個瀏覽器的內建書籤資料夾下選擇要比對的子資料夾。將 `c4` 和 `f9` 換成來源和目的地資料夾的 ID。執行 `compare` 後，在兩端的擴充功能中核對設定檔別名、ID 和書籤資料夾路徑。兩端都同意後，即可讀取報告。
 
 ```sh
 omw call --profile desk move migration '{"cmd":"compare","source":"desk","destination":"travel","categories":["bookmarks"],"folders":[{"from":"c4","to":"f9"}]}'

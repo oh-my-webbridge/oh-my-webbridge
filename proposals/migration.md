@@ -68,6 +68,8 @@ A user can take selected differences to a separate bookmark preview or [workspac
 
 ## Identify the approved folder
 
+Choose a folder inside the bookmarks bar or another built-in folder on each side. [Chromium](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/chrome/browser/extensions/bookmarks/bookmarks_helpers.cc#L115-L128) labels the bookmarks bar, other bookmarks, mobile and managed folders with `folderType`. [Firefox](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/browser/components/extensions/parent/ext-bookmarks.js#L87-L105) returns a parent ID for every item except the tree root. [Places](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/toolkit/components/places/PlacesUtils.sys.mjs#L1410-L1419) recognizes the toolbar and menu as roots. Follow the parent IDs and reject a direct child of the tree root before requesting approval for that folder.
+
 Two sibling folders can both be called Shelf. Moving Project from one to the other leaves the same names in the path. Show both profile IDs and the local folder ID during approval. Before returning a page, recheck each profile alias and the names and IDs along each approved path. A move to the other Shelf requires a new comparison. An edit inside Project leaves the existing pages frozen.
 
 [Chromium](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/chrome/browser/extensions/api/bookmarks/bookmarks_api.cc#L453-L471) resolves the requested subtree by node ID. Its [bookmark helper](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/chrome/browser/extensions/bookmarks/bookmarks_helpers.cc#L76-L90) returns the parent ID and the position exposed to extensions. [Firefox](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/browser/components/extensions/parent/ext-bookmarks.js#L45-L68) maps Places GUIDs to extension IDs and parent IDs. [Places](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/toolkit/components/places/PlacesUtils.sys.mjs#L1830-L1845) orders descendants by level, parent and position. Use IDs within each profile. Across profiles, match unique names or addresses under an already matched parent. Count ambiguous branches on both sides before reporting any destination-only records.
@@ -79,6 +81,8 @@ If the destination disconnects, its worker can miss the command that closes the 
 Mark the temporary destination when the worker first binds its session. Omit that empty session from the inbox recipient list. Before advertising sessions on a new connection, discard the previous approval and retire empty comparison tasks. Keep the original caller and ordinary tasks, including ones with similar names. Start a new comparison with fresh approvals on both sides.
 
 Retire the report when either connection closes. Tell the remaining profile to dismiss its review, even if nobody requests another page.
+
+A task can request a read-only comparison while a [two-way sync](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/130) awaits approval. The sync and the comparison each have their own approval and temporary destination task. A second comparison in the opposite direction returns `busy`. Closing the caller ends both reviews. A new task with the same name must request fresh approvals.
 
 ## Match an edited bookmark by ID
 
