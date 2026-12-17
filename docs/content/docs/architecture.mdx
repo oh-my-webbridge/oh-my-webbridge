@@ -21,7 +21,7 @@ Two processes make up oh-my-webbridge. The daemon `omw` is a Go binary that list
 The daemon holds state that outlives a browser window.
 
 - Authentication. Every request is checked against the token here, except `GET /ping`, `POST /pair` and the encrypted extension connection, whose handshake proves the token.
-- Routing. It keeps one connection per browser and sends each command to Chrome or Firefox.
+- Routing. Each connected pairing has its own link to the daemon.
 - Concurrency and deadlines. It admits requests, applies a timeout, and answers `busy` when a limit is reached.
 - Files. It writes screenshots and PDFs to the paths you give it, and reads upload files for Firefox, whose extension cannot read local files.
 - CDP front end. `GET /json`, `GET /json/version` and `GET /devtools/page/{tab}` present Chrome tabs to CDP clients, and `omw serve --cdp` passes `/devtools/browser` through to a native DevTools endpoint.
@@ -45,11 +45,11 @@ One tab belongs to one session at a time. A session that creates tabs keeps them
 
 ## Multi-browser routing
 
-The daemon keeps at most one Chrome connection and one Firefox connection. It tells them apart by the WebSocket Origin. The extension's hello reports the browser, the browser version, and the session names the extension holds.
+The WebSocket Origin identifies the browser. The encrypted handshake identifies the paired installation. Each pairing has an ID and a local alias. A second connection for the same pairing is refused.
 
-A command may carry a `browser` field. A session binds to a browser on its first command and keeps that binding until `close_session` succeeds. The binding is written to `bindings.json`, so after a daemon restart the session is routed back to the same browser. The next hello re-reports the session names, and stale bindings are dropped.
+The first dispatch binds the session to a pairing. Version 2 of `bindings.json` records the profile ID and, for extensions that support it, a generation for each session. On reconnect the extension reports its sessions and generations. Renaming a profile preserves its bindings. A successful `close_session` retires the generation.
 
-A session without a binding goes to Chrome when it is connected, and to Firefox otherwise. `/json/list`, `/devtools/*` and raw `cdp` need the Chrome extension; `/json/version` reports the version even with no browser connected. A second connection from the same browser is refused with 409.
+An unbound session defaults to Chrome when connected, then Firefox. If the selected browser has multiple connections, pass [a profile ID or alias](./reference/cli.mdx#profiles). A disconnected owner returns `browser_offline`. The extension-backed `/json/list` returns HTTP 409 when multiple Chrome profiles are connected.
 
 ## Request lifecycle and concurrency
 

@@ -67,7 +67,7 @@ Distinguish three pieces of evidence.
 
 - The transfer URL identifies the file request recorded by the browser. It may point to a temporary address.
 - The recorded referrer can point to an intermediate page. Return it separately from the transfer URL.
-- Nearby visits are candidates. Only include them with `includeHistory: true` and a fresh check of a separate history grant for this lookup. Consider up to 100 visits in the ten minutes before the download started. Return at most three that match the recorded host or filename, with the reason and time difference.
+- Nearby visits are candidates. Only include them with `includeHistory: true` and a fresh check of a separate history grant for this lookup. Check up to 100 URLs from the ten minutes before the download. For addresses revisited later, inspect at most 5,000 visit times across the lookup. Return at most three matches by host or filename, with the reason and time difference.
 
 Show HTTP(S) origins by default. The extension can reveal a selected address for review before opening it. Omit private records, credentials and local files. Keep query strings and fragments out of the response. Looking up a source must never request the file again.
 
@@ -76,6 +76,12 @@ With no recorded referrer, return `referrer: null` even if one nearby visit matc
 ### Check the evidence
 
 Download two files named `guide.pdf` from separate editions. Give the first a recorded referrer and the second only a nearby visit. Select the second record with `includeHistory: true`. The first edition's referrer must stay out of the result. Revoke history access and repeat with a fresh selection. The transfer details remain available, with the history lookup marked denied. Verify that the download count stays at two. Repeat through search. Remove the selected record while the other file is still listed. Expect `stale_result` with no details about the remaining file.
+
+## Read the redirect chain
+
+[Chromium’s download model](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/components/download/internal/common/download_item_impl.cc#L939-L962) reads the first and last URLs of the redirect chain separately. The [downloads adapter](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/chrome/browser/extensions/api/downloads/downloads_api.cc#L339-L347) passes those values as `url` and `finalUrl` alongside the referrer. [Firefox](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/toolkit/components/downloads/DownloadCore.sys.mjs#L1784-L1808) stores a source URL and referrer information. Its [downloads adapter](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/toolkit/components/extensions/parent/ext-downloads.js#L164-L175) reads the source URL and the original referrer. The tested Firefox build supplies no `finalUrl` for a redirected download.
+
+Return only the HTTP(S) origin of each field. Keep `transfer` tied to `url` and set `finalOrigin` to `null` if the browser omits the final URL. The referring page and nearby visits are separate evidence. In the [history lookup](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/129), compare the visit time with the download start. If the reader revisits the page later, check the earlier visits to that URL.
 
 ## Implementation checks
 

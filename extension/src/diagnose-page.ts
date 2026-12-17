@@ -15,6 +15,8 @@ export function diagnose(
   }
   if (nodes.length !== 1) return { error: nodes.length ? "ambiguous_selector" : "element_missing" };
   const element = nodes[0]!;
+  const visibleBox = (node: Element) =>
+    node.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   const selected = args.checks ?? ["layout", "styles", "accessibility"];
   const style = getComputedStyle(element);
   const rect = element.getBoundingClientRect();
@@ -26,16 +28,18 @@ export function diagnose(
     locale: document.documentElement.lang || navigator.language,
     origin: location.origin,
     tag: element.localName,
-    ready: marker ? marker.length === 1 && !!marker[0]!.getClientRects().length : null,
+    ready: null,
   };
   if (marker) {
     const node = marker[0];
-    const value = node instanceof HTMLElement ? node.innerText.trim() : "";
-    result.ready =
-      !!result.ready &&
-      !!value &&
-      value.length <= 1024 &&
-      node?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) === true;
+    const value =
+      marker.length === 1 &&
+      node instanceof HTMLElement &&
+      visibleBox(node) &&
+      getComputedStyle(node).contentVisibility !== "hidden"
+        ? node.innerText.trim()
+        : "";
+    result.ready = value.length > 0 && value.length <= 1024;
     if (result.ready)
       result.identity = JSON.stringify([location.href, args.selector, args.marker, value]);
   }
@@ -49,12 +53,10 @@ export function diagnose(
       area > 0 ? Math.min(1, (Math.max(right - left, 0) * Math.max(bottom - top, 0)) / area) : 0;
     const viewportFraction = fraction();
     const clippedBy: string[] = [];
-    let hidden = style.visibility !== "visible";
+    const hidden = !visibleBox(element);
     let transformed = false;
     for (let node: Element | null = element; node; node = node.parentElement) {
       const css = getComputedStyle(node);
-      if (css.opacity === "0" || css.display === "none" || css.contentVisibility === "hidden")
-        hidden = true;
       if (css.transform !== "none") transformed = true;
       if (node === element || (css.overflowX === "visible" && css.overflowY === "visible"))
         continue;

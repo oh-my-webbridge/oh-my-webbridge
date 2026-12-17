@@ -20,6 +20,7 @@ type bookmarkJobs struct {
 type bookmarkJob struct {
 	mu      sync.Mutex
 	pair    folderPair
+	aliases [2]string
 	sides   [2]Command
 	expires time.Time
 	summary syncSummary
@@ -161,6 +162,12 @@ func (s *Server) bookmarkCommand(ctx context.Context, cmd Command) (json.RawMess
 	}
 }
 
+func (h *Hub) bookmarkAliases(ids [2]string) [2]string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return [2]string{h.profiles[ids[0]].Alias, h.profiles[ids[1]].Alias}
+}
+
 func (s *Server) previewFolders(ctx context.Context, cmd Command, req syncRequest) (json.RawMessage, error) {
 	pair := folderPair{ID: rand.Text(), Folders: [2]string{req.Folder, req.PeerFolder}}
 	if req.Pair != "" {
@@ -191,6 +198,10 @@ func (s *Server) previewFolders(ctx context.Context, cmd Command, req syncReques
 		return nil, &Fault{"invalid_args", "choose a different paired profile"}
 	}
 	pair.Profiles = [2]string{cmd.target.id, other.target.id}
+	aliases := s.Hub.bookmarkAliases(pair.Profiles)
+	if aliases[0] == "" || aliases[1] == "" {
+		return nil, &Fault{"unsupported", "sync requires two paired profiles"}
+	}
 	release, err := s.bookmarks.reserve(pair.Profiles[:]...)
 	if err != nil {
 		return nil, err
@@ -213,7 +224,7 @@ func (s *Server) previewFolders(ctx context.Context, cmd Command, req syncReques
 	}); err != nil {
 		return nil, err
 	}
-	j := &bookmarkJob{pair: pair, sides: [2]Command{cmd, other}, expires: time.Now().Add(2 * time.Minute),
+	j := &bookmarkJob{pair: pair, aliases: aliases, sides: [2]Command{cmd, other}, expires: time.Now().Add(2 * time.Minute),
 		summary: syncSummary{ID: rand.Text(), Pair: pair.ID, State: "pending"}}
 	keep := false
 	defer func() {
@@ -235,7 +246,9 @@ func (s *Server) previewFolders(ctx context.Context, cmd Command, req syncReques
 	var previews [2]json.RawMessage
 	for i := range j.sides {
 		j.summary.Total[i] = len(plan.edits[i])
-		previews[i], err = j.send(ctx, s, i, "review", map[string]any{"peerProfile": pair.Profiles[1-i], "revision": views[i].Revision, "edits": plan.edits[i]})
+		// The review label is for display only. Routing uses the pinned IDs.
+		peer := aliases[1-i] + " (" + pair.Profiles[1-i] + ")"
+		previews[i], err = j.send(ctx, s, i, "review", map[string]any{"peerProfile": peer, "revision": views[i].Revision, "edits": plan.edits[i]})
 		if err != nil {
 			return nil, err
 		}
@@ -302,6 +315,9 @@ func (j *bookmarkJob) read(ctx context.Context, s *Server) ([2]folderView, error
 	return views, nil
 }
 func (j *bookmarkJob) check(ctx context.Context, s *Server) error {
+	if s.Hub.bookmarkAliases(j.pair.Profiles) != j.aliases {
+		return &Fault{"stale_preview", "review both folders again after the profile rename"}
+	}
 	for i := range j.sides {
 		if _, err := j.send(ctx, s, i, "check", nil); err != nil {
 			return err

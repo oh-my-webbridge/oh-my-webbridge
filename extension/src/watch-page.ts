@@ -14,9 +14,12 @@ export function samplePage(selector: string, ready: string): Sample {
   const element = target[0];
   const visible = (e: Element) =>
     e instanceof HTMLElement &&
-    e.getClientRects().length > 0 &&
-    getComputedStyle(e).visibility === "visible" &&
-    getComputedStyle(e).opacity !== "0";
+    e.checkVisibility({
+      opacityProperty: true,
+      visibilityProperty: true,
+      contentVisibilityAuto: true,
+    }) &&
+    getComputedStyle(e).contentVisibility !== "hidden";
   if (
     target.length !== 1 ||
     marker.length !== 1 ||
