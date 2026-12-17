@@ -147,6 +147,14 @@ Bind each preview to both connections and the original task. Cancel the preview 
 
 Once writes begin, stop before the next edit. Keep each confirmed ID and identify any edit that still needs an acknowledgement. A repeated request for the same preview returns the receipt. Check the affected folder before preparing another sync.
 
+## Check the selected folder
+
+Sync two small folders named Guides. Each profile also has an Archive with 2,001 links. Saving a note in Archive leaves the previews valid. Moving Guides under a different parent with the same name invalidates both approvals.
+
+[Chromium](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/chrome/browser/extensions/api/bookmarks/bookmarks_api.cc#L393-L414) enumerates the selected node’s children. [Firefox](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/browser/components/extensions/parent/ext-bookmarks.js#L327-L330) calls `getTree(id, true)`. Its [Places adapter](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/browser/components/extensions/parent/ext-bookmarks.js#L73-L81) requests the subtree before returning the direct children. A deeply nested selection can still take time to read in Firefox.
+
+Show the folder path and ID in each profile. Compare ancestor IDs and titles as well as the order and contents of the direct entries. Count subfolders and skipped links because they occupy positions in the folder. Check the 2,000-entry and 2 MiB limits before approving a sync and after each proposed edit. Manual edits can span folders and still require a complete inventory.
+
 ## Implementation checks
 
 Use disposable Chrome and Firefox profiles. Verify tree order with duplicate folder names and nonnumeric IDs. Move a link in both directions within one folder. Edit the destination from another window between preview and apply. Deny the backup write, revoke access, interrupt a create after dispatch and try the same approval twice. Compare the restored folder by title, address and order after importing it into the other browser.

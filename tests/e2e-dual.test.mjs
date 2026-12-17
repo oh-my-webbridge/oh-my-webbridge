@@ -904,6 +904,110 @@ test(
       assert.deepEqual(await titles(right), ["Right", "B", "C"]);
       await left.read({ cmd: "sync_forget", pairId: outcome.pairId });
     });
+    await step(
+      "sync checks the chosen folder in a library with thousands of other bookmarks",
+      async () => {
+        const folders = await Promise.all(
+          peers.map((p) =>
+            p.evaluate(`(async()=>{
+ const b=${p.api}.bookmarks;
+ const parentId=${JSON.stringify(p.client.folder)};
+ const shelf=await b.create({parentId,title:"Shelf"});
+ const other=await b.create({parentId,title:"Shelf"});
+ const folder=await b.create({parentId:shelf.id,title:"Guides"});
+ await b.create({parentId:folder.id,title:${JSON.stringify(p.name)},url:${JSON.stringify(site.url + "guide/" + p.name)}});
+ const archive=await b.create({parentId,title:"Archive"});
+ for(let n=0;n<2001;n++)await b.create({parentId:archive.id,title:"Entry "+n,url:${JSON.stringify(site.url)}+"archive/"+n});
+ return {folder:folder.id,other:other.id,archive:archive.id};
+})()`),
+          ),
+        );
+        const pair = {
+          cmd: "sync_preview",
+          parentId: folders[0].folder,
+          peerProfile: start.peerProfile,
+          peerFolderId: folders[1].folder,
+        };
+        for (const [i, p] of peers.entries()) {
+          const direct = await p.client.invoke({
+            cmd: "sync_preview",
+            parentId: folders[i].archive,
+            peerProfile: peer.find((row) => row.browser !== p.name).id,
+            peerFolderId: folders[1 - i].folder,
+          });
+          assert.equal(direct.error?.code, "result_too_large");
+        }
+        const approve = async () => {
+          const { previewId, sides } = await left.read(pair);
+          assert.deepEqual(
+            sides.map((s) => s.changes.length),
+            [1, 1],
+          );
+          for (const [i, p] of peers.entries()) {
+            const label = "Shelf / Guides (" + folders[i].folder + ")";
+            await until(
+              () =>
+                p.evaluate(
+                  `document.querySelector("#approve-bookmarks")?.closest("section")?.textContent.includes(${JSON.stringify(label)})`,
+                ),
+              p.name + " shows the folder path and ID",
+            );
+          }
+          await left.approve();
+          await right.approve();
+          return { cmd: "sync_apply", previewId };
+        };
+        for (const [i, p] of peers.entries()) {
+          const stale = await approve();
+          await p.evaluate(
+            `${p.api}.bookmarks.move(${JSON.stringify(folders[i].folder)},{parentId:${JSON.stringify(folders[i].other)}}).then(()=>true)`,
+          );
+          assert.equal((await left.invoke(stale)).error?.code, "stale_preview");
+        }
+        const confirmed = await approve();
+        for (const [i, p] of peers.entries()) {
+          await p.evaluate(
+            `${p.api}.bookmarks.create({parentId:${JSON.stringify(folders[i].archive)},title:"New note",url:${JSON.stringify(site.url + "late")}}).then(()=>true)`,
+          );
+        }
+        const synced = await left.read(confirmed);
+        assert.equal(synced.state, "complete", JSON.stringify(synced));
+        for (const [i, p] of peers.entries()) {
+          const { items } = await p.client.read({ cmd: "children", parentId: folders[i].folder });
+          assert.deepEqual(
+            items.map((row) => row.title),
+            ["chrome", "firefox"],
+          );
+          assert.equal(
+            await p.evaluate(
+              `${p.api}.bookmarks.getChildren(${JSON.stringify(folders[i].archive)}).then(rows=>rows.length)`,
+            ),
+            2002,
+          );
+        }
+        await left.read({ cmd: "sync_forget", pairId: synced.pairId });
+        // Each archive now fits on its own. Combining the two would add one link to each.
+        for (const [i, p] of peers.entries()) {
+          const { archive, other } = folders[i];
+          assert.equal(
+            await p.evaluate(`(async()=>{
+ const b=${p.api}.bookmarks;
+ const items=await b.getChildren(${JSON.stringify(archive)});
+ for(const index of [2001,2000-${i}]) await b.move(items[index].id,{parentId:${JSON.stringify(other)}});
+ return (await b.getChildren(${JSON.stringify(archive)})).length;
+})()`),
+            2000,
+          );
+        }
+        const overflow = await left.invoke({
+          ...pair,
+          parentId: folders[0].archive,
+          peerFolderId: folders[1].archive,
+        });
+        assert.equal(overflow.error?.code, "result_too_large");
+        assert.match(overflow.error.message, /2000 direct entries/u);
+      },
+    );
     for (const [source, target] of [peers, peers.toReversed()]) {
       await step(
         "sync retains the receipt when " + target.name + " disconnects during a write",
@@ -966,6 +1070,15 @@ test(
           assert.deepEqual(stopped.confirmed[0], [first.at(-1)[0]]);
           const chapters = second.filter(([, title]) => title.startsWith("Chapter "));
           assert.ok(chapters.length > 0 && chapters.length < 8);
+          const localIDs = chapters.map(([id]) => id);
+          await until(
+            async () =>
+              (await target.evaluate(`chrome.storage.local.get("bookmarkReceipts").then(({bookmarkReceipts})=>{
+ const receipt=bookmarkReceipts.find(r=>r.id===${JSON.stringify(previewId)});
+ return receipt?.uncertain===undefined && JSON.stringify(receipt?.confirmed);
+})`)) === JSON.stringify(localIDs),
+            target.name + " read back the links it wrote before disconnecting",
+          );
           const acknowledged = stopped.confirmed[1] ?? [];
           assert.deepEqual(
             acknowledged,
