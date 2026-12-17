@@ -40,6 +40,7 @@ import { forget as forgetNetwork, network, networkDisabled, watchNetworkIdle } f
 import {
   batchStepFailure,
   batchSteps,
+  subcommands,
   buttonArg,
   emulationKeys,
   executeChecked,
@@ -462,21 +463,7 @@ async function run(command: Command, budget: Budget): Promise<object> {
     }
   }
   if (action === "locate") {
-    if (
-      ![
-        "get",
-        "is",
-        "click",
-        "dblclick",
-        "fill",
-        "check",
-        "uncheck",
-        "focus",
-        "hover",
-        "scroll",
-        "key_type",
-      ].includes(args.cmd ?? "get")
-    )
+    if (!subcommands.locate.some((cmd) => cmd === (args.cmd ?? "get")))
       fail("invalid_args", "locate cmd must be an element action");
     const by = args.by ?? "css";
     let selector =

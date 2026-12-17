@@ -41,7 +41,13 @@ func (s *Server) targets(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	result, err := s.Hub.CallBrowser(ctx, Chrome, Command{Action: "list_targets", Session: "cdp", Args: json.RawMessage(`{}`)})
+	list := Command{Action: "list_targets", Browser: Chrome, Profile: r.URL.Query().Get("profile"), Args: json.RawMessage(`{}`)}
+	if _, err := s.Hub.pin(&list); err != nil {
+		replyError(w, "", err)
+		return
+	}
+	list.Session = "cdp"
+	result, err := s.Hub.CallBrowser(ctx, Chrome, list)
 	if err != nil {
 		replyError(w, "", err)
 		return
@@ -57,7 +63,11 @@ func (s *Server) targets(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(targets))
 	for _, t := range targets {
-		out = append(out, map[string]any{"id": strconv.Itoa(t.TabID), "type": "page", "url": t.URL, "title": t.Title, "webSocketDebuggerUrl": fmt.Sprintf("ws://%s/devtools/page/%d", r.Host, t.TabID)})
+		target := fmt.Sprintf("ws://%s/devtools/page/%d", r.Host, t.TabID)
+		if list.target.seal != nil {
+			target += "?profile=" + list.target.id
+		}
+		out = append(out, map[string]any{"id": strconv.Itoa(t.TabID), "type": "page", "url": t.URL, "title": t.Title, "webSocketDebuggerUrl": target})
 	}
 	jsonOut(w, 200, out)
 }
@@ -84,18 +94,23 @@ func (s *Server) pageCDP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	session := pageClientSession()
+	route := Command{Browser: Chrome, Profile: r.URL.Query().Get("profile")}
+	if _, err := s.Hub.pin(&route); err != nil {
+		replyError(w, "", err)
+		return
+	}
 	args, _ := json.Marshal(map[string]int{"tabId": tab})
 	attachCtx, attachCancel := context.WithTimeout(ctx, 5*time.Second)
 	cleanup := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
-		_, _ = s.Hub.Cleanup(ctx, Chrome, Command{Action: "cdp_detach", Session: session, Args: args})
+		_, _ = s.Hub.Cleanup(ctx, Chrome, Command{Action: "cdp_detach", Session: session, Args: args, target: route.target})
 	}
 	// The extension forwards the tab's events once the attach succeeds, which
 	// can be before its reply arrives; subscribing first keeps them.
-	events, unsubscribe := s.Hub.Subscribe(tab)
+	events, unsubscribe := s.Hub.Subscribe(route.target, tab)
 	defer unsubscribe()
-	_, err = s.Hub.CallBrowser(attachCtx, Chrome, Command{Action: "cdp_attach", Session: session, Args: args})
+	_, err = s.Hub.CallBrowser(attachCtx, Chrome, Command{Action: "cdp_attach", Session: session, Args: args, target: route.target})
 	attachCancel()
 	if err != nil {
 		// After a deadline or cancellation the extension may still finish the
@@ -186,7 +201,7 @@ func (s *Server) pageCDP(w http.ResponseWriter, r *http.Request) {
 			callCtx, stop := context.WithTimeout(ctx, 30*time.Second)
 			defer stop()
 			raw, _ := json.Marshal(map[string]any{"tabId": tab, "method": in.Method, "params": in.Params, "sessionId": in.SessionID})
-			result, err := s.Hub.CallBrowser(callCtx, Chrome, Command{Action: "cdp", Session: session, Args: raw})
+			result, err := s.Hub.CallBrowser(callCtx, Chrome, Command{Action: "cdp", Session: session, Args: raw, target: route.target})
 			out := map[string]any{"id": in.ID}
 			if err != nil {
 				out["error"] = map[string]any{"code": -32000, "message": err.Error()}

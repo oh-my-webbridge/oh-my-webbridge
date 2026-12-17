@@ -33,7 +33,7 @@
     "webRequestFilterResponse",
     "cookies"
   ],
-  "optional_permissions": ["userScripts"],
+  "optional_permissions": ["userScripts", "bookmarks", "history"],
   "host_permissions": ["<all_urls>"],
   "background": {
     "scripts": ["worker.js"],

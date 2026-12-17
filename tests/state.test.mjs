@@ -36,6 +36,18 @@ const restored = (stored, saved = []) => ({
   },
 });
 
+test("a late command cannot reopen or replace a closed generation", async (t) => {
+  const { module: state } = await load(t, "extension/src/state.ts", restored({}));
+  await state.initSessions(async () => {});
+  await state.bindGeneration("task", "one");
+  await state.release("task");
+  await assert.rejects(state.bindGeneration("task", "one"), { code: "stale_session" });
+  assert.deepEqual(await state.sessionNames(), []);
+  await state.bindGeneration("task", "two");
+  await assert.rejects(state.bindGeneration("task", "other"), { code: "stale_session" });
+  assert.deepEqual(state.sessionGenerations(["task"]), { task: "two" });
+});
+
 test("session persistence coalesces bursts without retaining stale snapshots", async (t) => {
   let releaseFirst, started;
   const began = new Promise((resolve) => {
