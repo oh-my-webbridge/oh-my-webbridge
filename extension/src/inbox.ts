@@ -96,7 +96,9 @@ export function quote(row: Content, full: boolean): Content {
   };
   return {
     ...row,
-    ...(!full && row.title && /[?#]/u.test(row.title) ? { title: printable(row.source) } : {}),
+    ...(!full && row.title && /[?#]/u.test(row.title)
+      ? { title: printable(row.url ?? row.source) }
+      : {}),
     source: printable(row.source),
     ...(row.url ? { url: printable(row.url) } : {}),
   };
@@ -127,8 +129,14 @@ async function stage(entries: Selection[], stamp: number) {
   }
   return { id: handoff.id };
 }
-async function capture(info: chrome.contextMenus.OnClickData, tab: chrome.tabs.Tab) {
-  if (info.editable || info.frameId || info.frameUrl || info.pageUrl !== tab.url)
+export function menuSelection(info: chrome.contextMenus.OnClickData, tab: chrome.tabs.Tab) {
+  // Chromium can report the main document twice. A child can have the same URL.
+  if (
+    info.editable ||
+    info.pageUrl !== tab.url ||
+    (info.frameId !== undefined && info.frameId !== 0) ||
+    (info.frameUrl !== undefined && (info.frameId !== 0 || info.frameUrl !== info.pageUrl))
+  )
     fail("item_unavailable", "select the main document");
   const entry: Selection = page(tab);
   const { source } = entry.content;
@@ -137,8 +145,10 @@ async function capture(info: chrome.contextMenus.OnClickData, tab: chrome.tabs.T
     const url = destination(info.srcUrl ?? info.linkUrl);
     if (!url) fail("item_unavailable", "select an HTTP or HTTPS link");
     entry.content = { kind: info.srcUrl ? "image" : "link", url: url.href, source };
+    if (!info.srcUrl && "linkText" in info && typeof info.linkText === "string" && info.linkText)
+      entry.content.title = info.linkText;
   }
-  await stage([entry], revision);
+  return entry;
 }
 async function handle(intent: Intent) {
   const stamp = revision;
@@ -218,19 +228,26 @@ export function inbox(args: Args, generation: string, budget: Budget) {
     budget.check();
     if (pairing !== start) fail("item_unavailable", "pairing changed");
     const owned = items.filter((r) => r.generation === generation);
-    if (args.cmd === "list")
+    if (args.cmd === "list") {
+      const readable = owned.filter((r) => r.content !== undefined);
+      const receipts = owned.filter((r) => r.status === "acknowledged");
+      const limit = integer(args.limit, 10, 50);
       return {
-        items: owned
-          .slice(0, integer(args.limit, 10, 50))
-          .map(({ id, kind, origin, size, created, expires }) => ({
-            id,
-            kind,
-            origin,
-            size,
-            created,
-            expires,
-          })),
+        total: readable.length,
+        receiptCount: receipts.length,
+        receipts: receipts
+          .slice(0, limit)
+          .map(({ id, status, expires }) => ({ id, status, expires })),
+        items: readable.slice(0, limit).map(({ id, kind, origin, size, created, expires }) => ({
+          id,
+          kind,
+          origin,
+          size,
+          created,
+          expires,
+        })),
       };
+    }
     if (!["get", "status", "ack"].includes(args.cmd ?? ""))
       fail("invalid_args", "expected list, get, status or ack");
     const item = owned.find((r) => r.id === args.id);
@@ -310,7 +327,7 @@ export function startInbox() {
   });
   chrome.contextMenus.onClicked.addListener((info, tab) => {
     if (info.menuItemId !== menu || !tab || tab.incognito || info.editable) return;
-    void serial(() => capture(info, tab))
+    void serial(() => stage([menuSelection(info, tab)], revision))
       .catch(async (e: Error) => {
         await chrome.storage.session.set({ inboxIssue: fault(e).code, handoff: null });
       })

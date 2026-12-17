@@ -49,15 +49,23 @@ test(
       );
 
     const profile = join(dir, "chrome");
+    const cli = async (...args) => {
+      const { stdout } = await promisify(execFile)(resolve("dist/omw"), args, {
+        env: { ...process.env, OMW_HOME: join(dir, "home") },
+      });
+      return JSON.parse(stdout);
+    };
     // Headless Chrome cannot confirm the native optional permission prompt.
-    // Pregrant it only in this disposable copy. OMW still starts read-only.
+    // Grant access in a disposable copy. Each OMW source still starts disabled.
     const granted = join(dir, "test-extension");
     await cp(resolve("dist/extension"), granted, { recursive: true });
     const manifestFile = join(granted, "manifest.json");
     const manifest = JSON.parse(await readFile(manifestFile, "utf8"));
-    assert.ok(manifest.optional_permissions.includes("bookmarks"));
-    manifest.optional_permissions = manifest.optional_permissions.filter((p) => p !== "bookmarks");
-    manifest.permissions.push("bookmarks");
+    for (const name of ["history", "readingList", "bookmarks"]) {
+      assert.ok(manifest.optional_permissions.includes(name));
+      manifest.optional_permissions = manifest.optional_permissions.filter((p) => p !== name);
+      manifest.permissions.push(name);
+    }
     await writeFile(manifestFile, JSON.stringify(manifest));
     const launch = (dir, extension = resolve("dist/extension")) =>
       chromium.launchPersistentContext(dir, {
@@ -206,6 +214,17 @@ test(
         assert.deepEqual(evaluation.args.required, ["code"]);
         assert.equal(actions.find((row) => row.action === "evaluate").state, evaluation.state);
         assert.equal(evaluation.batch, true);
+        const wait = await query({ action: "wait" });
+        assert.equal(wait.state, "available");
+        assert.deepEqual(wait.permissions, []);
+        if (browser === "firefox") {
+          assert.deepEqual(wait.argumentPermissions.expression, {
+            state: evaluation.state,
+            permissions: ["userScripts"],
+          });
+        } else {
+          assert.equal(Object.hasOwn(wait, "argumentPermissions"), false);
+        }
         assert.equal((await query({ action: "screenshot" })).batch, false);
         assert.equal(
           (await query({ action: "cdp" })).state,
@@ -446,6 +465,49 @@ test(
         await call(session, "close_session");
         await toggle(browser, "tabs", false);
       }
+      for (const source of ["history", "reading_list"]) await toggle("chrome", source, true);
+      const chapter = site.url + "chapter";
+      const visitStart = new Date(Date.now() - 1000).toISOString();
+      await worker.evaluate(async (url) => {
+        await chrome.history.addUrl({ url });
+        await chrome.readingList.addEntry({ url, title: "Chapter", hasBeenRead: false });
+      }, chapter);
+      const end = new Date(Date.now() + 1).toISOString();
+      await until(() => Date.now() > Date.parse(end), "next visit after the interval");
+      await worker.evaluate((url) => chrome.history.addUrl({ url }), chapter);
+      const visits = await worker.evaluate((url) => chrome.history.getVisits({ url }), chapter);
+      assert.ok(visits.some((v) => v.visitTime > Date.parse(end)));
+      const firstVisit = await call(
+        "chapters",
+        "search",
+        { query: "chapter", sources: ["history"], start: visitStart, end },
+        "chrome",
+      );
+      assert.deepEqual(
+        firstVisit.items.map((item) => item.url),
+        [chapter],
+      );
+      const grouped = await call("chapters", "search", {
+        query: "chapter",
+        sources: ["history", "reading_list"],
+      });
+      assert.equal(grouped.items.length, 1);
+      const matches = grouped.items[0].matches;
+      assert.deepEqual(matches.map((m) => m.source).sort(), ["history", "reading_list"]);
+      assert.equal(matches.find((m) => m.source === "reading_list").read, false);
+      await worker.evaluate(() =>
+        chrome.storage.local.remove(["access.history", "access.reading_list"]),
+      );
+      assert.equal(
+        (
+          await command("chapters", "search_detail", {
+            source: "history",
+            searchRef: firstVisit.items[0].matches[0].id,
+          })
+        ).error.code,
+        "stale_result",
+      );
+      await call("chapters", "close_session");
       for (const source of ["history", "bookmarks", "suggestions"])
         await toggle("firefox", source, true);
       const guide = site.url + "guide";
@@ -472,6 +534,30 @@ test(
         "firefox",
       );
       assert.equal(books.items[0].url, saved);
+      const daysAgo = (days, hour = 0) => {
+        const date = new Date();
+        date.setHours(hour, 0, 0, 0);
+        date.setDate(date.getDate() - days);
+        return date.toISOString();
+      };
+      const period = {
+        query: "guide",
+        sources: ["history"],
+        start: daysAgo(6),
+        end: daysAgo(4),
+      };
+      const visit = await call("suggest", "search", period);
+      assert.equal(visit.sources.history, "complete");
+      assert.deepEqual(
+        visit.items.map((item) => item.url),
+        [guide],
+      );
+      const earlier = await call("suggest", "search", {
+        ...period,
+        start: daysAgo(9),
+        end: daysAgo(6, 12),
+      });
+      assert.deepEqual(earlier.items, []);
       const prefs = { days: 7, minDays: 3, limit: 10 };
       const suggestions = await call("suggest", "bookmark_suggestions", prefs);
       const excluded = await call("suggest", "bookmark_suggestions", {
@@ -545,38 +631,37 @@ test(
           return receipt.confirmed;
         };
         const [folder] = await apply(proposal.edits);
-        const [first, second] = await apply(
-          ["first", "second"].map((title) => ({
+        const [first, second, third, fourth] = await apply(
+          ["first", "second", "third", "fourth"].map((title, index) => ({
             op: "create",
             title,
-            url: guide,
+            url: index < 2 ? guide : site.url + title,
             parentId: folder,
           })),
         );
         const children = () => read({ cmd: "children", parentId: folder });
-        assert.deepEqual(
-          (await children()).items.map((row) => row.id),
-          [first, second],
-        );
+        const order = async () => (await children()).items.map((row) => row.id);
+        assert.deepEqual(await order(), [first, second, third, fourth]);
         const groups = await read({ cmd: "duplicates", parentId: folder });
         assert.equal(groups.items.length, 2);
         assert.equal(groups.items[0].group, groups.items[1].group);
         const { nextCursor } = await read({ cmd: "children", parentId: folder, limit: 1 });
-        await apply([{ op: "move", id: first, parentId: folder, index: 1 }]);
+        await apply([{ op: "move", id: first, parentId: folder, index: 2 }]);
         assert.equal(
           (await invoke({ cmd: "children", parentId: folder, limit: 1, cursor: nextCursor })).error
             .code,
           "stale_cursor",
         );
-        assert.deepEqual(
-          (await children()).items.map((row) => row.id),
-          [second, first],
-        );
-        await apply([{ op: "move", id: first, parentId: folder, index: 0 }]);
-        assert.deepEqual(
-          (await children()).items.map((row) => row.id),
-          [first, second],
-        );
+        assert.deepEqual(await order(), [second, third, first, fourth]);
+        await apply([
+          { op: "move", id: first, parentId: folder, index: 0 },
+          { op: "move", id: third, parentId: folder, index: 3 },
+        ]);
+        assert.deepEqual(await order(), [first, second, fourth, third]);
+        await apply([{ op: "move", id: third, parentId, index: 0 }]);
+        assert.deepEqual(await order(), [first, second, fourth]);
+        await apply([{ op: "move", id: third, parentId: folder, index: 2 }]);
+        assert.deepEqual(await order(), [first, second, third, fourth]);
         const { previewId } = await read({ cmd: "preview", edits: [{ op: "remove", id: first }] });
         await approve();
         if (browser === "firefox")
@@ -590,6 +675,8 @@ test(
         await apply([
           { op: "remove", id: first },
           { op: "remove", id: second },
+          { op: "remove", id: third },
+          { op: "remove", id: fourth },
         ]);
         const [shared] = await apply(
           ["A", browser === "chrome" ? "B" : "C"].map((title) => ({
@@ -603,6 +690,10 @@ test(
       }
       const { chrome: left, firefox: right } = clients;
       const peer = await (await daemon.get("/profiles")).json();
+      const peerLabel = (browser) => {
+        const { id, alias } = peer.find((p) => p.browser === browser);
+        return alias + " (" + id + ")";
+      };
       const start = {
         cmd: "sync_preview",
         parentId: left.folder,
@@ -624,6 +715,15 @@ test(
         peerProfile: peer.find((p) => p.browser === "chrome").id,
       });
       assert.equal(reverse.error.code, "busy");
+      await settings.getByText(peerLabel("firefox"), { exact: true }).waitFor({ timeout: 5000 });
+      await until(
+        () =>
+          firefox.evaluate(
+            fxSettings,
+            `document.querySelector("#approve-bookmarks")?.closest("section")?.textContent.includes(${JSON.stringify(peerLabel("chrome"))})`,
+          ),
+        "Firefox shows the other profile's alias and ID",
+      );
       await mkdir("dist/qa", { recursive: true });
       await settings
         .locator("section")
@@ -653,6 +753,40 @@ test(
         [[], []],
       );
       await left.read({ cmd: "sync_cancel", previewId: next.previewId });
+      const beforeRename = await left.read(savedPair);
+      await left.approve();
+      await right.approve();
+      await cli("profiles", "rename", start.peerProfile, "reading");
+      assert.equal(
+        (await left.invoke({ cmd: "sync_apply", previewId: beforeRename.previewId })).error.code,
+        "stale_preview",
+      );
+      const revised = { title: "New chapter", url: site.url + "chapter#opening" };
+      await right.apply([{ op: "update", id: right.shared, ...revised }]);
+      const revision = await left.read(savedPair);
+      assert.deepEqual(
+        revision.sides.map((s) => s.changes.length),
+        [1, 0],
+      );
+      const [change] = revision.sides[0].changes;
+      assert.equal(change.op, "update");
+      assert.equal(change.before.title, "A");
+      assert.equal(change.after.title, revised.title);
+      assert.equal(change.after.url, revised.url);
+      const confirm = { cmd: "sync_apply", previewId: revision.previewId };
+      await left.approve();
+      assert.equal((await left.invoke(confirm)).error.code, "approval_required");
+      assert.deepEqual(await titles(left), ["A", "B", "C"]);
+      await right.approve();
+      assert.equal((await left.read(confirm)).state, "complete");
+      for (const client of [left, right]) {
+        const {
+          items: [item],
+        } = await client.read({ cmd: "get", id: client.shared, fullUrls: true });
+        assert.equal(item.id, client.shared);
+        assert.equal(item.title, revised.title);
+        assert.equal(item.url, revised.url);
+      }
       await left.apply([{ op: "rename", id: left.shared, title: "Left" }]);
       await right.apply([{ op: "rename", id: right.shared, title: "Right" }]);
       const conflict = await left.read(savedPair);
@@ -726,9 +860,9 @@ test(
         const id = await evaluate(
           `chrome.tabs.query({}).then(ts=>ts.find(t=>t.url===${JSON.stringify(url)}).id)`,
         );
-        const preview = async () => {
+        const preview = async (selected = [id]) => {
           await click("#inbox-tabs");
-          await click('[data-inbox-tab="' + id + '"]');
+          for (const tab of selected) await click('[data-inbox-tab="' + tab + '"]');
           await click("#inbox-preview");
           await visible("#inbox-review");
           assert.equal(
@@ -766,11 +900,20 @@ test(
         const ack = await request("ack", item.id);
         assert.equal(ack.status, "acknowledged");
         assert.deepEqual(await request("ack", item.id), ack);
+        assert.deepEqual(await request("status", item.id), ack);
+        const afterAck = await request("list");
+        assert.deepEqual(afterAck.items, []);
+        assert.equal(afterAck.total, 0);
+        assert.equal(afterAck.receiptCount, 1);
+        assert.deepEqual(afterAck.receipts, [{ id: item.id, ...ack }]);
         assert.equal((await read(client, item.id)).error.code, "item_unavailable");
         await preview();
         await click("#inbox-review > label:nth-of-type(2) input");
         const second = await send();
         assert.notEqual(second.id, item.id);
+        const limited = await call(client, "inbox", { cmd: "list", limit: 1 }, browser);
+        assert.deepEqual(limited.items, [second]);
+        assert.deepEqual(limited.receipts, afterAck.receipts);
         assert.equal((await request("get", second.id)).source, url);
         await click('[data-revoke="' + second.id + '"]');
         await until(
@@ -789,6 +932,30 @@ test(
         await call(src, "navigate", { url: site.url + "?changed" });
         await visible("#inbox-tabs");
         assert.deepEqual((await request("list")).items, []);
+        const selected = [];
+        for (let i = 0; i < 10; i++) {
+          const tab = await call(src, "navigate", {
+            url: site.url + "?private=" + i,
+            newTab: true,
+          });
+          selected.push(tab.tabId);
+        }
+        const list = () => call(client, "inbox", { cmd: "list", limit: 50 }, browser);
+        for (const count of [1, 10, 10, 10, 10]) {
+          await preview(selected.slice(0, count));
+          await send();
+        }
+        const before = await list();
+        assert.equal(before.total, 41);
+        assert.equal(before.items.length, 41);
+        assert.equal((await request("list")).items.length, 10);
+        await preview(selected);
+        await click("#inbox-send");
+        await visible('section:has(#inbox-review) > [role="alert"]');
+        assert.deepEqual(await list(), before);
+        await click("#inbox-review > label:first-of-type input");
+        await send();
+        assert.equal((await list()).total, 50);
         await close();
         for (const name of [src, client, other]) await call(name, "close_session");
       });
@@ -847,6 +1014,9 @@ test(
         if (browser === "chrome")
           await ui.page.locator("#workspace-review").screenshot({ path: "dist/qa/workspace.png" });
         await approve();
+        const activeTab = () =>
+          ui.evaluate("chrome.tabs.query({active:true,currentWindow:true}).then(([tab])=>tab.id)");
+        const originalActive = await activeTab();
         assert.equal((await send(target, restore)).accepted, true);
         assert.equal((await send(target, restore)).accepted, undefined);
         const status = () => send(target, { cmd: "status", planId });
@@ -858,6 +1028,8 @@ test(
         const receipt = await status();
         assert.equal(receipt.state, "complete", JSON.stringify(receipt));
         assert.equal(new Set(receipt.opened).size, 3);
+        assert.deepEqual(receipt.ordinals, [0, 1, 2]);
+        assert.equal(await activeTab(), originalActive);
         assert.deepEqual(receipt.created, receipt.opened);
         assert.deepEqual(await send(target, restore), receipt);
         const reopened = (await call(target, "list_tabs")).tabs;
@@ -869,6 +1041,32 @@ test(
           reopened.map((t) => t.url),
           urls,
         );
+        await call(target, "close_session");
+        const last = await send(target, plan);
+        await ui.click("#workspace-review li:nth-child(1) input");
+        await ui.click("#workspace-review li:nth-child(2) input");
+        await approve();
+        const single = { cmd: "restore", planId: last.planId };
+        const before = await activeTab();
+        const accepted = await send(target, single);
+        assert.equal(accepted.count, 1);
+        assert.deepEqual(accepted.ordinals, [2]);
+        const done = await until(
+          async () => {
+            const progress = await send(target, { ...single, cmd: "status" });
+            return progress.state !== "opening" && progress;
+          },
+          "restore the last copy",
+          40000,
+        );
+        assert.equal(done.state, "complete", JSON.stringify(done));
+        assert.deepEqual(done.ordinals, [2]);
+        assert.deepEqual(await send(target, single), done);
+        assert.equal(await activeTab(), before);
+        const copy = (await call(target, "list_tabs")).tabs;
+        assert.equal(copy.length, 1);
+        assert.equal(copy[0].url, urls[2]);
+        assert.deepEqual(done.opened, [copy[0].tabId]);
         await call(target, "close_session");
         assert.deepEqual(
           (await call(source, "list_tabs")).tabs.map((t) => t.tabId),
@@ -940,12 +1138,16 @@ test(
         const list = () => read("downloads", { cmd: "list" });
         await refuse("downloads", { cmd: "list" }, "needs_permission");
         await ui.toggle("downloadRecords", true);
-        const file = site.url + "download.txt?edition=";
+        const redirects = site.hits("/redirect-download.txt");
+        const catalog = `http://localhost:${site.port}`;
+        const editionPage = catalog + "/next?edition=2";
+        const redirected = catalog + "/redirect-download.txt?edition=2";
         for (const edition of [1, 2]) {
+          if (edition === 2) await read("navigate", { url: editionPage });
           await ui.evaluate(
             "chrome.downloads.download(" +
               JSON.stringify({
-                url: file + edition,
+                url: edition === 2 ? redirected : site.url + "download.txt?edition=1",
                 filename: "edition-" + edition + "/guide.txt",
                 saveAs: false,
               }) +
@@ -958,6 +1160,9 @@ test(
           );
         }
         const before = site.hits("/download.txt");
+        assert.equal(site.hits("/redirect-download.txt"), redirects + 1);
+        await read("navigate", { url: site.url + "next" });
+        await read("navigate", { url: editionPage });
         const records = await list();
         assert.equal(records.items.length, 2);
         assert.equal(JSON.stringify(records).includes("edition-"), false);
@@ -965,33 +1170,51 @@ test(
         assert.notEqual(a.id, b.id);
         const args = { cmd: "source", id: a.id, includeHistory: true };
         const result = await read("downloads", args);
-        assert.equal(result.transfer, new URL(site.url).origin);
+        assert.equal(result.transfer, catalog);
         assert.equal(result.referrer, null);
         assert.equal(result.history.state, "denied");
-        if (browser === "firefox") {
-          await ui.toggle("history", true);
-          const withHistory = await read("downloads", args);
-          assert.equal(withHistory.history.state, "complete");
-          assert.ok(withHistory.history.visits.some((row) => row.reason === "host"));
-          assert.equal(withHistory.referrer, null);
-          await ui.toggle("history", false);
-          assert.equal((await read("downloads", args)).history.state, "denied");
-        }
+        await ui.toggle("history", true);
+        const started = Date.parse(a.startTime);
+        const times = await until(async () => {
+          const visits = await ui.evaluate(
+            `chrome.history.getVisits({url:${JSON.stringify(editionPage)}}).then(v=>v.map(row=>row.visitTime))`,
+          );
+          return (
+            visits.some((time) => time < started) && visits.some((time) => time > started) && visits
+          );
+        }, "catalog visits on both sides of the download");
+        const withHistory = await read("downloads", args);
+        const expected = started - Math.max(...times.filter((time) => time < started));
+        assert.equal(withHistory.history.state, "complete");
+        assert.ok(
+          withHistory.history.visits.some(
+            (row) => row.reason === "host" && row.origin === catalog && row.msBefore === expected,
+          ),
+          JSON.stringify({ history: withHistory.history, expected }),
+        );
+        assert.equal(withHistory.referrer, null);
+        if (browser === "firefox") await ui.toggle("history", false);
+        else await worker.evaluate(() => chrome.storage.local.remove("access.history"));
+        assert.equal((await read("downloads", args)).history.state, "denied");
+        assert.equal(result.finalOrigin, browser === "chrome" ? new URL(site.url).origin : null);
+        assert.equal(JSON.stringify(withHistory).includes("edition="), false);
         await ui.toggle("downloads", true);
         const search = await read("search", { query: "download.txt", sources: ["downloads"] });
         const searchRef = search.items[0].matches[0].id;
         const selected = await read("downloads", { cmd: "source", searchRef });
         assert.equal(selected.transfer, result.transfer);
+        assert.equal(selected.finalOrigin, result.finalOrigin);
         assert.equal(selected.history.state, "skipped");
         await refuse("downloads", { ...args, searchRef }, "invalid_args");
         await ui.toggle("downloads", false);
         await refuse("downloads", { cmd: "source", searchRef }, "needs_permission");
         assert.equal((await list()).items.length, 2);
         assert.equal(site.hits("/download.txt"), before);
+        assert.equal(site.hits("/redirect-download.txt"), redirects + 1);
         const recent = await ui.evaluate(
           'chrome.downloads.search({orderBy:["-startTime"]}).then(([d])=>({id:d.id,url:d.url,start:d.startTime}))',
         );
-        assert.ok(recent.url.startsWith(file));
+        assert.equal(recent.url, redirected);
         assert.equal(recent.start, a.startTime);
         await ui.evaluate("chrome.downloads.erase({id:" + recent.id + "})");
         await refuse("downloads", args, "stale_result");
@@ -1100,12 +1323,6 @@ test(
     await step(
       "profile aliases survive a daemon restart with the original Chrome offline",
       async () => {
-        const cli = async (...args) => {
-          const { stdout } = await promisify(execFile)(resolve("dist/omw"), args, {
-            env: { ...process.env, OMW_HOME: join(dir, "home") },
-          });
-          return JSON.parse(stdout);
-        };
         const profiles = () => cli("profiles", "list");
         const first = (await profiles()).find((p) => p.browser === "chrome");
         assert.ok(first.connected);

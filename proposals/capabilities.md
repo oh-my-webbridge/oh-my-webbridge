@@ -6,7 +6,7 @@ A script wants to read a page in Firefox. Before opening a tab it needs to know 
 
 ## Start with the connected browser
 
-[Routing today](../docs/content/docs/architecture.mdx#multi-browser-routing) allows one live connection per browser. [Session bindings](../internal/bridge/bindings.go) store a browser name. Keep that model for the first release of discovery. Add an authenticated, read-only daemon query outside the session queue. A query must leave session counts, bindings, active tabs and permission prompts unchanged.
+Use the authenticated daemon query before choosing a task name. It runs outside the session queue. A query must leave session counts, bindings, active tabs and permission prompts unchanged.
 
 ```sh
 omw capabilities --browser firefox
@@ -46,9 +46,15 @@ Describe each subcommand separately. A profile can allow bookmark reads while ed
 
 An offline browser produces `browser_offline`. A schema describes syntax. The worker still checks the selected document, frame and live permission at dispatch. Invalidate cached details on disconnect, permission changes and extension replacement. Keep private page data out of discovery.
 
-## Add profile routing separately
+## Permission checks in the browser
 
-A second release can distinguish independently paired installations of the same browser. Give each pairing a daemon-local opaque ID and a user-selected alias. Only expose aliases through authenticated local commands. Keep profile directories, account names and key material private.
+[Chromium 159.0.8154.6](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/extensions/browser/api/permissions/permissions_api.cc#L153-L168) checks the extension's active permissions. [Firefox 160.0.1](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/toolkit/components/extensions/parent/ext-permissions.js#L227-L242) checks named permissions and allowed origins separately. Use `permissions.contains` for discovery. An interactive request belongs in Settings.
+
+In Firefox, [selector waits](../extension/src/firefox/actions.ts) run through the extension's page helper. Expression waits and `evaluate` [both call `userScripts.execute`](../extension/src/firefox/inject.ts). Check `argumentPermissions.expression` for the optional `userScripts` grant. Selector waits remain available when the grant is missing.
+
+## Route by pairing
+
+[Routing](../docs/content/docs/architecture.mdx#multi-browser-routing) distinguishes independently paired installations of the same browser. Each pairing has a daemon-local ID and an alias. [Session bindings](../internal/bridge/bindings.go) store the ID. Only authenticated local commands expose aliases.
 
 ```sh
 omw profiles list

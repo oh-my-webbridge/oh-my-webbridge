@@ -27,6 +27,7 @@ type Receipt = {
   planId: string;
   generation: string;
   count: number;
+  ordinals: number[];
   state: "opening" | "complete" | "stopped" | "outcome_unknown";
   created: number[];
   opened: number[];
@@ -190,19 +191,22 @@ async function consume(
     )
       fail("stale_preview", "a tab changed before saving");
   } else if (r.kind === "restore") empty(session);
-  const selected = snapshot.pages.filter((_, i) => approval.indices.includes(i));
-  if (!selected.length || selected.length !== approval.indices.length)
+  // Checkboxes can be toggled in any order. Keep the original positions,
+  // including separate positions for repeated URLs.
+  const ordinals = snapshot.pages.flatMap((_, i) => (approval.indices.includes(i) ? [i] : []));
+  if (!ordinals.length || ordinals.length !== approval.indices.length)
     fail("invalid_args", "select pages for this workspace");
   await requireAccess();
   budget.check();
   if (r.epoch !== accessEpoch() || r.expires <= Date.now()) fail("stale_preview", "review expired");
   await chrome.storage.session.remove(["workspaceReview", "workspaceSelection"]);
-  const record = { ...snapshot, pages: selected };
+  const record = { ...snapshot, pages: ordinals.map((i) => snapshot.pages[i]!) };
   if (r.kind === "restore") {
     const receipt: Receipt = {
       planId: r.id,
       generation,
-      count: selected.length,
+      count: ordinals.length,
+      ordinals,
       state: "opening",
       created: [],
       opened: [],

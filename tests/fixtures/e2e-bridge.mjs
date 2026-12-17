@@ -176,6 +176,10 @@ export async function startSite() {
       res.setHeader("Content-Type", type);
       return res.end(body);
     }
+    if (path === "/redirect-download.txt") {
+      res.writeHead(302, { Location: `http://127.0.0.1:${port}/download.txt?edition=2` });
+      return res.end();
+    }
     if (path === "/download.txt") {
       res.setHeader("Content-Disposition", 'attachment; filename="fixture.txt"');
       return res.end("download fixture");
