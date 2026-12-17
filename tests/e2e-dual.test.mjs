@@ -845,9 +845,9 @@ test(
         const id = await evaluate(
           `chrome.tabs.query({}).then(ts=>ts.find(t=>t.url===${JSON.stringify(url)}).id)`,
         );
-        const preview = async () => {
+        const preview = async (selected = [id]) => {
           await click("#inbox-tabs");
-          await click('[data-inbox-tab="' + id + '"]');
+          for (const tab of selected) await click('[data-inbox-tab="' + tab + '"]');
           await click("#inbox-preview");
           await visible("#inbox-review");
           assert.equal(
@@ -885,11 +885,20 @@ test(
         const ack = await request("ack", item.id);
         assert.equal(ack.status, "acknowledged");
         assert.deepEqual(await request("ack", item.id), ack);
+        assert.deepEqual(await request("status", item.id), ack);
+        const afterAck = await request("list");
+        assert.deepEqual(afterAck.items, []);
+        assert.equal(afterAck.total, 0);
+        assert.equal(afterAck.receiptCount, 1);
+        assert.deepEqual(afterAck.receipts, [{ id: item.id, ...ack }]);
         assert.equal((await read(client, item.id)).error.code, "item_unavailable");
         await preview();
         await click("#inbox-review > label:nth-of-type(2) input");
         const second = await send();
         assert.notEqual(second.id, item.id);
+        const limited = await call(client, "inbox", { cmd: "list", limit: 1 }, browser);
+        assert.deepEqual(limited.items, [second]);
+        assert.deepEqual(limited.receipts, afterAck.receipts);
         assert.equal((await request("get", second.id)).source, url);
         await click('[data-revoke="' + second.id + '"]');
         await until(
@@ -908,6 +917,30 @@ test(
         await call(src, "navigate", { url: site.url + "?changed" });
         await visible("#inbox-tabs");
         assert.deepEqual((await request("list")).items, []);
+        const selected = [];
+        for (let i = 0; i < 10; i++) {
+          const tab = await call(src, "navigate", {
+            url: site.url + "?private=" + i,
+            newTab: true,
+          });
+          selected.push(tab.tabId);
+        }
+        const list = () => call(client, "inbox", { cmd: "list", limit: 50 }, browser);
+        for (const count of [1, 10, 10, 10, 10]) {
+          await preview(selected.slice(0, count));
+          await send();
+        }
+        const before = await list();
+        assert.equal(before.total, 41);
+        assert.equal(before.items.length, 41);
+        assert.equal((await request("list")).items.length, 10);
+        await preview(selected);
+        await click("#inbox-send");
+        await visible('section:has(#inbox-review) > [role="alert"]');
+        assert.deepEqual(await list(), before);
+        await click("#inbox-review > label:first-of-type input");
+        await send();
+        assert.equal((await list()).total, 50);
         if (isFx) await firefox.send("browsingContext.close", { context: page });
         else await page.close();
         for (const name of [src, client, other]) await call(name, "close_session");
