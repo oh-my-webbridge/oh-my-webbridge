@@ -1312,6 +1312,31 @@ test(
         await read("frame", { selector: "#child" });
         await reject({ cursor: main.nextCursor }, "stale_cursor");
         assert.deepEqual((await extract({ type: "outline" })).items, []);
+        const base = `http://localhost:${site.port}/library/`;
+        const links = await extract({ type: "links", external: true });
+        assert.deepEqual(
+          links.items.map(({ text, href }) => [text, href]),
+          [
+            ["Index", base],
+            ["Part", base + "#part"],
+          ],
+        );
+        const meta = await extract({ type: "citation", selector: "head" });
+        assert.equal(
+          meta.items.find((row) => row.source === "canonical")?.value,
+          new URL("../manual", base).href,
+        );
+        const feeds = await extract({ type: "feeds" });
+        assert.equal(feeds.items[0]?.href, base + "changes");
+        const images = await extract({ type: "images" });
+        assert.equal(images.items.length, 1);
+        const [chart] = images.items;
+        assert.deepEqual([chart.alt, chart.width, chart.height], ["Chart", 42, 15]);
+        assert.deepEqual((await extract({ type: "images", external: true })).items, []);
+        await read("click", { selector: "#select-note" });
+        await reject({ type: "selection" }, "selection_unavailable");
+        for (const path of ["/library/", "/library/changes", "/manual", "/unvisited"])
+          assert.equal(site.hits(path), 0, path);
         await read("frame", { cmd: "main" });
         const old = await extract(args);
         await read("navigate", { url: site.url + "next" });

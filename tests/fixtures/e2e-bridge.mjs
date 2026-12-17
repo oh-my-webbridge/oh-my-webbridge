@@ -149,9 +149,24 @@ export async function startSite() {
     <tbody><tr><td rowspan="2">A</td><td>1</td></tr>
     <tr><td><table><tr><td>2</td></tr></table></td></tr></tbody></table>
     <pre><code class="language-ts">x  y</code></pre></article>
-    <iframe id="child" src="http://127.0.0.1:${port}/frame"></iframe>
+    <iframe id="child" src="http://127.0.0.1:${port}/report-frame"></iframe>
     <table id="big"><tr>${"<td>1234567890</td>".repeat(1000)}</tr></table>
     <div id="long">${"<i></i>".repeat(5001)}</div>`);
+    if (path === "/report-frame")
+      return html(`<!doctype html><title>References</title>
+    <base href="http://localhost:${port}/library/">
+    <link rel="Canonical" href="../manual">
+    <link rel="Alternate" type="Application/Atom+XML" href="changes">
+    <nav><a>Label</a><a href="">Index</a><a href="#part">Part</a>
+      <a href="http://127.0.0.1:${port}/unvisited">Internal</a></nav>
+    <img alt="Chart" width="96" height="48" src="http://127.0.0.1:${port}/chart.svg">
+    <img alt="Placeholder">
+    <p id="note" contenteditable="true">Draft</p>
+    <button id="select-note" onclick="getSelection().selectAllChildren(document.querySelector('#note'))">Select</button>`);
+    if (path === "/chart.svg") {
+      res.setHeader("Content-Type", "image/svg+xml");
+      return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="42" height="15"/>');
+    }
     if (path === "/next") return html("<!doctype html><title>Next page</title><p>Next</p>");
     if (path === "/frame")
       return html(
