@@ -201,6 +201,8 @@ omw call --profile desk move migration '{"cmd":"cancel","reportId":"REPORT_ID"}'
 
 每頁最多 50 筆、64 KiB。將 `next` 的值填入下一次請求的 `offset`，直到回應中沒有 `next`。各頁都採用首次比對的結果。要查看後來的編輯，請重新比對。報告會在五分鐘後到期，也可以呼叫 `cancel` 提早刪除。
 
+若任一端中斷連線，請在重新連線後再次比對。目標端重新連線時，會結束比對用的臨時任務。傳送網頁時，收件人清單會略過這類臨時任務。
+
 ## 導覽與分頁 [#navigation-and-tabs]
 
 | 動作            | 引數                                                            | 備註                                                                                                                                                                                                      |

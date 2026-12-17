@@ -72,6 +72,14 @@ Two sibling folders can both be called Shelf. Moving Project from one to the oth
 
 [Chromium](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/chrome/browser/extensions/api/bookmarks/bookmarks_api.cc#L453-L471) resolves the requested subtree by node ID. Its [bookmark helper](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/chrome/browser/extensions/bookmarks/bookmarks_helpers.cc#L76-L90) returns the parent ID and the position exposed to extensions. [Firefox](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/browser/components/extensions/parent/ext-bookmarks.js#L45-L68) maps Places GUIDs to extension IDs and parent IDs. [Places](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/toolkit/components/places/PlacesUtils.sys.mjs#L1830-L1845) orders descendants by level, parent and position. Use IDs within each profile. Across profiles, match unique names or addresses under an already matched parent. Count ambiguous branches on both sides before reporting any destination-only records.
 
+## Reconnect after an interrupted comparison
+
+If the destination disconnects, its worker can miss the command that closes the temporary task. An extension can also lose its in-memory review when [Chromium](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/content/browser/service_worker/service_worker_version.cc#L653-L669) stops the worker or [Firefox](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/toolkit/components/extensions/parent/ext-backgroundPage.js#L1127-L1139) suspends the background page.
+
+Mark the temporary destination when the worker first binds its session. Omit that empty session from the inbox recipient list. Before advertising sessions on a new connection, discard the previous approval and retire empty comparison tasks. Keep the original caller and ordinary tasks, including ones with similar names. Start a new comparison with fresh approvals on both sides.
+
+Retire the report when either connection closes. Tell the remaining profile to dismiss its review, even if nobody requests another page.
+
 ## Acceptance cases
 
 Run the example in both directions. Add a second copy of an article in another folder and move a bookmark between reads. Deny one category, stop a scan early and disconnect the destination. Check that each gap remains visible and that a report alone creates no tabs, changes no settings and writes no records to either browser. Stop the source scan before the personal note could be matched. Its destination-only status must now be unknown. Revoke the destination grant between report pages and verify the next page is withheld.

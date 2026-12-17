@@ -22,7 +22,7 @@ type reportJob struct {
 	expires time.Time
 	report  *migrationReport
 	closed  bool
-	timer   *time.Timer
+	done    chan struct{}
 }
 type migrationRequest struct {
 	Cmd         string
@@ -61,14 +61,32 @@ func (j *reportJob) call(ctx context.Context, s *Server, i int, stage string) (j
 	}
 	return data, err
 }
+
+// Each report belongs to the two connections that collected its approvals.
+// A later connection cannot complete the old exchange.
+func (j *reportJob) waitForEnd(s *Server) {
+	timer := time.NewTimer(time.Until(j.expires))
+	defer timer.Stop()
+	select {
+	case <-j.done:
+		return
+	case <-timer.C:
+	case <-j.sides[0].target.closed:
+	case <-j.sides[1].target.closed:
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.close(s)
+}
+
 func (j *reportJob) close(s *Server) {
 	if j.closed {
 		return
 	}
 	j.closed = true
 	j.report = nil
-	if j.timer != nil {
-		j.timer.Stop()
+	if j.done != nil {
+		close(j.done)
 	}
 	s.migrations.mu.Lock()
 	delete(s.migrations.jobs, j.id)
@@ -134,7 +152,8 @@ func (s *Server) migration(ctx context.Context, cmd Command) (json.RawMessage, e
 				return nil, err
 			}
 		}
-		j.timer = time.AfterFunc(time.Until(j.expires), func() { j.mu.Lock(); defer j.mu.Unlock(); j.close(s) })
+		j.done = make(chan struct{})
+		go j.waitForEnd(s)
 		return json.Marshal(map[string]any{"state": "approval_required", "reportId": j.id, "profiles": aliases, "expires": j.expires.UnixMilli()})
 	}
 	if (req.Cmd != "page" && req.Cmd != "cancel") || req.Source != "" || req.Destination != "" || len(req.Categories) > 0 || len(req.Folders) > 0 || req.Offset < 0 {

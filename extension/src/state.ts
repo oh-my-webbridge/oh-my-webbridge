@@ -3,6 +3,7 @@ import { expired, fail, type Args, type Budget } from "./protocol.js";
 
 export type Session = {
   generation?: string;
+  comparison?: true;
   tabs: number[];
   borrowed: number[];
   current?: number;
@@ -39,10 +40,23 @@ async function ready(): Promise<void> {
   if (!loaded) fail("internal", "session state is not initialized");
   await loaded;
 }
-// Session names reported to the daemon in hello; getSession keeps at most 128.
+// Only the daemon's destination stage creates a temporary comparison.
+// An ordinary task can use the same naming convention.
+function temporaryComparison(session: Session) {
+  return session.comparison && !session.tabs.length && !session.borrowed.length;
+}
+
+export async function releaseComparisonSessions() {
+  await ready();
+  for (const [name, session] of sessions) {
+    if (temporaryComparison(session)) await release(name);
+  }
+}
+
+// Leave temporary comparisons out of the inbox and the next hello.
 export async function sessionNames(): Promise<string[]> {
   await ready();
-  return [...sessions.keys()];
+  return [...sessions].flatMap(([name, session]) => (temporaryComparison(session) ? [] : [name]));
 }
 
 // Older sessions acquire their generation on the first paired command.
@@ -62,12 +76,17 @@ export function checkGeneration(name: string, generation: string): void {
     fail("stale_session", "session generation changed");
 }
 
-export async function bindGeneration(name: string, generation: string): Promise<void> {
+export async function bindGeneration(
+  name: string,
+  generation: string,
+  comparison = false,
+): Promise<void> {
   checkGeneration(name, generation);
   const session = await getSession(name);
   checkGeneration(name, generation);
   if (session.generation === undefined) {
     session.generation = generation;
+    if (comparison) session.comparison = true;
     await persist();
   }
 }

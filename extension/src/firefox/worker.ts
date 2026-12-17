@@ -5,6 +5,7 @@ import { watchWorkspaces, routeWorkspace } from "../workspace.js";
 import { watchAccess, routeWatch } from "../watch.js";
 import { watchBookmarkRecovery } from "../bookmarks.js";
 import { watchFileReviews } from "../local-bookmarks.js";
+import { resetComparisons } from "../migration.js";
 import {
   actionFinished,
   actionStarted,
@@ -28,6 +29,7 @@ import { callPage, resetScope, scopeOf } from "./inject.js";
 import { refreshActivePresets } from "./presets.js";
 
 async function hello(): Promise<Hello> {
+  await resetComparisons();
   const [sessions, info, prefs] = await Promise.all([
     sessionNames(),
     chrome.runtime.getBrowserInfo(),

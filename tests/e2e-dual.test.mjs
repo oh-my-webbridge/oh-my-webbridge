@@ -1863,6 +1863,87 @@ test(
         await cli("profiles", "rename", right.profile.id, "library");
         assert.equal((await left.invoke(renamed.req)).error?.code, "stale_ref");
         await cli("profiles", "rename", right.profile.id, right.profile.alias);
+        const kept = { chrome: "compare-" + "A".repeat(26), firefox: "compare-" + "B".repeat(26) };
+        const sample = (s) => site.url + "check-destination-" + s.browser;
+        for (const side of sides) {
+          await call(kept[side.browser], "list_tabs", {}, side.browser);
+          await call("guide-" + side.browser, "navigate", { url: sample(side) }, side.browser);
+        }
+        const sessions = () =>
+          Promise.all(
+            sides.map((s) =>
+              s.ui.evaluate(
+                'chrome.storage.session.get("sessions").then(({sessions})=>JSON.stringify(Object.entries(sessions).map(([name,task])=>[name,task.generation]).sort()))',
+              ),
+            ),
+          );
+        const retained = await sessions();
+        for (const [source, target, pause, from, to] of [
+          [left, right, pauseFirefox, nested[0].folder, nested[1].folder],
+          [right, left, pauseChrome, nested[1].folder, nested[0].folder],
+        ]) {
+          const request = { ...source.pair(target), folders: [{ from, to }] };
+          const pending = await compare(source, target, request);
+          const ui = target.ui;
+          const tab = await ui.evaluate(
+            `chrome.tabs.query({}).then(tabs=>tabs.find(t=>t.url===${JSON.stringify(sample(target))}).id)`,
+          );
+          await ui.click("#inbox-tabs");
+          await ui.click('[data-inbox-tab="' + tab + '"]');
+          await ui.click("#inbox-preview");
+          await ui.visible("#inbox-destination");
+          const choices = await ui.evaluate(
+            'JSON.stringify(Array.from(document.querySelector("#inbox-destination").options,o=>o.value).filter(name=>name.startsWith("compare-")))',
+          );
+          assert.deepEqual(JSON.parse(choices), [kept[target.browser]]);
+          const receiver = kept[target.browser];
+          await ui.evaluate(
+            `(()=>{const select=document.querySelector("#inbox-destination");select.value=${JSON.stringify(receiver)};select.dispatchEvent(new Event("change",{bubbles:true}))})()`,
+          );
+          await ui.click("#inbox-send:enabled");
+          await ui.visible("#inbox-tabs");
+          const { items } = await call(receiver, "inbox", { cmd: "list" });
+          assert.equal(items.length, 1);
+          const item = await call(receiver, "inbox", { cmd: "get", id: items[0].id });
+          assert.equal(item.source, sample(target));
+          await call(receiver, "inbox", { cmd: "ack", id: items[0].id });
+          await pause(true);
+          await browsersAre([source.browser], "comparison target offline");
+          await until(
+            () => source.ui.evaluate('!document.querySelector("#migration-review")'),
+            "retire the report without waiting for another page request",
+          );
+          assert.equal((await source.invoke(pending.req)).error?.code, "stale_ref");
+          await pause(false);
+          await browsersAre(["chrome", "firefox"], "comparison target reconnected");
+          assert.equal((await source.invoke(pending.req)).error?.code, "stale_ref");
+          assert.deepEqual(
+            await sessions(),
+            retained,
+            "the temporary comparison must end on reconnect",
+          );
+          await until(
+            () => target.ui.evaluate('!document.querySelector("#migration-review")'),
+            "retire approval after reconnect",
+          );
+          const fresh = await compare(source, target, request);
+          assert.equal(fresh.result.totals.matched, 2);
+          const pauseSource = source === left ? pauseChrome : pauseFirefox;
+          await pauseSource(true);
+          await browsersAre([target.browser], "comparison source offline");
+          await until(
+            () => target.ui.evaluate('!document.querySelector("#migration-review")'),
+            "retire the destination review on source disconnect",
+          );
+          await pauseSource(false);
+          await browsersAre(["chrome", "firefox"], "comparison source reconnected");
+          assert.equal((await source.invoke(fresh.req)).error?.code, "stale_ref");
+          assert.deepEqual(await sessions(), retained);
+        }
+        for (const side of sides) {
+          await call("guide-" + side.browser, "close_session");
+          await call(kept[side.browser], "close_session");
+        }
         await left.ui.evaluate(`(async()=>{
  const b=${left.api}.bookmarks;
  let parentId=${JSON.stringify(nested[0].folder)};
