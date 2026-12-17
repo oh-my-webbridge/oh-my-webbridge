@@ -2,6 +2,6 @@
 "oh-my-webbridge": minor
 ---
 
-# Inspect a control in its current frame
+# See what intercepts a click
 
-Use `diagnose` with a CSS selector to see where a control is clipped, which elements receive pointer hits and whether it has a label. Set `marker` to a visible record heading for comparisons with the SDK's `compareDiagnostics`. ([#136](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/136))
+`diagnose` reports how much of a control is visible and which elements would receive a click at three points in the visible area. You can see when a transparent overlay covers the button. ([#136](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/136))
