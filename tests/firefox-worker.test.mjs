@@ -144,6 +144,7 @@ test("Firefox hello reports the browser, its version and the persisted sessions"
   assert.deepEqual(f.sockets[0].protocols, ["omw.v1", `omw-token.${token}`]);
   assert.deepEqual(f.hello, {
     type: "hello",
+    discovery: 1,
     protocol: 1,
     browser: "firefox",
     extensionVersion: manifest.version,
