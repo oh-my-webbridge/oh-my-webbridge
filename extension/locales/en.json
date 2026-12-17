@@ -12,6 +12,8 @@
   "workspaceOpen": "Allow this task to open the selected pages",
   "workspaceDelete": "Delete this workspace",
   "workspaceContact": "Opening pages contacts the listed sites. Each selection opens a new tab.",
+  "workspaceUnknown": "Page {page} may have opened. This plan skips it.",
+  "workspaceChecked": "I checked the task’s tabs. Open only the remaining pages selected above.",
   "workspacePrivate": "This address includes a query or fragment.",
   "workspaceRepeat": "Repeated address",
   "workspaceSize": "Saved in this profile ({count} bytes)",

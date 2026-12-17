@@ -113,6 +113,14 @@ omw call monday workspace '{"cmd":"status","planId":"PLAN_ID"}'
 
 同一份設定檔最多可儲存 20 個工作區。每個工作區最多包含 32 個頁面，合計上限為 64 KiB。瀏覽器會為每個勾選的頁面開啟新分頁，並保留目前顯示的分頁。呼叫 `status` 查看進度。`created` 列出已建立的分頁 ID，`opened` 列出已完成導覽的分頁 ID。`ordinals` 會保留每個頁面在原清單中的位置，從 0 開始計算。例如，`[2]` 表示只選取第三頁。
 
+若開啟網頁時斷線，請先核對原任務的分頁和上次的回執。若已確認開啟的分頁都還在，且瀏覽器已記下每次嘗試建立的分頁 ID，請用相同的工作區 ID 和版本呼叫 `plan`，並傳入前一次的計畫 ID。
+
+```sh
+omw call monday workspace '{"cmd":"plan","id":"WORKSPACE_ID","revision":1,"planId":"PLAN_ID"}'
+```
+
+這次預覽只列出尚未嘗試開啟的網頁。請另行檢查標記為 `uncertain` 的網頁。在設定中確認現有分頁並核准所選網頁後，請用新的計畫 ID 呼叫 `restore`。OMW 會在預覽時、開始還原時以及每次開啟網頁前，核對任務的分頁 ID 和順序。您可以用計畫 ID 查詢本次回執和先前最多 32 份回執。
+
 ## 導覽與分頁 [#navigation-and-tabs]
 
 | 動作            | 引數                                                            | 備註                                                                                                                                                                                                      |
