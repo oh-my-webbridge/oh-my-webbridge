@@ -66,6 +66,7 @@ import { quadRect } from "./layer.js";
 import { readChunk, readRange, visiblePageText } from "./page-read.js";
 import { extract, invalidateProjection } from "./extract.js";
 import { project, type Projection } from "./project.js";
+import { samplePage, type Sample } from "./watch-page.js";
 import { snapshot } from "./snapshot.js";
 import {
   assertOwner,
@@ -869,6 +870,13 @@ async function run(command: Command, budget: Budget): Promise<object> {
         title: tab.title,
         ...(await snapshot(tabId, args, snapshotDefaults)),
       };
+    case "watch":
+      if (budget.stage !== "sample" || !topDocument(tabId) || tab.discarded)
+        fail("needs_review", "select a live main document");
+      return evaluate<Sample>(
+        tabId,
+        `(${samplePage.toString()})(${JSON.stringify(args.selector)},${JSON.stringify(args.ready)})`,
+      );
     case "extract":
       if (tab.discarded) fail("stale_cursor", "the tab was discarded");
       return extract(

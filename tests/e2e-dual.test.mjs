@@ -1904,6 +1904,159 @@ test(
       });
     }
 
+    await step("scheduled visits compare a single element in each paired profile", async () => {
+      const peers = await Promise.all(
+        ["chrome", "firefox"].map(async (browser) => {
+          const session = "notices-" + browser;
+          const ui = await openSettings(browser);
+          const read = (args) => call(session, "watch", args, browser);
+          const error = async (args, code) => {
+            const reply = await command(session, "watch", args, browser);
+            assert.equal(reply.error?.code, code, JSON.stringify(reply));
+          };
+          const url = site.url + "notices";
+          const { tabId } = await call(session, "navigate", { url }, browser);
+          const setup = {
+            cmd: "preview",
+            url,
+            selector: "main",
+            ready: "h1",
+            intervalMinutes: 15,
+            retention: 2,
+          };
+          await error(setup, "needs_permission");
+          await ui.toggle("pageWatch", true);
+          await error({ ...setup, intervalMinutes: 10 }, "invalid_args");
+          await error({ ...setup, url: site.url }, "needs_review");
+          await error({ ...setup, selector: "#loading" }, "needs_review");
+          await error({ ...setup, ready: "#loading" }, "needs_review");
+          await error({ ...setup, selector: "#hidden" }, "needs_review");
+          await error({ ...setup, selector: "#note-editor" }, "needs_review");
+          await error({ ...setup, selector: "#feedback" }, "needs_review");
+          const { previewId } = await read(setup);
+          const add = { cmd: "add", previewId };
+          await error(add, "approval_required");
+          await ui.visible("#approve-watch");
+          if (browser === "chrome")
+            await ui.page.locator("#watch-review").screenshot({ path: "dist/qa/watch.png" });
+          await ui.click("#approve-watch");
+          await ui.visible("#watch-review [role=status]");
+          const { id } = await read(add);
+          const query = (cmd, extra = {}) => read({ cmd, id, ...extra });
+          const list = async () => (await read({ cmd: "list" })).items[0];
+          // Move the next due time into the past to exercise resume after sleep.
+          const due = () =>
+            ui.evaluate(
+              'chrome.storage.local.get("pageSchedules").then(({pageSchedules})=>{pageSchedules.items[0].next=Date.now()-3600000;return chrome.storage.local.set({pageSchedules})})',
+            );
+          const waitFor = async (n, watchId = id) =>
+            until(
+              async () => {
+                const history = await query("history", { id: watchId });
+                if (history.attempts.length < n) await delay(500);
+                return history.attempts.length >= n && history;
+              },
+              browser + " scheduled attempt " + n,
+              40000,
+            );
+          return { ui, session, id, tabId, waitFor, due, list, query, read, setup };
+        }),
+      );
+      const both = (fn) => Promise.all(peers.map(fn));
+      await both(async (p) => {
+        const first = await p.waitFor(1);
+        assert.equal(first.versions.length, 1, JSON.stringify(first));
+        assert.deepEqual((await p.query("events")).items, []);
+      });
+      await both((p) => p.due());
+      await both(async (p) => {
+        const unchanged = await p.waitFor(2);
+        assert.equal(unchanged.versions.length, 1);
+        assert.equal(unchanged.attempts[1].status, "ok");
+      });
+      site.updateNotice("Paused notice");
+      const release = site.holdNotices();
+      try {
+        await both((p) => p.due());
+        await until(() => site.hits("/notices") === 8, "both pending visits", 40000);
+        await both(async (p) => {
+          assert.equal((await p.query("pause")).state, "paused");
+          assert.equal((await p.read({ cmd: "list" })).cleanupPending, true);
+          const res = await command(p.session, "watch", { cmd: "resume", id: p.id });
+          assert.equal(res.error?.code, "needs_review");
+        });
+      } finally {
+        release();
+      }
+      await both(async (p) => {
+        await until(
+          async () => !(await p.read({ cmd: "list" })).cleanupPending,
+          "close the paused visit",
+        );
+        assert.equal((await p.list()).revision, 1);
+        assert.deepEqual((await p.query("events")).items, []);
+        assert.equal((await p.query("resume")).state, "active");
+      });
+      site.updateNotice("New notice");
+      await both((p) => p.due());
+      await both(async (p) => {
+        await p.waitFor(3);
+        assert.equal((await p.list()).revision, 2);
+        const events = await p.query("events");
+        assert.deepEqual(events.items, [{ revision: 2, available: true }]);
+        assert.deepEqual(await p.query("events"), events);
+        const diff = await p.query("diff", { fromRevision: 1, toRevision: 2 });
+        assert.deepEqual(diff.added, ["New notice"]);
+        assert.equal((await p.query("ack", { revision: 2 })).pending, 0);
+      });
+      site.updateNotice("");
+      await both((p) => p.due());
+      await both(async (p) => {
+        await p.waitFor(4);
+        const watch = await p.list();
+        assert.equal(watch.state, "paused");
+        assert.equal(watch.reason, "needs_review");
+        assert.equal(watch.revision, 2);
+        assert.equal((await p.query("pause")).reason, "needs_review");
+        assert.equal(
+          (await command(p.session, "watch", { cmd: "resume", id: p.id })).error.code,
+          "needs_review",
+        );
+        await p.query("remove");
+        const status = await p.read({ cmd: "list" });
+        assert.deepEqual(status.items, []);
+        assert.equal(status.cleanupPending, false);
+      });
+      const approvals = await both(async (p) => {
+        const { previewId } = await p.read(p.setup);
+        await p.ui.visible("#approve-watch");
+        await p.ui.click("#approve-watch");
+        await p.ui.visible("#watch-review [role=status]");
+        return previewId;
+      });
+      // The page changes after both approvals but before the first scheduled visit.
+      site.updateNotice('Upcoming <span contenteditable="plaintext-only">Draft</span>');
+      await both(async (p, i) => {
+        const { id } = await p.read({ cmd: "add", previewId: approvals[i] });
+        const { versions } = await p.waitFor(1, id);
+        const check = await p.list();
+        assert.equal(check.state, "paused");
+        assert.equal(check.reason, "needs_review");
+        assert.equal(check.revision, 0);
+        assert.deepEqual(versions, []);
+        assert.deepEqual((await p.read({ cmd: "events", id })).items, []);
+        await p.read({ cmd: "remove", id });
+        assert.deepEqual(
+          (await call(p.session, "list_tabs")).tabs.map((t) => t.tabId),
+          [p.tabId],
+        );
+        await p.ui.toggle("pageWatch", false);
+        await p.ui.close();
+        await call(p.session, "close_session");
+      });
+      assert.equal(site.hits("/notices"), 14);
+    });
+
     await step(
       "profile aliases survive a daemon restart with the original Chrome offline",
       async () => {

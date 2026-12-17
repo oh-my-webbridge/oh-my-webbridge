@@ -1,6 +1,11 @@
 {
   "peerVersions": "Extension / daemon",
   "sendToOMW": "Send to OMW",
+  "watchAccess": "Allow scheduled page checks",
+  "watchApprove": "Allow recurring visits",
+  "watchEvery": "Visit every {minutes} minutes until {date} with this profile’s current sign-in and the default page settings.",
+  "watchSave": "Keep up to {count} local samples of 32 KiB each.",
+  "watchSelectors": "Read {selector} when {ready} is visible.",
   "taskTabControls": "Inspect and mute task tabs",
   "downloadRecords": "List downloads and check their sources",
   "taskMute": "Mute these tabs",

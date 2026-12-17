@@ -160,6 +160,25 @@ omw call research extract '{"type":"citation","selector":"head"}'
 
 其他類型包括 `outline`、`images`、`code_blocks`、`selection`、`metadata`、`feeds`、`structured_data` 與 `article`。選取的文字必須完全位於指定元素內，且不能包含可編輯欄位。
 
+## 追蹤網頁中指定區域的變化 [#watch-part-of-a-page]
+
+在設定中勾選「允許定期檢查網頁」，再用任務分頁開啓要追蹤的網址。`selector` 指定要讀取的區域，`ready` 指定用來判斷頁面是否就緒的標記。兩個選擇器各自只能選到一個可見元素。在擴充功能中確認網址、內容和檢查間隔後，再呼叫 `add`。每次檢查都會沿用這份設定檔目前的登入狀態。
+
+請選取無法編輯且不含表單欄位的區域。若網站在該區域內加入編輯器或表單欄位，檢查會暫停並回傳 `needs_review`，保留上次的版本。區域內的 `<input type="hidden">` 不會觸發暫停。
+
+```sh
+omw call reading watch '{"cmd":"preview","url":"https://example.org/news","selector":"main","ready":"h1","intervalMinutes":60}'
+omw call reading watch '{"cmd":"add","previewId":"PREVIEW_ID"}'
+omw call reading watch '{"cmd":"events","id":"WATCH_ID"}'
+omw call reading watch '{"cmd":"diff","id":"WATCH_ID","fromRevision":1,"toRevision":2}'
+omw call reading watch '{"cmd":"ack","id":"WATCH_ID","revision":2}'
+omw call reading watch '{"cmd":"pause","id":"WATCH_ID"}'
+```
+
+第一次成功的定期檢查會建立第 1 版。只有目標區域的內容變更時才會產生事件。用 `diff` 比對兩個版本，再用 `ack` 標記讀到哪一版。每個追蹤項目預設保留五個版本，最多保留 20 筆待確認的事件。若 `gap` 為 `true`，表示事件數量超出上限，部分較早的事件已被移除。
+
+每份設定檔最多可儲存十個追蹤項目。每個項目有效七天，檢查間隔至少 15 分鐘。呼叫 `list` 可查看暫停原因。若 `cleanupPending` 為 `true`，請等暫時開啓的分頁關閉後再呼叫 `resume`。變更目標或失去權限後需要重新確認。呼叫 `remove` 可刪除追蹤項目與記錄。
+
 ## 導覽與分頁 [#navigation-and-tabs]
 
 | 動作            | 引數                                                            | 備註                                                                                                                                                                                                      |

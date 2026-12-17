@@ -418,7 +418,12 @@ async function connect(): Promise<void> {
       ]);
       channelStatus = { encrypted: true, extensionKey, daemonKey };
       emit(
-        { ...greeting, ...workerInfo, generations: sessionGenerations(greeting.sessions) },
+        {
+          ...greeting,
+          ...workerInfo,
+          watch: true,
+          generations: sessionGenerations(greeting.sessions),
+        },
         connection,
       );
     };

@@ -123,6 +123,8 @@ document.querySelector('#fetch').onclick=()=>fetch('/api').then(r=>r.json()).the
 // request is recorded with its Host header, so a test can tell which hosts and
 // resources a browser actually fetched.
 export async function startSite() {
+  let notice = "First notice";
+  let pendingNotices;
   const requests = [];
   let port;
   const server = createServer((req, res) => {
@@ -134,6 +136,19 @@ export async function startSite() {
       res.end(body);
     };
     if (path === "/") return html(formPage);
+    if (path === "/notices") {
+      const send = () =>
+        html(
+          `<!doctype html><title>Notices</title><h1>News</h1><time>${Date.now()}</time><main contenteditable="false"><input type="hidden" value="board">${notice}</main>
+         <div style="opacity:0"><p id="loading">Pending</p></div>
+         <p id="hidden" style="content-visibility:hidden">Draft</p>
+         <div id="note-editor">Notes <span contenteditable="true">Draft</span></div>
+         <div id="feedback">Feedback <textarea>Comment</textarea></div>`,
+        );
+      if (pendingNotices) pendingNotices.push(send);
+      else send();
+      return;
+    }
     if (path === "/report")
       return html(`<!doctype html><meta charset="utf-8">
     <base href="https://docs.example.org/files/"><title>Report</title>
@@ -230,6 +245,16 @@ export async function startSite() {
     port,
     url: `http://127.0.0.1:${port}/`,
     requests,
+    updateNotice(value) {
+      notice = value;
+    },
+    holdNotices() {
+      pendingNotices = [];
+      return () => {
+        for (const send of pendingNotices) send();
+        pendingNotices = undefined;
+      };
+    },
     // Requests for path, optionally only those addressed to host (without port).
     hits: (path, host) =>
       requests.filter((r) => r.path === path && (!host || r.host === `${host}:${port}`)).length,

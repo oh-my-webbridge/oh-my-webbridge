@@ -500,6 +500,11 @@ async function act(command: Command, budget: Budget): Promise<object> {
     return { success: true, closed: owned.length };
   }
   const tabId = await tabFor(name, s, args);
+  if (action === "watch") {
+    if (budget.stage !== "sample" || scopeOf(tabId) || (await chrome.tabs.get(tabId)).discarded)
+      fail("needs_review", "select a live main document");
+    return record(await callPage(tabId, "watch", pageArgs(args)), "watch");
+  }
   if (action === "extract") {
     if ((await chrome.tabs.get(tabId)).discarded) fail("stale_cursor", "the tab was discarded");
     return extract(

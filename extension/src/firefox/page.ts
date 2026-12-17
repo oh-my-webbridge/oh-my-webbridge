@@ -7,6 +7,7 @@
 // back-forward cache drops them.
 import { snapshotGeneration } from "../id.js";
 import { project } from "../project.js";
+import { samplePage } from "../watch-page.js";
 import { readChunk, readRange, visiblePageText } from "../page-read.js";
 import { resolveElements } from "../locators.js";
 import {
@@ -1646,6 +1647,8 @@ function run(op: string, args: PageArgs): Json | Promise<Json> {
       };
     case "extract":
       return project(args);
+    case "watch":
+      return samplePage(args.selector!, args.ready!);
     case "locate":
       return locate(args);
     case "get":

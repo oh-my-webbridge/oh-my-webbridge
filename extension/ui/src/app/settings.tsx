@@ -13,6 +13,7 @@ import { Approval, RecoveryList } from "@/app/approval";
 import { Inbox } from "@/app/inbox";
 import { WorkspacePanel } from "@/app/workspace";
 import { TabApproval } from "@/app/tab-approval";
+import { WatchApproval } from "@/app/watch-approval";
 import { ReleaseNotice } from "@/components/release-notice";
 import { ConnectionLabel } from "@/components/status-label";
 import { Button } from "@/components/ui/button";
@@ -274,6 +275,7 @@ export function Settings(): React.ReactElement {
         <Inbox />
         <WorkspacePanel />
         <TabApproval />
+        <WatchApproval />
         <Approval />
         <RecoveryList />
         <Group title={t("searchGroup")}>
@@ -287,6 +289,7 @@ export function Settings(): React.ReactElement {
           <AccessRow grant="syncBookmarks" />
           <AccessRow grant="workspaces" />
           <AccessRow grant="taskTabs" />
+          <AccessRow grant="pageWatch" />
           <AccessRow grant="downloadRecords" />
         </Group>
         <Group title={t("groupPages")}>

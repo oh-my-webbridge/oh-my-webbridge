@@ -2,6 +2,7 @@ import { capabilities } from "../capabilities.js";
 import { personalAction } from "../personal.js";
 import { startInbox } from "../inbox.js";
 import { watchWorkspaces, routeWorkspace, stopWorkspaceOpens } from "../workspace.js";
+import { watchAccess, routeWatch } from "../watch.js";
 import { resetBookmarkSync, watchBookmarkRecovery } from "../bookmarks.js";
 import { resetTabReview } from "../task-tabs.js";
 import {
@@ -95,6 +96,8 @@ async function tracked(command: Command, budget: Budget): Promise<object> {
   if (command.action === "capabilities") return capabilities("firefox", command.args);
   const space = routeWorkspace(command, budget, execute);
   if (space) return space;
+  const watch = routeWatch(command, budget, execute);
+  if (watch) return watch;
   const personal = personalAction(command, budget);
   if (personal) return personal;
   const args = command.args ?? {};
@@ -134,6 +137,7 @@ startActivity(paintFirefox);
 watchBookmarkRecovery();
 startInbox();
 watchWorkspaces();
+watchAccess();
 startBridge({
   hello,
   execute: tracked,
