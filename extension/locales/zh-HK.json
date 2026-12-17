@@ -17,6 +17,8 @@
   "workspaceOpen": "允許這個任務開啓所選網頁",
   "workspaceDelete": "刪除這個工作區",
   "workspaceContact": "開啓網頁會連線到下列網站，每個項目會開啓一個新分頁。",
+  "workspaceUnknown": "第 {page} 頁可能已開啓，這次會略過該頁。",
+  "workspaceChecked": "我已核對任務的分頁，這次只開啓上方勾選的剩餘網頁。",
   "workspacePrivate": "這個網址包含參數或片段。",
   "workspaceRepeat": "重複的網址",
   "workspaceSize": "已儲存在本機 ({count} 位元組)",

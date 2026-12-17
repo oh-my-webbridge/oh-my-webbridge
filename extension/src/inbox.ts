@@ -60,9 +60,7 @@ async function serial<T>(run: () => Promise<T>) {
 }
 
 async function destinations() {
-  const names = (await sessionNames()).filter(
-    (n) => !pageClient(n) && !/^sync-[A-Z2-7]{26}$/u.test(n),
-  );
+  const names = (await sessionNames()).filter((name) => !pageClient(name));
   return sessionGenerations(names);
 }
 async function requireConnected() {
