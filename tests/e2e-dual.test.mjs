@@ -61,6 +61,7 @@ test(
     await writeFile(manifestFile, JSON.stringify(manifest));
     const launch = (dir, extension = resolve("dist/extension")) =>
       chromium.launchPersistentContext(dir, {
+        downloadsPath: join(dir, "test-downloads"),
         executablePath: chromeBin,
         headless: true,
         ignoreDefaultArgs: ["--disable-extensions"],
@@ -883,6 +884,121 @@ test(
         await call(source, "close_session");
         await ui.toggle("workspaces", false);
         await ui.close();
+      });
+    }
+
+    for (const browser of ["chrome", "firefox"]) {
+      await step(browser + " checks mute approvals and separates download evidence", async () => {
+        const ui = await openSettings(browser);
+        const s = "activity-" + browser;
+        const read = (action, args) => call(s, action, args, browser);
+        const refuse = async (action, args, code) => {
+          const reply = await command(s, action, args, browser);
+          assert.equal(reply.error?.code, code, JSON.stringify(reply));
+        };
+        const tabs = (args) => read("tabs", args);
+        await refuse("tabs", { cmd: "inspect" }, "needs_permission");
+        await ui.toggle("taskTabs", true);
+        const ids = [];
+        for (const suffix of ["first", "second", "first"]) {
+          const { tabId } = await read("navigate", {
+            newTab: true,
+            url: site.url + "?v=" + suffix,
+          });
+          ids.push(tabId);
+        }
+        const inspect = () => tabs({ cmd: "inspect" });
+        const rows = await inspect();
+        assert.deepEqual(rows.duplicates, [[ids[0], ids[2]]]);
+        assert.equal(JSON.stringify(rows).includes("?v="), false);
+        const preview = (muted) =>
+          tabs({ cmd: "preview", operation: "mute", tabIds: [ids[2]], muted });
+        const approve = async () => {
+          await ui.click("#approve-tabs");
+          await ui.visible("#task-tab-review [role=status]");
+        };
+        const first = await preview(true);
+        assert.ok(first.previewId, JSON.stringify(first));
+        await ui.visible("#approve-tabs");
+        if (browser === "chrome")
+          await ui.page.locator("#task-tab-review").screenshot({ path: "dist/qa/task-tabs.png" });
+        const change = { cmd: "apply", previewId: first.previewId };
+        await refuse("tabs", change, "approval_required");
+        await approve();
+        await read("navigate", { url: site.url + "?changed" });
+        assert.equal((await tabs(change)).results[0].state, "skipped");
+        for (const muted of [true, false]) {
+          const plan = await preview(muted);
+          assert.ok(plan.previewId, JSON.stringify(plan));
+          await approve();
+          const apply = { cmd: "apply", previewId: plan.previewId };
+          assert.equal((await tabs(apply)).results[0].state, "confirmed");
+          assert.equal((await inspect()).items.find((t) => t.tabId === ids[2]).muted, muted);
+          await refuse("tabs", apply, "stale_preview");
+        }
+        await ui.toggle("taskTabs", false);
+        const list = () => read("downloads", { cmd: "list" });
+        await refuse("downloads", { cmd: "list" }, "needs_permission");
+        await ui.toggle("downloadRecords", true);
+        const file = site.url + "download.txt?edition=";
+        for (const edition of [1, 2]) {
+          await ui.evaluate(
+            "chrome.downloads.download(" +
+              JSON.stringify({
+                url: file + edition,
+                filename: "edition-" + edition + "/guide.txt",
+                saveAs: false,
+              }) +
+              ")",
+          );
+          await until(
+            async () =>
+              (await list()).items.filter((d) => d.state === "complete").length === edition,
+            "two local downloads",
+          );
+        }
+        const before = site.hits("/download.txt");
+        const records = await list();
+        assert.equal(records.items.length, 2);
+        assert.equal(JSON.stringify(records).includes("edition-"), false);
+        const [a, b] = records.items;
+        assert.notEqual(a.id, b.id);
+        const args = { cmd: "source", id: a.id, includeHistory: true };
+        const result = await read("downloads", args);
+        assert.equal(result.transfer, new URL(site.url).origin);
+        assert.equal(result.referrer, null);
+        assert.equal(result.history.state, "denied");
+        if (browser === "firefox") {
+          await ui.toggle("history", true);
+          const withHistory = await read("downloads", args);
+          assert.equal(withHistory.history.state, "complete");
+          assert.ok(withHistory.history.visits.some((row) => row.reason === "host"));
+          assert.equal(withHistory.referrer, null);
+          await ui.toggle("history", false);
+          assert.equal((await read("downloads", args)).history.state, "denied");
+        }
+        await ui.toggle("downloads", true);
+        const search = await read("search", { query: "download.txt", sources: ["downloads"] });
+        const searchRef = search.items[0].matches[0].id;
+        const selected = await read("downloads", { cmd: "source", searchRef });
+        assert.equal(selected.transfer, result.transfer);
+        assert.equal(selected.history.state, "skipped");
+        await refuse("downloads", { ...args, searchRef }, "invalid_args");
+        await ui.toggle("downloads", false);
+        await refuse("downloads", { cmd: "source", searchRef }, "needs_permission");
+        assert.equal((await list()).items.length, 2);
+        assert.equal(site.hits("/download.txt"), before);
+        const recent = await ui.evaluate(
+          'chrome.downloads.search({orderBy:["-startTime"]}).then(([d])=>({id:d.id,url:d.url,start:d.startTime}))',
+        );
+        assert.ok(recent.url.startsWith(file));
+        assert.equal(recent.start, a.startTime);
+        await ui.evaluate("chrome.downloads.erase({id:" + recent.id + "})");
+        await refuse("downloads", args, "stale_result");
+        assert.equal((await list()).items.length, 1);
+        await ui.toggle("downloadRecords", false);
+        await ui.close();
+        await call(s, "close_session");
       });
     }
 

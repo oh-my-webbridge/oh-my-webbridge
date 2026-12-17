@@ -24,6 +24,8 @@ export const unavailable: Record<string, string> = {
 };
 
 const required: Record<string, string[]> = {
+  tabs: ["cmd"],
+  downloads: ["cmd"],
   workspace: ["cmd"],
   inbox: ["cmd"],
   bookmarks: ["cmd"],
@@ -80,6 +82,8 @@ const integers = new Set([
   "timeoutMs",
 ]);
 const booleans = new Set([
+  "muted",
+  "includeHistory",
   "foldersOnly",
   "paths",
   "fullUrls",
@@ -97,6 +101,8 @@ const booleans = new Set([
   "compact",
 ]);
 function property(key: string, commands?: string[]) {
+  if (key === "fields") return { type: "array", items: { type: "string" } };
+  if (key === "operation" && commands?.includes("inspect")) return { enum: ["mute"] };
   if (key === "tabIds") return { type: "array", items: { type: "integer" } };
   if (key === "revision" && commands?.includes("restore")) return { type: "integer" };
   if (key === "cmd" && commands) return { enum: commands };
@@ -116,6 +122,7 @@ const internal = new Set([
   "list_targets",
 ]);
 const sessionActions = new Set([
+  "tabs",
   "workspace",
   "inbox",
   "navigate",
@@ -160,6 +167,8 @@ export async function capabilities(browser: Browser, args: Args = {}) {
   const bookmarkAccess = !action || action === "bookmarks" ? await access("bookmarks") : "disabled";
   const editing = bookmarkAccess === "available" ? await access("editBookmarks") : bookmarkAccess;
   const spaces = !action || action === "workspace" ? await access("workspaces") : "disabled";
+  const controls = !action || action === "tabs" ? await access("taskTabs") : "disabled";
+  const records = !action || action === "downloads" ? await access("downloadRecords") : "disabled";
   const sync = editing === "available" ? await access("syncBookmarks") : editing;
   const suggestions =
     !action || action === "bookmark_suggestions" ? await access("suggestions") : "disabled";
@@ -176,6 +185,8 @@ export async function capabilities(browser: Browser, args: Args = {}) {
       ? await chrome.permissions.contains({ origins: ["<all_urls>"] })
       : true;
   function state(name: string) {
+    if (name === "tabs") return controls;
+    if (name === "downloads") return records;
     if (name === "workspace") return spaces;
     if (name === "bookmarks") return bookmarkAccess;
     if (name === "search" || name === "search_detail") {
@@ -249,7 +260,7 @@ export async function capabilities(browser: Browser, args: Args = {}) {
       ...info,
       ...(search.length ? { sources: search } : {}),
       scope:
-        search.length || action === "bookmarks"
+        search.length || action === "bookmarks" || action === "downloads"
           ? "profile"
           : sessionActions.has(action)
             ? "session"

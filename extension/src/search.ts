@@ -197,7 +197,11 @@ export async function resolveResult(
     const { rows } = await read(match.source, snapshot.query);
     budget.check();
     const current = rows.find(
-      (r) => r.key === match.key && r.url === match.url && r.title === match.title,
+      (r) =>
+        r.key === match.key &&
+        r.url === match.url &&
+        r.title === match.title &&
+        (match.source !== "downloads" || r.time === match.time),
     );
     if (
       current &&

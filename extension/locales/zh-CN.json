@@ -1,6 +1,11 @@
 {
   "peerVersions": "扩展程序 / daemon",
   "sendToOMW": "发送到 OMW",
+  "taskTabControls": "查看任务标签页状态和调整静音设置",
+  "downloadRecords": "列出下载记录并查看来源",
+  "taskMute": "将这些标签页静音",
+  "taskUnmute": "取消这些标签页的静音",
+  "taskReview": "任务 {session} · 已选取 {count} 个标签页",
   "savedWorkspaces": "保存和重新打开任务工作区",
   "workspaceTask": "任务 {session} · 分组 {group}",
   "workspaceVersion": "版本 {count}",
