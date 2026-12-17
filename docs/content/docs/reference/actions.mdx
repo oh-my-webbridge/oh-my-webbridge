@@ -107,6 +107,22 @@ omw call monday workspace '{"cmd":"status","planId":"PLAN_ID"}'
 
 Each profile holds up to 20 workspaces. A workspace stores up to 32 pages within 64 KiB. Each approved position opens a separate background tab. Check `status` after dispatch. The receipt lists tab IDs in `created` and records completed navigations in `opened`. The `ordinals` array maps each selected page to its original zero-based position. For example, `[2]` means only the third page was selected.
 
+## Trace a download or mute task tabs
+
+Download records and task tab controls have separate switches in Settings. List up to 25 downloads and choose an ID by name, time and size. If download search is also enabled, find the entry in `matches` with `source: "downloads"`. Pass its `id` as `searchRef` and omit the inventory `id`.
+
+```sh
+omw call reading downloads '{"cmd":"list","limit":5}'
+omw call reading downloads '{"cmd":"source","id":"DOWNLOAD_ID","includeHistory":true}'
+omw call reading tabs '{"cmd":"inspect"}'
+omw call reading tabs '{"cmd":"preview","operation":"mute","tabIds":[14,18],"muted":true}'
+omw call reading tabs '{"cmd":"apply","previewId":"PREVIEW_ID"}'
+```
+
+`transfer` is the origin of the recorded URL. `finalOrigin` gives the origin after redirects when available. `referrer` is the origin of the recorded referring page. Missing origins are `null`. With history access, `includeHistory` adds up to three possible matches in the ten minutes before the download. A second visit after the download leaves the earlier visit eligible.
+
+For audio, select task-owned tab IDs from `inspect`. Approve the preview in Settings before calling `apply`. Check each result for skipped tabs. To unmute, preview `muted: false` and approve the new list.
+
 ## Navigation and tabs
 
 | Action          | Arguments                                                         | Notes                                                                                                                                                                                                                                                             |

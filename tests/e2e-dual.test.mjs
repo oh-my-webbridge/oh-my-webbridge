@@ -1138,12 +1138,16 @@ test(
         const list = () => read("downloads", { cmd: "list" });
         await refuse("downloads", { cmd: "list" }, "needs_permission");
         await ui.toggle("downloadRecords", true);
-        const file = site.url + "download.txt?edition=";
+        const redirects = site.hits("/redirect-download.txt");
+        const catalog = `http://localhost:${site.port}`;
+        const editionPage = catalog + "/next?edition=2";
+        const redirected = catalog + "/redirect-download.txt?edition=2";
         for (const edition of [1, 2]) {
+          if (edition === 2) await read("navigate", { url: editionPage });
           await ui.evaluate(
             "chrome.downloads.download(" +
               JSON.stringify({
-                url: file + edition,
+                url: edition === 2 ? redirected : site.url + "download.txt?edition=1",
                 filename: "edition-" + edition + "/guide.txt",
                 saveAs: false,
               }) +
@@ -1156,6 +1160,9 @@ test(
           );
         }
         const before = site.hits("/download.txt");
+        assert.equal(site.hits("/redirect-download.txt"), redirects + 1);
+        await read("navigate", { url: site.url + "next" });
+        await read("navigate", { url: editionPage });
         const records = await list();
         assert.equal(records.items.length, 2);
         assert.equal(JSON.stringify(records).includes("edition-"), false);
@@ -1163,33 +1170,51 @@ test(
         assert.notEqual(a.id, b.id);
         const args = { cmd: "source", id: a.id, includeHistory: true };
         const result = await read("downloads", args);
-        assert.equal(result.transfer, new URL(site.url).origin);
+        assert.equal(result.transfer, catalog);
         assert.equal(result.referrer, null);
         assert.equal(result.history.state, "denied");
-        if (browser === "firefox") {
-          await ui.toggle("history", true);
-          const withHistory = await read("downloads", args);
-          assert.equal(withHistory.history.state, "complete");
-          assert.ok(withHistory.history.visits.some((row) => row.reason === "host"));
-          assert.equal(withHistory.referrer, null);
-          await ui.toggle("history", false);
-          assert.equal((await read("downloads", args)).history.state, "denied");
-        }
+        await ui.toggle("history", true);
+        const started = Date.parse(a.startTime);
+        const times = await until(async () => {
+          const visits = await ui.evaluate(
+            `chrome.history.getVisits({url:${JSON.stringify(editionPage)}}).then(v=>v.map(row=>row.visitTime))`,
+          );
+          return (
+            visits.some((time) => time < started) && visits.some((time) => time > started) && visits
+          );
+        }, "catalog visits on both sides of the download");
+        const withHistory = await read("downloads", args);
+        const expected = started - Math.max(...times.filter((time) => time < started));
+        assert.equal(withHistory.history.state, "complete");
+        assert.ok(
+          withHistory.history.visits.some(
+            (row) => row.reason === "host" && row.origin === catalog && row.msBefore === expected,
+          ),
+          JSON.stringify({ history: withHistory.history, expected }),
+        );
+        assert.equal(withHistory.referrer, null);
+        if (browser === "firefox") await ui.toggle("history", false);
+        else await worker.evaluate(() => chrome.storage.local.remove("access.history"));
+        assert.equal((await read("downloads", args)).history.state, "denied");
+        assert.equal(result.finalOrigin, browser === "chrome" ? new URL(site.url).origin : null);
+        assert.equal(JSON.stringify(withHistory).includes("edition="), false);
         await ui.toggle("downloads", true);
         const search = await read("search", { query: "download.txt", sources: ["downloads"] });
         const searchRef = search.items[0].matches[0].id;
         const selected = await read("downloads", { cmd: "source", searchRef });
         assert.equal(selected.transfer, result.transfer);
+        assert.equal(selected.finalOrigin, result.finalOrigin);
         assert.equal(selected.history.state, "skipped");
         await refuse("downloads", { ...args, searchRef }, "invalid_args");
         await ui.toggle("downloads", false);
         await refuse("downloads", { cmd: "source", searchRef }, "needs_permission");
         assert.equal((await list()).items.length, 2);
         assert.equal(site.hits("/download.txt"), before);
+        assert.equal(site.hits("/redirect-download.txt"), redirects + 1);
         const recent = await ui.evaluate(
           'chrome.downloads.search({orderBy:["-startTime"]}).then(([d])=>({id:d.id,url:d.url,start:d.startTime}))',
         );
-        assert.ok(recent.url.startsWith(file));
+        assert.equal(recent.url, redirected);
         assert.equal(recent.start, a.startTime);
         await ui.evaluate("chrome.downloads.erase({id:" + recent.id + "})");
         await refuse("downloads", args, "stale_result");

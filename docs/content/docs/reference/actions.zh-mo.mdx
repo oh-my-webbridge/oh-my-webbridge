@@ -109,6 +109,22 @@ omw call monday workspace '{"cmd":"status","planId":"PLAN_ID"}'
 
 同一份設定檔最多可儲存 20 個工作區。每個工作區最多包含 32 個頁面，合計上限為 64 KiB。瀏覽器會為每個勾選的頁面開啓新分頁，並保留目前顯示的分頁。呼叫 `status` 查看進度。`created` 列出已建立的分頁 ID，`opened` 列出已完成導覽的分頁 ID。`ordinals` 會保留每個頁面在原清單中的位置，從 0 開始計算。例如，`[2]` 表示只選取第三頁。
 
+## 查詢下載來源或將任務分頁靜音 [#trace-a-download-or-mute-task-tabs]
+
+在設定中分別開啓下載記錄與任務分頁控制。一次最多列出 25 筆下載記錄。依檔名、時間與大小選擇 ID。若也已開啓下載搜尋，請在搜尋結果的 `matches` 中找出 `source` 為 `downloads` 的項目。將該項目的 `id` 填入 `searchRef`，省略下載清單的 `id`。
+
+```sh
+omw call reading downloads '{"cmd":"list","limit":5}'
+omw call reading downloads '{"cmd":"source","id":"DOWNLOAD_ID","includeHistory":true}'
+omw call reading tabs '{"cmd":"inspect"}'
+omw call reading tabs '{"cmd":"preview","operation":"mute","tabIds":[14,18],"muted":true}'
+omw call reading tabs '{"cmd":"apply","previewId":"PREVIEW_ID"}'
+```
+
+`transfer` 顯示下載記錄中的來源，`finalOrigin` 顯示重新導向後的來源，`referrer` 顯示引薦頁的來源。各欄只列出通訊協定、主機與連接埠。瀏覽器未提供的欄位會回傳 `null`。取得瀏覽記錄權限後，將 `includeHistory` 設為 `true` 可查詢下載前十分鐘內可能相關的頁面，最多列出三筆。下載後再次造訪同一頁面，仍可查到先前的造訪記錄。
+
+要將分頁靜音，請從 `inspect` 的結果選取任務分頁 ID。在設定中確認預覽後，呼叫 `apply` 並逐一檢查結果。若要解除靜音，請使用 `muted: false` 重新預覽並確認。
+
 ## 導覽與分頁 [#navigation-and-tabs]
 
 | 動作            | 引數                                                            | 備註                                                                                                                                                                                                      |

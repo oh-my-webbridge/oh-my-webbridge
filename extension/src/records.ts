@@ -58,7 +58,7 @@ export function queryOf(args: Args): Query {
   return { query, host, start, end };
 }
 
-export async function collect(source: Source, q: Query, budget: Budget) {
+export async function collect(source: Source, q: Query, budget: Budget, limit = 200) {
   const rows: RecordRow[] = [];
   let limited = false;
   function add(
@@ -94,8 +94,8 @@ export async function collect(source: Source, q: Query, budget: Budget) {
     });
   }
   function bounded<T>(items: T[]) {
-    if (items.length > 200) limited = true;
-    return items.slice(0, 200);
+    if (items.length > limit) limited = true;
+    return items.slice(0, limit);
   }
   switch (source) {
     case "tabs":
@@ -123,7 +123,7 @@ export async function collect(source: Source, q: Query, budget: Budget) {
         time !== undefined && time >= startTime && time < endTime;
       let remaining = 5000;
       for (const h of bounded(
-        await chrome.history.search({ text: q.query, startTime, endTime, maxResults: 201 }),
+        await chrome.history.search({ text: q.query, startTime, endTime, maxResults: limit + 1 }),
       )) {
         if (inRange(h.lastVisitTime)) {
           add(h.id, h.url, h.title, { time: h.lastVisitTime });
@@ -151,7 +151,7 @@ export async function collect(source: Source, q: Query, budget: Budget) {
     }
     case "downloads":
       for (const d of bounded(
-        await chrome.downloads.search({ limit: 201, orderBy: ["-startTime"] }),
+        await chrome.downloads.search({ limit: limit + 1, orderBy: ["-startTime"] }),
       )) {
         if (!d.incognito)
           add(d.id, d.url, d.filename.split(/[\\/]/u).at(-1), {

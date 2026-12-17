@@ -109,6 +109,22 @@ omw call monday workspace '{"cmd":"status","planId":"PLAN_ID"}'
 
 同一份个人资料最多可保存 20 个工作区。每个工作区最多包含 32 个页面，合计上限为 64 KiB。浏览器会为每个勾选的页面打开新标签页，并保留目前显示的标签页。调用 `status` 查看进度。`created` 列出已创建的标签页 ID，`opened` 列出已完成导航的标签页 ID。`ordinals` 会保留每个页面在原清单中的位置，从 0 开始计算。例如，`[2]` 表示只选取第三页。
 
+## 查找下载来源或将任务标签页静音 [#trace-a-download-or-mute-task-tabs]
+
+在设置中分别打开下载记录与任务标签页控制。一次最多列出 25 笔下载记录。依文件名、时间与大小选择 ID。若也已打开下载搜索，请在搜索结果的 `matches` 中找出 `source` 为 `downloads` 的项目。将该项目的 `id` 填入 `searchRef`，省略下载清单的 `id`。
+
+```sh
+omw call reading downloads '{"cmd":"list","limit":5}'
+omw call reading downloads '{"cmd":"source","id":"DOWNLOAD_ID","includeHistory":true}'
+omw call reading tabs '{"cmd":"inspect"}'
+omw call reading tabs '{"cmd":"preview","operation":"mute","tabIds":[14,18],"muted":true}'
+omw call reading tabs '{"cmd":"apply","previewId":"PREVIEW_ID"}'
+```
+
+`transfer` 显示下载记录中的来源，`finalOrigin` 显示重新导向后的来源，`referrer` 显示引荐页的来源。各栏只列出通信协议、主机与连接端口。浏览器未提供的字段会返回 `null`。取得浏览记录权限后，将 `includeHistory` 设为 `true` 可查找下载前十分钟内可能相关的页面，最多列出三笔。下载后再次造访同一页面，仍可查到先前的造访记录。
+
+要将标签页静音，请从 `inspect` 的结果选取任务标签页 ID。在设置中确认预览后，调用 `apply` 并逐一检查结果。若要解除静音，请使用 `muted: false` 重新预览并确认。
+
 ## 导航与标签页 [#navigation-and-tabs]
 
 | 动作            | 参数                                                          | 备注                                                                                                                                                                                                        |
