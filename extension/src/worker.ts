@@ -1,3 +1,6 @@
+import { capabilities } from "./capabilities.js";
+import { personalAction } from "./personal.js";
+import { watchBookmarkRecovery } from "./bookmarks.js";
 import { presetEvent, refreshActivePresets } from "./presets.js";
 import { applyFiltersUpdate, currentFiltersSha256 } from "./filters.js";
 import { debuggerDetached, execute, forgetTab, releasePageClients } from "./actions.js";
@@ -125,6 +128,9 @@ const measure =
 
 // Runs a command with the activity layer following it on the session's tab.
 async function tracked(command: Command, budget: Budget): Promise<object> {
+  if (command.action === "capabilities") return capabilities("chrome", command.args);
+  const personal = personalAction(command, budget);
+  if (personal) return personal;
   const args = command.args ?? {};
   const tabId = args.tabId ?? args.tab ?? currentTab(command.session);
   if (tabId === undefined) return execute(command, budget);
@@ -167,6 +173,7 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 startIndicator();
 startReleaseCheck();
 startActivity(paintChrome);
+watchBookmarkRecovery();
 void initSessions(releaseInherited).catch((error: Error) =>
   console.error("restore sessions", fault(error).message),
 );

@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -51,6 +52,7 @@ type pending struct {
 	link      *link
 }
 type subscription struct {
+	link   *link
 	tab    int
 	events chan Packet
 }
@@ -59,9 +61,14 @@ type subscription struct {
 // until it closes and becomes ready, and so routable, once the daemon's hello
 // reply holds the connection's first write turn.
 type link struct {
+	id               string
+	generations      bool
+	stale            map[string]bool
+	reported         map[string]string
 	browser          string
 	version          string
 	extensionVersion string
+	discovery        int
 	filtersSHA256    string
 	adblock          bool
 	conn             *websocket.Conn
@@ -207,6 +214,9 @@ type Hub struct {
 	pending  map[string]*pending
 	subs     map[*subscription]struct{}
 	bindings map[string]string
+	profiles map[string]pairedProfile
+	routes   map[string]sessionRoute
+	closing  map[string]*link
 	buffered int
 	// filtersSHA and filtersData hold the latest verified filters.bin to push
 	// to extensions on connect or reload when adblock updates are enabled.
@@ -222,13 +232,15 @@ type Hub struct {
 }
 
 func NewHub() *Hub {
-	return &Hub{links: make(map[string]*link), pending: make(map[string]*pending), subs: make(map[*subscription]struct{}), bindings: make(map[string]string)}
+	return &Hub{links: make(map[string]*link), pending: make(map[string]*pending), subs: make(map[*subscription]struct{}), bindings: make(map[string]string), profiles: make(map[string]pairedProfile), routes: make(map[string]sessionRoute), closing: make(map[string]*link)}
 }
 
 // live returns the ready connection of a browser. The caller holds h.mu.
 func (h *Hub) live(browser string) *link {
-	if l := h.links[browser]; l != nil && l.ready {
-		return l
+	for _, l := range h.links {
+		if l.browser == browser && l.ready {
+			return l
+		}
 	}
 	return nil
 }
@@ -254,7 +266,10 @@ func (h *Hub) Browsers() []BrowserStatus {
 	defer h.mu.Unlock()
 	out := []BrowserStatus{}
 	for _, browser := range []string{Chrome, Firefox} {
-		if l := h.live(browser); l != nil {
+		for _, l := range h.links {
+			if l.browser != browser || !l.ready {
+				continue
+			}
 			compat := "same-release"
 			if l.extensionVersion == "" {
 				compat = "unknown-release"
@@ -266,7 +281,8 @@ func (h *Hub) Browsers() []BrowserStatus {
 				channel, key = ChannelSubprotocol, l.seal.peer
 			}
 			out = append(out, BrowserStatus{Browser: browser, BrowserVersion: l.version, Connected: true, Protocol: Protocol, ExtensionVersion: l.extensionVersion, Compatibility: compat, Channel: channel, ExtensionKey: key, FiltersSHA256: l.filtersSHA256})
-		} else if status, ok := h.rejected[browser]; ok && time.Since(status.rejectedAt) < time.Minute {
+		}
+		if status, ok := h.rejected[browser]; ok && h.live(browser) == nil && time.Since(status.rejectedAt) < time.Minute {
 			out = append(out, status)
 		}
 	}
@@ -278,7 +294,7 @@ func (h *Hub) Browsers() []BrowserStatus {
 func (h *Hub) rejectProtocol(browser string, peer Packet) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.links[browser] != nil {
+	if h.live(browser) != nil {
 		return
 	}
 	if h.rejected == nil {
@@ -329,19 +345,33 @@ func pushFiltersFrame(l *link, sha256 string, payload []byte) {
 }
 
 // Attach registers one browser connection, answers its hello and serves it
-// until it closes. A second connection for an already connected browser is
-// refused; the other browser's connection is unaffected.
-func (h *Hub) Attach(ctx context.Context, c *websocket.Conn, browser string, peer Packet, seal *sealer, offer int) error {
+// until it closes. Each enrolled profile has one live connection.
+func (h *Hub) Attach(ctx context.Context, c *websocket.Conn, browser string, peer Packet, seal *sealer, offer int, enrolled []string) error {
 	adblock := peer.Adblock != nil && *peer.Adblock
 	l := &link{browser: browser, version: peer.BrowserVersion, extensionVersion: peer.ExtensionVersion, filtersSHA256: peer.FiltersSHA256, adblock: adblock, conn: c, seal: seal, closed: make(chan struct{})}
+	l.discovery = peer.Discovery
+	l.stale = make(map[string]bool)
+	l.reported = make(map[string]string, len(peer.Sessions))
+	for _, name := range peer.Sessions {
+		l.reported[name] = peer.Generations[name]
+	}
+	l.generations = seal != nil && peer.Generations != nil
 	h.mu.Lock()
-	if h.links[browser] != nil {
+	if err := h.register(l, enrolled); err != nil {
+		h.mu.Unlock()
+		return err
+	}
+	if h.links[l.id] != nil {
 		h.mu.Unlock()
 		return &Fault{"browser_busy", browser + " is already connected"}
 	}
-	h.links[browser] = l
+	if len(h.links) >= 2*maxPeerKeys {
+		h.mu.Unlock()
+		return &Fault{"browser_busy", "profile connection limit reached"}
+	}
+	h.links[l.id] = l
 	delete(h.rejected, browser)
-	conflicts := h.restore(browser, peer.Sessions)
+	conflicts := h.restore(l, peer, len(enrolled) == 1)
 	pendingFiltersSHA := h.filtersSHA
 	pendingFiltersData := h.filtersData
 	onAdblock := h.OnAdblock
@@ -421,7 +451,7 @@ func (h *Hub) Attach(ctx context.Context, c *websocket.Conn, browser string, pee
 		// Raw CDP events exist only on the Chrome transport.
 		if msg.Type == "event" && browser == Chrome {
 			for s := range h.subs {
-				if s.tab == msg.TabID {
+				if s.link == l && s.tab == msg.TabID {
 					if len(msg.Params) > 256<<10 {
 						close(s.events)
 						delete(h.subs, s)
@@ -452,7 +482,8 @@ func (h *Hub) Attach(ctx context.Context, c *websocket.Conn, browser string, pee
 // longer holds the session) and is removed. A name already bound to the other
 // browser keeps that binding and is returned for a warning. A nil list (an
 // extension without the field) leaves the bindings unchanged.
-func (h *Hub) restore(browser string, sessions []string) []string {
+func (h *Hub) restore(l *link, hello Packet, sole bool) []string {
+	browser, sessions := l.browser, hello.Sessions
 	if sessions == nil {
 		return nil
 	}
@@ -461,21 +492,34 @@ func (h *Hub) restore(browser string, sessions []string) []string {
 		listed[name] = true
 	}
 	for name, bound := range h.bindings {
-		if bound == browser && !listed[name] {
+		owner := h.routes[name].Profile
+		if bound == browser && !listed[name] && ((owner == l.id && l.seal != nil) || (owner == "" && l.seal == nil && !h.hasPaired(browser))) {
 			delete(h.bindings, name)
+			delete(h.routes, name)
 			h.revision++
 		}
 	}
 	var conflicts []string
 	for _, name := range sessions {
 		if bound, ok := h.bindings[name]; ok {
-			if bound != browser {
+			current := h.routes[name]
+			if bound != browser || (current.Profile != "" && current.Profile != l.id) || (current.Profile == "" && l.seal != nil && !sole) {
 				conflicts = append(conflicts, name)
+			} else if l.seal != nil {
+				if current.Generation != "" && current.Generation != hello.Generations[name] {
+					l.stale[name] = true
+					continue
+				}
+				h.routes[name] = sessionRoute{l.id, hello.Generations[name]}
+				h.revision++
 			}
 			continue
 		}
 		if h.count(browser) < MaxSessions {
 			h.bindings[name] = browser
+			if l.seal != nil {
+				h.routes[name] = sessionRoute{l.id, hello.Generations[name]}
+			}
 			h.revision++
 		}
 	}
@@ -488,8 +532,8 @@ func (h *Hub) detach(l *link) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	close(l.closed)
-	if h.links[l.browser] == l {
-		delete(h.links, l.browser)
+	if h.links[l.id] == l {
+		delete(h.links, l.id)
 	}
 	for _, p := range h.pending {
 		if p.link != l {
@@ -502,6 +546,9 @@ func (h *Hub) detach(l *link) {
 	}
 	if l.browser == Chrome {
 		for s := range h.subs {
+			if s.link != l {
+				continue
+			}
 			close(s.events)
 			delete(h.subs, s)
 		}
@@ -526,25 +573,7 @@ func offline(browser string) *Fault {
 // existing binding; otherwise the binding decides, and an unbound session uses
 // Chrome when connected, else Firefox.
 func (h *Hub) route(session, browser string) (*link, error) {
-	bound, ok := h.bindings[session]
-	target := browser
-	switch {
-	case browser != "" && ok && bound != browser:
-		return nil, &Fault{"session_browser", fmt.Sprintf("session %s is bound to %s, not %s; close_session first to use it in %s", session, bound, browser, browser)}
-	case browser == "" && ok:
-		target = bound
-	case browser == "" && h.live(Chrome) != nil:
-		target = Chrome
-	case browser == "" && h.live(Firefox) != nil:
-		target = Firefox
-	case browser == "":
-		return nil, &Fault{"browser_offline", "connect the extension using omw connection"}
-	}
-	l := h.live(target)
-	if l == nil {
-		return nil, offline(target)
-	}
-	return l, nil
+	return h.selectLink(session, browser, "")
 }
 
 // Resolve reports the browser a command would be sent to without binding it.
@@ -573,14 +602,27 @@ func (h *Hub) Call(ctx context.Context, cmd Command) (json.RawMessage, error) {
 // returns busy, and a retry follows the new route. An empty browser accepts
 // any route.
 func (h *Hub) CallResolved(ctx context.Context, browser string, cmd Command) (json.RawMessage, error) {
-	var target string
+	var target *link
+	var generation string
 	result, err := h.call(ctx, cmd, recovery(cmd.Action), func() (*link, error) {
-		l, err := h.route(cmd.Session, cmd.Browser)
+		l, err := h.selectLink(cmd.Session, cmd.Browser, cmd.Profile)
+		if err == nil && cmd.target != nil && cmd.target != l {
+			return nil, rerouted(cmd.Session, cmd.target.browser, l.browser, h.bindings[cmd.Session] != "")
+		}
+		if err == nil && cmd.target != nil && cmd.expected != "" && cmd.expected != h.routes[cmd.Session].Generation {
+			return nil, &Fault{"stale_session", "session closed before dispatch"}
+		}
+		if err == nil && l.stale[cmd.Session] {
+			return nil, &Fault{"stale_session", "session generation changed"}
+		}
 		if err != nil || browser == "" || l.browser == browser {
 			return l, err
 		}
 		return nil, rerouted(cmd.Session, browser, l.browser, h.bindings[cmd.Session] != "")
 	}, func(l *link) error {
+		if h.closing[cmd.Session] != nil {
+			return &Fault{"busy", "session is closing"}
+		}
 		if _, ok := h.bindings[cmd.Session]; !ok {
 			if h.count(l.browser) >= MaxSessions {
 				return &Fault{"busy", fmt.Sprintf("%d sessions are already bound to %s; close a session first", MaxSessions, l.browser)}
@@ -588,13 +630,31 @@ func (h *Hub) CallResolved(ctx context.Context, browser string, cmd Command) (js
 			h.bindings[cmd.Session] = l.browser
 			h.revision++
 		}
-		target = l.browser
+		if l.seal != nil {
+			r := h.routes[cmd.Session]
+			r.Profile = l.id
+			if l.generations && r.Generation == "" {
+				r.Generation = rand.Text()
+			}
+			if r != h.routes[cmd.Session] {
+				h.routes[cmd.Session] = r
+				h.revision++
+			}
+			generation = r.Generation
+		}
+		if l.generations && cmd.Action == "close_session" {
+			h.closing[cmd.Session] = l
+		}
+		target = l
 		return nil
 	})
-	if err == nil && cmd.Action == "close_session" {
+	if target != nil && cmd.Action == "close_session" {
 		h.mu.Lock()
-		if h.bindings[cmd.Session] == target {
+		delete(h.closing, cmd.Session)
+		if err == nil && h.bindings[cmd.Session] == target.browser && h.links[target.id] == target && h.routes[cmd.Session].Generation == generation {
+			delete(target.reported, cmd.Session)
 			delete(h.bindings, cmd.Session)
+			delete(h.routes, cmd.Session)
 			h.revision++
 		}
 		h.mu.Unlock()
@@ -616,7 +676,18 @@ func rerouted(session, resolved, now string, bound bool) *Fault {
 // binding its session.
 func (h *Hub) CallBrowser(ctx context.Context, browser string, cmd Command) (json.RawMessage, error) {
 	return h.call(ctx, cmd, false, func() (*link, error) {
-		if l := h.live(browser); l != nil {
+		l := cmd.target
+		if l == nil {
+			var err error
+			l, err = h.selectLink("", browser, cmd.Profile)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if l.browser == browser && h.links[l.id] == l && l.ready {
+			if cmd.Action == "capabilities" && l.discovery != 1 {
+				return nil, &Fault{"discovery_unavailable", "extension does not advertise capability discovery"}
+			}
 			return l, nil
 		}
 		return nil, offline(browser)
@@ -630,6 +701,12 @@ func (h *Hub) CallBrowser(ctx context.Context, browser string, cmd Command) (jso
 // commands.
 func (h *Hub) Cleanup(ctx context.Context, browser string, cmd Command) (json.RawMessage, error) {
 	return h.call(ctx, cmd, true, func() (*link, error) {
+		if cmd.target != nil {
+			if h.links[cmd.target.id] != cmd.target {
+				return nil, offline(browser)
+			}
+			return cmd.target, nil
+		}
 		return h.route(cmd.Session, browser)
 	}, nil)
 }
@@ -663,6 +740,11 @@ func (h *Hub) call(ctx context.Context, cmd Command, reserve bool, pick func() (
 		}
 	}
 	p.link = l
+	var generation string
+	if bind != nil && l.generations {
+		generation = h.routes[cmd.Session].Generation
+	}
+	cmd.Profile = ""
 	l.pending++
 	h.pending[id] = p
 	h.mu.Unlock()
@@ -676,7 +758,7 @@ func (h *Hub) call(ctx context.Context, cmd Command, reserve bool, pick func() (
 	// A binding that bind made is saved before its command is sent.
 	h.save()
 	deadline, _ := ctx.Deadline()
-	if err := l.send(ctx, Packet{Type: "request", ID: id, Command: &cmd, Deadline: deadline.UnixMilli()}); err != nil {
+	if err := l.send(ctx, Packet{Type: "request", ID: id, Command: &cmd, Generation: generation, Stage: cmd.stage, Deadline: deadline.UnixMilli()}); err != nil {
 		return nil, err
 	}
 	select {
@@ -695,8 +777,8 @@ func (h *Hub) call(ctx context.Context, cmd Command, reserve bool, pick func() (
 	}
 }
 
-func (h *Hub) Subscribe(tab int) (<-chan Packet, func()) {
-	s := &subscription{tab: tab, events: make(chan Packet, 32)}
+func (h *Hub) Subscribe(l *link, tab int) (<-chan Packet, func()) {
+	s := &subscription{link: l, tab: tab, events: make(chan Packet, 32)}
 	h.mu.Lock()
 	h.subs[s] = struct{}{}
 	h.mu.Unlock()
