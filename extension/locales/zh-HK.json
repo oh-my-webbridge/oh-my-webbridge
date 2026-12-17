@@ -1,6 +1,11 @@
 {
   "peerVersions": "擴充功能 / daemon",
   "sendToOMW": "傳送到 OMW",
+  "watchAccess": "允許定期檢查網頁",
+  "watchApprove": "允許定期造訪",
+  "watchEvery": "每隔 {minutes} 分鐘，以目前的登入狀態和預設網頁設定造訪一次，直到 {date}。",
+  "watchSave": "在本機保留最近 {count} 份記錄，每份最多 32 KiB。",
+  "watchSelectors": "當 {ready} 可見時，讀取 {selector}。",
   "taskTabControls": "查看任務分頁狀態和調整靜音設定",
   "downloadRecords": "列出下載記錄並查看來源",
   "taskMute": "將這些分頁靜音",

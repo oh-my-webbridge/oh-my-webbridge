@@ -2,6 +2,11 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 export type JsonObject = { [key: string]: Json };
 
 export type Args = {
+  ready?: string;
+  intervalMinutes?: number;
+  retention?: number;
+  fromRevision?: number;
+  toRevision?: number;
   type?: string;
   external?: boolean;
   action?: string;
@@ -183,6 +188,19 @@ const selectorOnlyArgs = [...tabTargetArgs, "selector"] as const;
 const zenArgKeys = ["images", "fonts", "css", "javascript"] as const;
 
 export const actionArgKeys: Record<string, readonly string[]> = {
+  watch: [
+    "cmd",
+    "id",
+    "url",
+    "selector",
+    "ready",
+    "intervalMinutes",
+    "retention",
+    "previewId",
+    "revision",
+    "fromRevision",
+    "toRevision",
+  ],
   extract: ["type", "selector", "external", "limit", "cursor"],
   tabs: ["cmd", "fields", "tabIds", "operation", "muted", "previewId"],
   downloads: ["cmd", "id", "searchRef", "includeHistory", "limit"],
@@ -429,6 +447,18 @@ function integerIn(value: number | undefined, min: number, max: number): value i
   return Number.isInteger(value) && numberIn(value, min, max);
 }
 export const subcommands = {
+  watch: [
+    "preview",
+    "add",
+    "list",
+    "history",
+    "events",
+    "diff",
+    "ack",
+    "pause",
+    "resume",
+    "remove",
+  ],
   tabs: ["inspect", "preview", "apply"],
   downloads: ["list", "source"],
   workspace: ["list", "preview", "save", "plan", "restore", "status", "delete_preview", "delete"],
@@ -774,6 +804,7 @@ export function validateExtraction(args: Args) {
     fail("invalid_args", "limit must be 1–100");
 }
 export const separateBatchActions = [
+  "watch",
   "tabs",
   "downloads",
   "workspace",

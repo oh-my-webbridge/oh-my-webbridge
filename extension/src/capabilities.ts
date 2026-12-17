@@ -25,6 +25,7 @@ export const unavailable: Record<string, string> = {
 };
 
 const required: Record<string, string[]> = {
+  watch: ["cmd"],
   tabs: ["cmd"],
   downloads: ["cmd"],
   workspace: ["cmd"],
@@ -63,6 +64,10 @@ const numbers = new Set([
   "scale",
 ]);
 const integers = new Set([
+  "intervalMinutes",
+  "retention",
+  "fromRevision",
+  "toRevision",
   "depth",
   "days",
   "minDays",
@@ -103,6 +108,7 @@ const booleans = new Set([
   "compact",
 ]);
 function property(key: string, commands?: string[]) {
+  if (key === "revision" && commands?.includes("events")) return { type: "integer" };
   if (key === "type") return { enum: recordTypes };
   if (key === "fields") return { type: "array", items: { type: "string" } };
   if (key === "operation" && commands?.includes("inspect")) return { enum: ["mute"] };
@@ -170,6 +176,7 @@ export async function capabilities(browser: Browser, args: Args = {}) {
   const bookmarkAccess = !action || action === "bookmarks" ? await access("bookmarks") : "disabled";
   const editing = bookmarkAccess === "available" ? await access("editBookmarks") : bookmarkAccess;
   const spaces = !action || action === "workspace" ? await access("workspaces") : "disabled";
+  const watch = !action || action === "watch" ? await access("pageWatch") : "disabled";
   const controls = !action || action === "tabs" ? await access("taskTabs") : "disabled";
   const records = !action || action === "downloads" ? await access("downloadRecords") : "disabled";
   const sync = editing === "available" ? await access("syncBookmarks") : editing;
@@ -188,6 +195,7 @@ export async function capabilities(browser: Browser, args: Args = {}) {
       ? await chrome.permissions.contains({ origins: ["<all_urls>"] })
       : true;
   function state(name: string) {
+    if (name === "watch") return watch;
     if (name === "tabs") return controls;
     if (name === "downloads") return records;
     if (name === "workspace") return spaces;
@@ -263,7 +271,7 @@ export async function capabilities(browser: Browser, args: Args = {}) {
       ...info,
       ...(search.length ? { sources: search } : {}),
       scope:
-        search.length || action === "bookmarks" || action === "downloads"
+        search.length || action === "bookmarks" || action === "downloads" || action === "watch"
           ? "profile"
           : sessionActions.has(action)
             ? "session"

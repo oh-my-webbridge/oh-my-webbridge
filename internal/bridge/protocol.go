@@ -49,6 +49,7 @@ type Packet struct {
 	BrowserVersion   string            `json:"browserVersion,omitempty"`
 	ExtensionVersion string            `json:"extensionVersion,omitempty"`
 	Discovery        int               `json:"discovery,omitempty"`
+	Watch            bool              `json:"watch,omitempty"`
 	DaemonVersion    string            `json:"daemonVersion,omitempty"`
 	Sessions         []string          `json:"sessions,omitempty"`
 	Generations      map[string]string `json:"generations,omitempty"`

@@ -401,6 +401,9 @@ func (h *Hub) Attach(ctx context.Context, c *websocket.Conn, browser string, pee
 		go pushFiltersFrame(l, pendingFiltersSHA, payload)
 	}
 	c.SetReadLimit(MaxMessage + frameOverhead)
+	if peer.Watch && l.generations {
+		go h.watchClock(ctx, l)
+	}
 	for {
 		data, err := readFrame(ctx, c, seal)
 		if err != nil {

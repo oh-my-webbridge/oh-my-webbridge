@@ -9,6 +9,7 @@ export type Grant =
   | "syncBookmarks"
   | "workspaces"
   | "taskTabs"
+  | "pageWatch"
   | "downloadRecords";
 export type Access = "disabled" | "available" | "needs_permission" | "unsupported";
 export const labels: Record<Grant, MessageKey> = {
@@ -22,6 +23,7 @@ export const labels: Record<Grant, MessageKey> = {
   syncBookmarks: "syncBookmarks",
   workspaces: "savedWorkspaces",
   taskTabs: "taskTabControls",
+  pageWatch: "watchAccess",
   downloadRecords: "downloadRecords",
 };
 export const permissions: Partial<Record<Grant, "history" | "bookmarks" | "readingList">> = {

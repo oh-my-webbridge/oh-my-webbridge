@@ -1,6 +1,11 @@
 {
   "peerVersions": "扩展程序 / daemon",
   "sendToOMW": "发送到 OMW",
+  "watchAccess": "允许定期检查网页",
+  "watchApprove": "允许定期造访",
+  "watchEvery": "每隔 {minutes} 分钟，以目前的登录状态和默认网页设置造访一次，直到 {date}。",
+  "watchSave": "在本机保留最近 {count} 份记录，每份最多 32 KiB。",
+  "watchSelectors": "当 {ready} 可见时，读取 {selector}。",
   "taskTabControls": "查看任务标签页状态和调整静音设置",
   "downloadRecords": "列出下载记录并查看来源",
   "taskMute": "将这些标签页静音",
