@@ -162,6 +162,8 @@ omw call research extract '{"type":"citation","selector":"head"}'
 
 在設定中勾選「允許定期檢查網頁」，再用任務分頁開啟要追蹤的網址。`selector` 指定要讀取的區域，`ready` 指定用來判斷頁面是否就緒的標記。兩個選擇器各自只能選到一個可見元素。在擴充功能中確認網址、內容和檢查間隔後，再呼叫 `add`。每次檢查都會沿用這份設定檔目前的登入狀態。
 
+請選取無法編輯且不含表單欄位的區域。若網站在該區域內加入編輯器或表單欄位，檢查會暫停並回傳 `needs_review`，保留上次的版本。區域內的 `<input type="hidden">` 不會觸發暫停。
+
 ```sh
 omw call reading watch '{"cmd":"preview","url":"https://example.org/news","selector":"main","ready":"h1","intervalMinutes":60}'
 omw call reading watch '{"cmd":"add","previewId":"PREVIEW_ID"}'

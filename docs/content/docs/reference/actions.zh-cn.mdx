@@ -164,6 +164,8 @@ omw call research extract '{"type":"citation","selector":"head"}'
 
 在设置中勾选“允许定期检查网页”，再用任务标签页打开要追踪的网址。`selector` 指定要读取的区域，`ready` 指定用来判断页面是否就绪的标记。两个选择器各自只能选到一个可见元素。在扩展程序中确认网址、内容和检查间隔后，再调用 `add`。每次检查都会沿用这份个人资料目前的登录状态。
 
+请选取无法编辑且不含表单字段的区域。若网站在该区域内加入编辑器或表单字段，检查会暂停并返回 `needs_review`，保留上次的版本。区域内的 `<input type="hidden">` 不会触发暂停。
+
 ```sh
 omw call reading watch '{"cmd":"preview","url":"https://example.org/news","selector":"main","ready":"h1","intervalMinutes":60}'
 omw call reading watch '{"cmd":"add","previewId":"PREVIEW_ID"}'

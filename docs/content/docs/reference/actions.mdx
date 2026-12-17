@@ -162,6 +162,8 @@ Other types include `outline`, `images`, `code_blocks`, `selection`, `metadata`,
 
 Enable scheduled checks in Settings. Start from a task tab on the exact page to revisit. The target and readiness marker must each match one visible element. Review the URL, content and schedule in the extension before calling `add`. Each visit contacts the site using that profile’s current login.
 
+Choose a read-only target outside form controls. If the site adds an editor or form field inside the target, the watch pauses with `needs_review` and keeps the previous revision. An input of type `hidden` inside the target does not pause the watch.
+
 ```sh
 omw call reading watch '{"cmd":"preview","url":"https://example.org/news","selector":"main","ready":"h1","intervalMinutes":60}'
 omw call reading watch '{"cmd":"add","previewId":"PREVIEW_ID"}'

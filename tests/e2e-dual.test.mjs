@@ -1931,6 +1931,8 @@ test(
           await error({ ...setup, selector: "#loading" }, "needs_review");
           await error({ ...setup, ready: "#loading" }, "needs_review");
           await error({ ...setup, selector: "#hidden" }, "needs_review");
+          await error({ ...setup, selector: "#note-editor" }, "needs_review");
+          await error({ ...setup, selector: "#feedback" }, "needs_review");
           const { previewId } = await read(setup);
           const add = { cmd: "add", previewId };
           await error(add, "approval_required");
@@ -1947,17 +1949,17 @@ test(
             ui.evaluate(
               'chrome.storage.local.get("pageSchedules").then(({pageSchedules})=>{pageSchedules.items[0].next=Date.now()-3600000;return chrome.storage.local.set({pageSchedules})})',
             );
-          const waitFor = async (n) =>
+          const waitFor = async (n, watchId = id) =>
             until(
               async () => {
-                const history = await query("history");
+                const history = await query("history", { id: watchId });
                 if (history.attempts.length < n) await delay(500);
                 return history.attempts.length >= n && history;
               },
               browser + " scheduled attempt " + n,
               40000,
             );
-          return { ui, session, id, tabId, waitFor, due, list, query, read };
+          return { ui, session, id, tabId, waitFor, due, list, query, read, setup };
         }),
       );
       const both = (fn) => Promise.all(peers.map(fn));
@@ -2024,6 +2026,26 @@ test(
         const status = await p.read({ cmd: "list" });
         assert.deepEqual(status.items, []);
         assert.equal(status.cleanupPending, false);
+      });
+      const approvals = await both(async (p) => {
+        const { previewId } = await p.read(p.setup);
+        await p.ui.visible("#approve-watch");
+        await p.ui.click("#approve-watch");
+        await p.ui.visible("#watch-review [role=status]");
+        return previewId;
+      });
+      // The page changes after both approvals but before the first scheduled visit.
+      site.updateNotice('Upcoming <span contenteditable="plaintext-only">Draft</span>');
+      await both(async (p, i) => {
+        const { id } = await p.read({ cmd: "add", previewId: approvals[i] });
+        const { versions } = await p.waitFor(1, id);
+        const check = await p.list();
+        assert.equal(check.state, "paused");
+        assert.equal(check.reason, "needs_review");
+        assert.equal(check.revision, 0);
+        assert.deepEqual(versions, []);
+        assert.deepEqual((await p.read({ cmd: "events", id })).items, []);
+        await p.read({ cmd: "remove", id });
         assert.deepEqual(
           (await call(p.session, "list_tabs")).tabs.map((t) => t.tabId),
           [p.tabId],
@@ -2032,7 +2054,7 @@ test(
         await p.ui.close();
         await call(p.session, "close_session");
       });
-      assert.equal(site.hits("/notices"), 12);
+      assert.equal(site.hits("/notices"), 14);
     });
 
     await step(

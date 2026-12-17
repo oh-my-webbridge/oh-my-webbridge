@@ -139,9 +139,11 @@ export async function startSite() {
     if (path === "/notices") {
       const send = () =>
         html(
-          `<!doctype html><title>Notices</title><h1>News</h1><time>${Date.now()}</time><main>${notice}</main>
+          `<!doctype html><title>Notices</title><h1>News</h1><time>${Date.now()}</time><main contenteditable="false"><input type="hidden" value="board">${notice}</main>
          <div style="opacity:0"><p id="loading">Pending</p></div>
-         <p id="hidden" style="content-visibility:hidden">Draft</p>`,
+         <p id="hidden" style="content-visibility:hidden">Draft</p>
+         <div id="note-editor">Notes <span contenteditable="true">Draft</span></div>
+         <div id="feedback">Feedback <textarea>Comment</textarea></div>`,
         );
       if (pendingNotices) pendingNotices.push(send);
       else send();
