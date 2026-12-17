@@ -22,6 +22,21 @@ type Preview = {
 let pending: Preview | undefined;
 let locked = false;
 let watching = false;
+function readTabReview() {
+  return chrome.storage.session.get<{ approvedTabs?: string; tabReview?: TabReview }>([
+    "approvedTabs",
+    "tabReview",
+  ]);
+}
+export async function resetTabReview() {
+  const plan = pending;
+  pending = undefined;
+  if (!plan) {
+    const { tabReview, approvedTabs } = await readTabReview();
+    if (pending || (!tabReview && !approvedTabs)) return;
+  }
+  await chrome.storage.session.remove(["tabReview", "approvedTabs"]);
+}
 async function requireGrant() {
   if ((await access("taskTabs")) !== "available")
     fail("needs_permission", "enable task tab controls in Settings");
@@ -43,16 +58,18 @@ function observe() {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "session" && changes.sessions && pending) {
       const sessions = changes.sessions.newValue as Record<string, Session> | undefined;
-      if (sessions?.[pending.review.session]?.generation !== pending.generation) {
-        pending = undefined;
-        void chrome.storage.session.remove(["tabReview", "approvedTabs"]);
-      }
+      if (sessions?.[pending.review.session]?.generation !== pending.generation)
+        void resetTabReview();
     }
-    if (area === "session" && changes.tabReview && !changes.tabReview.newValue) pending = undefined;
-    if (area === "local" && (changes["access.taskTabs"] || changes.channel || changes.token)) {
+    if (
+      area === "session" &&
+      changes.tabReview &&
+      !changes.tabReview.newValue &&
+      pending?.review.id === (changes.tabReview.oldValue as TabReview | undefined)?.id
+    )
       pending = undefined;
-      void chrome.storage.session.remove(["tabReview", "approvedTabs"]);
-    }
+    if (area === "local" && (changes["access.taskTabs"] || changes.channel || changes.token))
+      void resetTabReview();
   });
   watching = true;
 }
@@ -68,16 +85,28 @@ function risk(session: Session, tab: chrome.tabs.Tab, muted: boolean) {
   return undefined;
 }
 const fields = ["audible", "discarded", "lastAccessed", "pinned", "muted", "active"];
-function inspect(args: Args, tabs: chrome.tabs.Tab[], session: Session) {
+export function inspectTaskTabs(args: Args, tabs: chrome.tabs.Tab[], session: Session) {
   const keys = args.fields ?? fields;
   if (!Array.isArray(keys) || keys.length > fields.length || keys.some((k) => !fields.includes(k)))
     fail("invalid_args", "select tab status fields");
   const observedAt = Date.now();
+  const before = args.lastAccessedBefore;
+  if (before !== undefined && (!Number.isFinite(before) || before <= 0))
+    fail("invalid_args", "provide lastAccessedBefore in milliseconds since the Unix epoch");
+  let unknownLastAccessed = 0;
   const groups = new Map<string, number[]>();
   const items = [];
   for (const t of tabs) {
     const page = destination(t.url);
     if (!t.id || t.incognito || !page) continue;
+    if (before !== undefined) {
+      if (t.active !== false) continue;
+      if (t.lastAccessed === undefined || !Number.isFinite(t.lastAccessed) || t.lastAccessed <= 0) {
+        unknownLastAccessed++;
+        continue;
+      }
+      if (t.lastAccessed >= before) continue;
+    }
     const group = groups.get(page.href) ?? [];
     group.push(t.id);
     groups.set(page.href, group);
@@ -97,15 +126,17 @@ function inspect(args: Args, tabs: chrome.tabs.Tab[], session: Session) {
       ...Object.fromEntries(keys.map((k) => [k, values[k] ?? "unknown"])),
     });
   }
-  return { observedAt, items, duplicates: [...groups.values()].filter((ids) => ids.length > 1) };
+  return {
+    observedAt,
+    items,
+    duplicates: [...groups.values()].filter((ids) => ids.length > 1),
+    ...(before === undefined ? {} : { unknownLastAccessed }),
+  };
 }
 
 async function apply(args: Args, session: Session, generation: string, budget: Budget) {
   const plan = pending;
-  const { approvedTabs, tabReview } = await chrome.storage.session.get<{
-    approvedTabs?: string;
-    tabReview?: TabReview;
-  }>(["approvedTabs", "tabReview"]);
+  const { approvedTabs, tabReview } = await readTabReview();
   if (
     !plan ||
     plan.used ||
@@ -157,25 +188,31 @@ async function apply(args: Args, session: Session, generation: string, budget: B
       break;
     }
   }
-  pending = undefined;
-  await chrome.storage.session.remove(["tabReview", "approvedTabs"]);
   return { results, remaining: entries.slice(results.length).map((e) => e.tabId) };
 }
 export async function taskTabs(args: Args, generation: string, budget: Budget, name: string) {
   const epoch = accessEpoch();
   await requireGrant();
+  if (args.cmd !== "inspect" && args.lastAccessedBefore !== undefined)
+    fail("invalid_args", "lastAccessedBefore is only available for inspect");
   observe();
   if (locked) fail("busy", "a tab review is in progress");
   locked = true;
   try {
     const session = await getSession(name);
-    if (args.cmd === "apply") return await apply(args, session, generation, budget);
+    if (args.cmd === "apply") {
+      try {
+        return await apply(args, session, generation, budget);
+      } finally {
+        if (pending?.used) await resetTabReview();
+      }
+    }
     const tabs = await Promise.all(
       [...session.tabs, ...session.borrowed].map((id) => chrome.tabs.get(id)),
     );
     budget.check();
     if (epoch !== accessEpoch()) fail("needs_permission", "tab access changed");
-    if (args.cmd === "inspect") return inspect(args, tabs, session);
+    if (args.cmd === "inspect") return inspectTaskTabs(args, tabs, session);
     if (
       args.cmd !== "preview" ||
       args.operation !== "mute" ||
@@ -212,10 +249,7 @@ export async function taskTabs(args: Args, generation: string, budget: Budget, n
     };
     pending = { review, generation, epoch, urls };
     if (urls.size) await chrome.storage.session.set({ tabReview: review });
-    else {
-      pending = undefined;
-      await chrome.storage.session.remove("tabReview");
-    }
+    else await resetTabReview();
     return {
       previewId: urls.size ? review.id : undefined,
       decisions: entries.map(({ tabId, reason }) => ({ tabId, reason, eligible: !reason })),

@@ -13,6 +13,10 @@ A reader selects two paragraphs in different tabs and wants a summary. Today the
 
 The extension should explain that a receiving client may forward content to a model provider. A session name routes work within the [local trust model](../docs/content/docs/architecture.mdx#local-trust-model). It cannot authenticate a person or distinguish two clients sharing the same daemon credentials.
 
+## Choose the receiving task
+
+During [bookmark sync](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/130), the other profile opens a temporary task to review the folder. Omit that task from the destination list. An ordinary task can use the same naming pattern and still receive a page. Use the task’s stored role to build the list and check the selected generation again before delivery.
+
 ## Read the handoff
 
 ```sh

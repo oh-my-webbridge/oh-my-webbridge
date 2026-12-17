@@ -73,6 +73,12 @@ An element can have a box inside a fully transparent container. With the opacity
 
 [Chromium](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/content/browser/service_worker/service_worker_version.cc#L653-L669) checks pending work and keepalive state before accepting an idle worker’s request to stop. [Firefox](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/toolkit/components/extensions/parent/ext-backgroundPage.js#L1127-L1139) can suspend the extension background page after its idle timer expires. Store the run ID and cleanup task before opening a tab. After a restart, finish pending cleanup before scheduling another visit. A paused or removed watch drops its run ID, so a late response cannot advance the baseline.
 
+## Keep drafts out of saved notices
+
+A notice board can add a reply editor inside the list after the reader approves a schedule. [Blink](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/third_party/blink/renderer/core/editing/element_inner_text.cc#L204-L210) collects text from child nodes. For a rendered element, [Gecko](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/dom/html/nsGenericHTMLElement.cpp#L3328-L3332) also [walks the descendants](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/dom/base/Range.cpp#L3433-L3452). The list itself can be read-only while a reply inside it is editable.
+
+Check the target at preview and on each visit, before reading `innerText`. If the target is editable or contains an editor or form field, return `needs_review`. Ignore inputs of type `hidden`. Pause the schedule and keep the last successful revision. Choose a narrower selector for the notices before approving another schedule.
+
 ## Implementation checks
 
 Drive a fixture with a ticking clock outside the selected list. Append one row, repeat it, return an empty list, redirect to a sign-in page and exceed the size limit. Check for exactly one change event. Sleep through several intervals, restart the worker during capture and remove a watch during a delayed response. Verify no catch-up burst, stale publication or modification of a user's own tabs.
