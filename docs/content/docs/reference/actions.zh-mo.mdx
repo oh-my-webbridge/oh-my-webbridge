@@ -10,13 +10,16 @@ description: 指令端點、每個瀏覽器動作、選擇器語法與錯誤碼�
 
 ## 請求 [#requests]
 
-| 欄位        | 型別   | 意義                                                                                                            |
-| ----------- | ------ | --------------------------------------------------------------------------------------------------------------- |
-| `session`   | string | 工作階段名稱，由 1 到 96 個字元組成，可用字母（包括 CJK）、數字、`_`、`.` 或 `-`。必填。                        |
-| `action`    | string | 下列表格中的動作名稱。必填。                                                                                    |
-| `args`      | object | 動作引數。預設為 `{}`。                                                                                         |
-| `timeoutMs` | number | 期限，單位為毫秒，範圍 1 到 120000，預設 30000。它涵蓋排隊與執行。其他值（包括 0）會以 `invalid_request` 失敗。 |
-| `browser`   | string | `chrome` 或 `firefox`。省略時，依序使用已綁定到該工作階段的瀏覽器、唯一已連線的瀏覽器，或 Chrome。              |
+| 欄位        | 型別   | 意義                                                                                                               |
+| ----------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
+| `session`   | string | 工作階段名稱，由 1 到 96 個字元組成，可用字母（包括 CJK）、數字、`_`、`.` 或 `-`。除了 `capabilities` 以外皆必填。 |
+| `action`    | string | 下列表格中的動作名稱。必填。                                                                                       |
+| `args`      | object | 動作引數。預設為 `{}`。                                                                                            |
+| `timeoutMs` | number | 期限，單位為毫秒，範圍 1 到 120000，預設 30000。它涵蓋排隊與執行。其他值（包括 0）會以 `invalid_request` 失敗。    |
+| `browser`   | string | `chrome` 或 `firefox`。一般指令優先使用原有綁定。尚未綁定時優先使用已連線的 Chrome，其次是 Firefox。               |
+| `profile`   | string | [profiles](./cli.mdx#profiles) 列出的設定檔 ID 或別名。                                                            |
+
+查詢[動作與權限](./cli.mdx#capabilities)時可送出 `{"browser":"firefox","action":"capabilities","args":{"action":"wait"}}`。請指定 `browser` 或 `profile`，省略 `session`。這項查詢須單獨送出。
 
 本文是一個 JSON 物件，上限 2 MiB，不可含有未知欄位。名稱與既有綁定重複的工作階段，依 [工作階段與分頁](../sessions.mdx) 的規則路由。
 
@@ -48,6 +51,19 @@ description: 指令端點、每個瀏覽器動作、選擇器語法與錯誤碼�
 ```
 
 頁面動作在工作階段目前的分頁中執行。傳入 `tabId`（或 `tab`），即可操作該工作階段持有的另一個分頁，而不必切換過去。
+
+## 搜尋瀏覽器記錄 [#search-browser-records]
+
+在所選設定檔的擴充功能設定中，逐一開啓要查詢的來源。`search` 支援 `tabs`、`bookmarks`、`history` 與 `downloads`，Chrome 另支援 `reading_list`。
+
+```sh
+omw call reading search '{"query":"orchards","sources":["bookmarks","tabs","history"],"limit":10}'
+omw call reading bookmark_suggestions '{"days":7,"minDays":3}'
+```
+
+用 `host` 指定完整主機名稱。歷史記錄預設涵蓋最近 7 天，最多 90 天。`start` 和 `end` 須為以 `Z` 結尾的 UTC 時間。只計入從 `start` 起至 `end` 之前的造訪。若 `partial` 為真，可從 `sources` 查看各來源的狀態。要讀取下一頁，請在 60 秒內將 `cursor` 設為 `nextCursor` 的值，保留其他引數再送出。
+
+相同網址會合併為一筆結果。縮短的網址會省略 `?` 或 `#` 起的內容。呼叫 `search_detail` 時，傳入該筆記錄的 `source`，並將 `id` 填入 `searchRef`，即可重新核對記錄。書籤建議需要歷史記錄與書籤的存取權。計算造訪天數時以當地日期為準，略過今天和已收藏的網址。
 
 ## 導覽與分頁 [#navigation-and-tabs]
 
