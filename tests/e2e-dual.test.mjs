@@ -49,18 +49,20 @@ test(
       );
 
     const profile = join(dir, "chrome");
-    const context = await chromium.launchPersistentContext(profile, {
-      executablePath: chromeBin,
-      headless: true,
-      ignoreDefaultArgs: ["--disable-extensions"],
-      args: [
-        "--no-sandbox",
-        "--no-proxy-server",
-        ...(process.platform === "darwin" ? ["--disable-gpu"] : []),
-        `--disable-extensions-except=${resolve("dist/extension")}`,
-        `--load-extension=${resolve("dist/extension")}`,
-      ],
-    });
+    const launch = (dir) =>
+      chromium.launchPersistentContext(dir, {
+        executablePath: chromeBin,
+        headless: true,
+        ignoreDefaultArgs: ["--disable-extensions"],
+        args: [
+          "--no-sandbox",
+          "--no-proxy-server",
+          ...(process.platform === "darwin" ? ["--disable-gpu"] : []),
+          `--disable-extensions-except=${resolve("dist/extension")}`,
+          `--load-extension=${resolve("dist/extension")}`,
+        ],
+      });
+    const context = await launch(profile);
     cleanup.push(async () => {
       await Promise.race([
         context.close().catch((error) => t.diagnostic(`close test Chrome: ${String(error)}`)),
@@ -176,6 +178,89 @@ test(
       );
     });
 
+    await step("discover both workers before choosing a session", async () => {
+      const tabsBefore = [
+        context.pages().length,
+        (await firefox.send("browsingContext.getTree", { maxDepth: 0 })).contexts.length,
+      ];
+      for (const browser of ["chrome", "firefox"]) {
+        const query = async (args = {}) => {
+          const reply = await daemon.command({ browser, action: "capabilities", args });
+          assert.equal(reply.status, 200, JSON.stringify(reply.error));
+          assert.equal(reply.result.browser, browser);
+          return reply.result;
+        };
+        const { actions } = await query();
+        const evaluation = await query({ action: "evaluate" });
+        assert.deepEqual(evaluation.args.required, ["code"]);
+        assert.equal(actions.find((row) => row.action === "evaluate").state, evaluation.state);
+        assert.equal(evaluation.batch, true);
+        assert.equal((await query({ action: "screenshot" })).batch, false);
+        assert.equal(
+          (await query({ action: "cdp" })).state,
+          browser === "chrome" ? "available" : "unsupported",
+        );
+        assert.equal((await query({ action: "missing_action" })).state, "unsupported");
+        assert.equal((await query({ action: "close_tab" })).scope, "owned_tab");
+        assert.equal((await query({ action: "navigate" })).args.required, undefined);
+        const network = await query({ action: "network" });
+        assert.deepEqual(
+          network.subcommands.find((s) => s.cmd === "start").permissions,
+          browser === "firefox" ? ["<all_urls>"] : [],
+        );
+        if (browser === "chrome") {
+          assert.equal(
+            (await query({ action: "upload" })).state,
+            (await worker.evaluate(() => chrome.extension.isAllowedFileSchemeAccess()))
+              ? "available"
+              : "needs_permission",
+          );
+        }
+        assert.equal(
+          (await daemon.command({ browser, action: "capabilities", args: { action: "" } })).error
+            .code,
+          "invalid_args",
+        );
+        const { stdout } = await promisify(execFile)(
+          resolve("dist/omw"),
+          ["capabilities", "--browser", browser, "evaluate"],
+          { env: { ...process.env, OMW_HOME: join(dir, "home") } },
+        );
+        assert.deepEqual(JSON.parse(stdout).result, evaluation);
+        if (browser === "firefox") {
+          assert.deepEqual(evaluation.permissions, ["userScripts"]);
+          assert.equal(Object.hasOwn(evaluation.args.properties, "contextId"), false);
+          assert.equal(
+            (await query({ action: "history" })).args.properties.cmd.enum.includes("list"),
+            false,
+          );
+        }
+      }
+      assert.deepEqual(
+        [
+          context.pages().length,
+          (await firefox.send("browsingContext.getTree", { maxDepth: 0 })).contexts.length,
+        ],
+        tabsBefore,
+      );
+    });
+
+    await step("batch rejects discovery before opening a tab", async () => {
+      for (const browser of ["chrome", "firefox"]) {
+        const session = "batch-" + browser;
+        const result = await command(
+          session,
+          "batch",
+          { steps: [{ action: "navigate", args: { url: site.url } }, { action: "capabilities" }] },
+          browser,
+        );
+        assert.equal(result.error.code, "invalid_args");
+        assert.equal(inChrome(site.url), false);
+        assert.equal(await inFirefox(site.url), false);
+        await call(session, "close_session", {}, browser);
+      }
+    });
+
     await step("an explicit browser binds the session to it", async () => {
       await call("fx", "navigate", { url: `${site.url}?fx=1` }, "firefox");
       await opensIn(`${site.url}?fx=1`, "firefox");
@@ -240,5 +325,90 @@ test(
       for (const session of ["solo-firefox", "fx-bound", "cr", "default"])
         await call(session, "close_session");
     });
+
+    await step("closing a task retires its generation in both workers", async () => {
+      const generations = async (browser) =>
+        browser === "chrome"
+          ? worker.evaluate(
+              async () =>
+                (await chrome.storage.session.get("sessions")).sessions?.reuse?.generation,
+            )
+          : firefox.evaluate(
+              popup,
+              'chrome.storage.session.get("sessions").then(s=>s.sessions?.reuse?.generation)',
+            );
+      for (const browser of ["chrome", "firefox"]) {
+        await call("reuse", "list_tabs", {}, browser);
+        const first = await generations(browser);
+        assert.match(first, /^[A-Z2-7]{26}$/u);
+        await call("reuse", "close_session");
+        await call("reuse", "list_tabs", {}, browser);
+        assert.notEqual(await generations(browser), first);
+        await call("reuse", "close_session");
+      }
+    });
+
+    await step(
+      "profile aliases survive a daemon restart with the original Chrome offline",
+      async () => {
+        const cli = async (...args) => {
+          const { stdout } = await promisify(execFile)(resolve("dist/omw"), args, {
+            env: { ...process.env, OMW_HOME: join(dir, "home") },
+          });
+          return JSON.parse(stdout);
+        };
+        const profiles = () => cli("profiles", "list");
+        const first = (await profiles()).find((p) => p.browser === "chrome");
+        assert.ok(first.connected);
+        await cli("profiles", "rename", first.id, "research");
+        const second = await launch(join(dir, "another-chrome"));
+        try {
+          const other = second.serviceWorkers()[0] ?? (await second.waitForEvent("serviceworker"));
+          await other.evaluate(
+            (token) => chrome.storage.local.set({ token, paused: false }),
+            daemon.token,
+          );
+          await browsersAre(["chrome", "chrome", "firefox"], "two Chrome profiles");
+          const otherProfile = (await profiles()).find(
+            (p) => p.browser === "chrome" && p.id !== first.id,
+          );
+          await assert.rejects(cli("profiles", "rename", otherProfile.id, "research"));
+          assert.equal((await command("unbound", "list_tabs")).error.code, "ambiguous_profile");
+          assert.equal((await daemon.get("/json/list")).status, 409);
+          assert.equal(
+            (await cli("capabilities", "--profile", "research", "evaluate")).result.state,
+            "available",
+          );
+          const url = site.url + "?paired=1";
+          await cli("call", "--profile", "research", "paired", "navigate", JSON.stringify({ url }));
+          await opensIn(url, "chrome");
+          assert.equal(
+            second.pages().some((page) => page.url() === url),
+            false,
+          );
+          const conflict = await daemon.command({
+            session: "paired",
+            profile: otherProfile.id,
+            action: "list_tabs",
+          });
+          assert.equal(conflict.error.code, "session_profile");
+          await cli("profiles", "rename", first.id, "papers");
+          await cli("profiles", "rename", otherProfile.id, "research");
+          await pauseChrome(true);
+          await browsersAre(["chrome", "firefox"], "original profile offline");
+          await daemon.stop();
+          await daemon.start();
+          await browsersAre(["chrome", "firefox"], "restarted daemon");
+          assert.equal((await command("paired", "list_tabs")).error.code, "browser_offline");
+          assert.equal((await profiles()).find((p) => p.alias === "papers").id, first.id);
+          await pauseChrome(false);
+          await browsersAre(["chrome", "chrome", "firefox"], "original profile returned");
+          assert.equal((await call("paired", "list_tabs")).tabs.length, 1);
+          await call("paired", "close_session");
+        } finally {
+          await second.close();
+        }
+      },
+    );
   },
 );
