@@ -98,6 +98,22 @@ type fileInput struct {
 	Links  []struct{ BookmarkID, URL string }
 }
 
+func localFileURL(raw string) *url.URL {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "file" || u.Host != "" || u.User != nil || u.Opaque != "" || u.ForceQuery || u.RawQuery != "" {
+		return nil
+	}
+	if !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(u.Path, "//") || !utf8.ValidString(u.Path) || strings.ContainsRune(u.Path, 0) {
+		return nil
+	}
+	// Parse keeps noncanonical input in RawPath. EscapedPath can rebuild it
+	// from Path and lose a separator introduced during decoding.
+	if u.RawPath != "" && strings.Count(u.RawPath, "/") != strings.Count(u.Path, "/") {
+		return nil
+	}
+	return u
+}
+
 func inspectFiles(ctx context.Context, input fileInput) (*fileScan, error) {
 	source, err := openDirectory(input.Source)
 	if err != nil {
@@ -116,8 +132,7 @@ func inspectFiles(ctx context.Context, input fileInput) (*fileScan, error) {
 			return nil, err
 		}
 		item := localItem{BookmarkID: link.BookmarkID, Status: "unsupported", Candidates: []localMatch{}}
-		u, err := url.Parse(link.URL)
-		if err == nil && u.Scheme == "file" && u.Host == "" && u.User == nil && !u.ForceQuery && u.RawQuery == "" && u.Opaque == "" && strings.HasPrefix(u.Path, "/") && !strings.HasPrefix(u.Path, "//") && utf8.ValidString(u.Path) {
+		if u := localFileURL(link.URL); u != nil {
 			_, item.Status = source.file(u.Path)
 			if item.Status == "missing" {
 				item.old = u

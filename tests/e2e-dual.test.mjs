@@ -1553,19 +1553,22 @@ test(
           const root = await realpath(dir);
           const source = join(root, "old-" + browser);
           const search = join(root, "archive-" + browser);
-          const name = "手册 版本.pdf";
+          const name = "手册 100% #1 %2F.pdf";
           await mkdir(source);
           for (const version of ["A", "B"]) {
             await mkdir(join(search, version), { recursive: true });
             await writeFile(join(search, version, name), version);
           }
-          const old = pathToFileURL(join(source, name)).href + "#page=7";
+          const fragment = "#page=7&part=one%2Ftwo%20%23x";
+          const old = pathToFileURL(join(source, name)).href + fragment;
+          const encoded = pathToFileURL(source).href + "%2F" + encodeURIComponent(name);
           const api = browser === "chrome" ? "chrome" : "browser";
           const { folderId, id } = await ui.evaluate(`(async()=>{
  const b=${api}.bookmarks;
  const root=(await b.getTree())[0].children.find(n=>!n.unmodifiable&&!n.url);
  const folder=await b.create({parentId:root.id,title:"Library"});
  const link=await b.create({parentId:folder.id,title:"Manual",url:${JSON.stringify(old)}});
+ await b.create({parentId:folder.id,title:"Encoded separator",url:${JSON.stringify(encoded)}});
  return {folderId:folder.id,id:link.id};
  })()`);
           const saved = () =>
@@ -1587,6 +1590,9 @@ test(
             assert.equal(JSON.stringify(report).includes("file:"), false);
             assert.equal(JSON.stringify(report).includes(root), false);
             assert.equal(report.partial, false);
+            assert.equal(report.items.length, 2);
+            assert.equal(report.items[1].status, "unsupported");
+            assert.deepEqual(report.items[1].candidates, []);
             const item = report.items[0];
             assert.equal(item.status, "missing");
             assert.equal(item.candidates.length, 2);
@@ -1626,9 +1632,7 @@ test(
           assert.equal(result.opened, false);
           const target = await saved();
           assert.ok(
-            ["A", "B"].some(
-              (v) => target === pathToFileURL(join(search, v, name)).href + "#page=7",
-            ),
+            ["A", "B"].some((v) => target === pathToFileURL(join(search, v, name)).href + fragment),
           );
           await reject(last, "stale_preview");
           await ui.toggle("localFiles", false);

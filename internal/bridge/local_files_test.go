@@ -60,3 +60,25 @@ func TestInspectFiles(t *testing.T) {
 		t.Fatal("source directory replaced")
 	}
 }
+
+func TestLocalFileURLSegments(t *testing.T) {
+	for _, raw := range []string{
+		"file:///books/one%2Ftwo.pdf",
+		"file:///books/one%2ftwo.pdf",
+		"file:///books/reading list%2Fone.pdf",
+		"file:///books/手冊%2Fone.pdf",
+		"file:///books/one%00two.pdf",
+		"file:///books/%FF.pdf",
+		"file:///books/index.pdf?revision=1",
+		"file://archive/books/index.pdf",
+	} {
+		if localFileURL(raw) != nil {
+			t.Errorf("expected unsupported file URL %q", raw)
+		}
+	}
+	const literal = "file:///books/one%252Ftwo%20%23.pdf#page=7&part=one%2Ftwo"
+	u := localFileURL(literal)
+	if u == nil || u.Path != "/books/one%2Ftwo #.pdf" || u.String() != literal {
+		t.Fatal("literal percent sequence or fragment changed")
+	}
+}

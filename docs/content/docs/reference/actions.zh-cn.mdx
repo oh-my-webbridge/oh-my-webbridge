@@ -169,6 +169,22 @@ omw call layout diagnose '{"selector":"#buy","marker":"h1","checks":["layout","s
 
 SDK 的 `compareDiagnostics` 会核对页面网址、两个选择器、标记文字与语系。若标记被隐藏，会返回 `marker_missing`。响应只包含识别数据的哈希值，省略标记文字。
 
+## 修复本机文件书签 [#repair-a-local-file-bookmark]
+
+在 macOS 或 Linux 上，请在设置中打开书签访问、编辑与本机文件检查功能。将书签文件夹 ID 传给 `prepare`。在设置中填入原始目录和要搜索的目录，确认后再调用 `inspect`。
+
+```sh
+omw call manuals local_bookmarks '{"cmd":"prepare","folderId":"FOLDER_ID"}'
+omw call manuals local_bookmarks '{"cmd":"inspect","inspectionId":"REVIEW_ID"}'
+omw call manuals local_bookmarks '{"cmd":"selection","inspectionId":"REVIEW_ID"}'
+omw call manuals local_bookmarks '{"cmd":"preview","inspectionId":"REVIEW_ID","bookmarkId":"BOOKMARK_ID","candidateId":"FILE_ID"}'
+omw call manuals local_bookmarks '{"cmd":"apply","inspectionId":"REVIEW_ID","bookmarkId":"BOOKMARK_ID","candidateId":"FILE_ID"}'
+```
+
+同一次检查请沿用 `prepare` 返回的 `inspectionId`。在设置中选择文件，再调用 `selection`，将取得的两个 ID 传给 `preview`。核对新网址并确认后，调用 `apply`。本次授权有效十分钟。只检查直接存放在所选文件夹中的文件书签，每次最多 100 笔。搜索上限为 5,000 个目录项目，每笔失效书签最多列出五个候选文件。
+
+文件名相同时仍需核对版本。`address_verified` 表示浏览器已保存新网址，并保留书签标题、文件夹与位置。检查期间不会打开文件。若原链接指定了 PDF 页码，新网址会保留该片段。
+
 ## 导航与标签页 [#navigation-and-tabs]
 
 | 动作            | 参数                                                          | 备注                                                                                                                                                                                                        |
