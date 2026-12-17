@@ -1,9 +1,11 @@
 import { actionArgKeys, fail, type Args, type Command, type Budget } from "./protocol.js";
 import { search, detail } from "./search.js";
 import { suggest } from "./suggestions.js";
+import { bookmarks } from "./bookmarks.js";
 
 type Handler = (args: Args, generation: string, budget: Budget) => Promise<object>;
 const handlers = new Map<string, Handler>([
+  ["bookmarks", bookmarks],
   ["search", search],
   ["search_detail", detail],
   ["bookmark_suggestions", suggest],

@@ -298,6 +298,7 @@ function enqueue(request: Request, connection: WebSocket, execute: Bridge["execu
       }
       const result = await execute(request.command, {
         generation: request.generation,
+        stage: request.stage,
         signal: abort.signal,
         check,
         deadline: request.deadline,

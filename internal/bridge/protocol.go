@@ -18,6 +18,7 @@ type Command struct {
 	Profile   string `json:"profile,omitempty"`
 	target    *link
 	expected  string
+	stage     string
 	Args      json.RawMessage `json:"args,omitempty"`
 	TimeoutMS int             `json:"timeoutMs,omitempty"`
 }
@@ -52,6 +53,7 @@ type Packet struct {
 	Sessions         []string          `json:"sessions,omitempty"`
 	Generations      map[string]string `json:"generations,omitempty"`
 	Generation       string            `json:"generation,omitempty"`
+	Stage            string            `json:"stage,omitempty"`
 	FiltersSHA256    string            `json:"filtersSha256,omitempty"`
 	Adblock          *bool             `json:"adblock,omitempty"`
 	// Channel in the daemon's hello on an unencrypted connection is the

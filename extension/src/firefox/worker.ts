@@ -1,5 +1,6 @@
 import { capabilities } from "../capabilities.js";
 import { personalAction } from "../personal.js";
+import { watchBookmarkRecovery } from "../bookmarks.js";
 import {
   actionFinished,
   actionStarted,
@@ -122,6 +123,7 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 startIndicator();
 startReleaseCheck();
 startActivity(paintFirefox);
+watchBookmarkRecovery();
 startBridge({
   hello,
   execute: tracked,

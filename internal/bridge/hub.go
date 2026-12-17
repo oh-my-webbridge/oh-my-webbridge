@@ -758,7 +758,7 @@ func (h *Hub) call(ctx context.Context, cmd Command, reserve bool, pick func() (
 	// A binding that bind made is saved before its command is sent.
 	h.save()
 	deadline, _ := ctx.Deadline()
-	if err := l.send(ctx, Packet{Type: "request", ID: id, Command: &cmd, Generation: generation, Deadline: deadline.UnixMilli()}); err != nil {
+	if err := l.send(ctx, Packet{Type: "request", ID: id, Command: &cmd, Generation: generation, Stage: cmd.stage, Deadline: deadline.UnixMilli()}); err != nil {
 		return nil, err
 	}
 	select {

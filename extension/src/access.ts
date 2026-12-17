@@ -2,7 +2,7 @@ import type { MessageKey } from "./i18n.js";
 
 export const sources = ["tabs", "bookmarks", "history", "downloads", "reading_list"] as const;
 export type Source = (typeof sources)[number];
-export type Grant = Source | "suggestions";
+export type Grant = Source | "suggestions" | "editBookmarks" | "syncBookmarks";
 export type Access = "disabled" | "available" | "needs_permission" | "unsupported";
 export const labels: Record<Grant, MessageKey> = {
   tabs: "searchTabs",
@@ -11,6 +11,8 @@ export const labels: Record<Grant, MessageKey> = {
   downloads: "searchDownloads",
   reading_list: "searchList",
   suggestions: "suggestBookmarks",
+  editBookmarks: "editBookmarks",
+  syncBookmarks: "syncBookmarks",
 };
 export const permissions: Partial<Record<Grant, "history" | "bookmarks" | "readingList">> = {
   bookmarks: "bookmarks",

@@ -3,6 +3,27 @@ export type JsonObject = { [key: string]: Json };
 
 export type Args = {
   action?: string;
+  id?: string;
+  parentId?: string;
+  foldersOnly?: boolean;
+  fullUrls?: boolean;
+  paths?: boolean;
+  depth?: number;
+  previewId?: string;
+  peerProfile?: string;
+  peerFolderId?: string;
+  pairId?: string;
+  revision?: string;
+  decisions?: Record<string, "first" | "second">;
+  edits?: {
+    op: "create" | "rename" | "update" | "move" | "remove";
+    id?: string;
+    parentId?: string;
+    index?: number;
+    title?: string;
+    url?: string;
+    suggestionRef?: string;
+  }[];
   sources?: string[];
   source?: string;
   limit?: number;
@@ -112,6 +133,7 @@ export type Request = {
   command: Command;
   deadline: number;
   generation?: string;
+  stage?: string;
 };
 // signal aborts when the request reaches its deadline or is cancelled. deadline
 // is the request deadline in epoch milliseconds.
@@ -120,6 +142,7 @@ export type Budget = {
   check: () => void;
   deadline: number;
   generation?: string;
+  stage?: string;
 };
 export type Fault = { code: string; message: string };
 export function fail(code: string, message: string): never {
@@ -151,6 +174,26 @@ const selectorOnlyArgs = [...tabTargetArgs, "selector"] as const;
 const zenArgKeys = ["images", "fonts", "css", "javascript"] as const;
 
 export const actionArgKeys: Record<string, readonly string[]> = {
+  bookmarks: [
+    "cmd",
+    "id",
+    "parentId",
+    "foldersOnly",
+    "limit",
+    "cursor",
+    "paths",
+    "fullUrls",
+    "query",
+    "depth",
+    "previewId",
+    "peerProfile",
+    "peerFolderId",
+    "pairId",
+    "revision",
+    "decisions",
+    "offset",
+    "edits",
+  ],
   search: ["query", "sources", "limit", "cursor", "host", "start", "end"],
   search_detail: ["source", "searchRef"],
   bookmark_suggestions: ["days", "minDays", "limit", "excludeHosts"],
@@ -372,6 +415,25 @@ function integerIn(value: number | undefined, min: number, max: number): value i
   return Number.isInteger(value) && numberIn(value, min, max);
 }
 export const subcommands = {
+  bookmarks: [
+    "roots",
+    "children",
+    "get",
+    "tree",
+    "recent",
+    "search",
+    "stats",
+    "duplicates",
+    "sync_preview",
+    "sync_apply",
+    "sync_status",
+    "sync_cancel",
+    "sync_forget",
+    "preview",
+    "apply",
+    "status",
+    "cancel",
+  ],
   console: ["start", "list", "clear", "stop"],
   network: ["start", "stop", "list", "detail"],
   frame: ["list", "main"],
@@ -656,6 +718,7 @@ export function idleWindow(idle: Args["idle"]): number | undefined {
   return idle;
 }
 export const separateBatchActions = [
+  "bookmarks",
   "search",
   "search_detail",
   "bookmark_suggestions",

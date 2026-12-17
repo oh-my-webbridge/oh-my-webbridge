@@ -7,7 +7,7 @@ const selected = new Map<
   string,
   { url: string; generation: string; revision: number; expires: number }
 >();
-async function permitted() {
+export async function suggestionsAllowed() {
   return (
     (await access("suggestions")) === "available" &&
     (await access("history")) === "available" &&
@@ -38,7 +38,7 @@ export async function suggestionURL(ref: string, generation: string) {
     !entry ||
     entry.generation !== generation ||
     entry.expires <= Date.now() ||
-    !(await permitted())
+    !(await suggestionsAllowed())
   )
     fail("stale_result", "select a current suggestion");
   const saved = await savedAddresses();
@@ -58,7 +58,7 @@ export async function suggest(args: Args, generation: string, budget: Budget) {
     minDays = integer(args.minDays, Math.min(3, days), days),
     limit = integer(args.limit, 10, 20);
   const revision = accessEpoch();
-  if (!(await permitted()))
+  if (!(await suggestionsAllowed()))
     fail("search_unavailable", "enable suggestions, history and bookmarks in this profile");
   const today = new Date();
   const endTime = today.setHours(0, 0, 0, 0);
@@ -104,7 +104,7 @@ export async function suggest(args: Args, generation: string, budget: Budget) {
     }
     if (dates.size >= minDays) rows.push({ url: url.href, days: dates.size, latest });
   }
-  if (!(await permitted()) || revision !== accessEpoch())
+  if (!(await suggestionsAllowed()) || revision !== accessEpoch())
     fail("search_unavailable", "permissions changed during scan");
   budget.check();
   rows.sort((a, b) => b.days - a.days || b.latest - a.latest || a.url.localeCompare(b.url));
