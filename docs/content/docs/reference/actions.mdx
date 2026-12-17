@@ -187,6 +187,8 @@ omw call layout diagnose '{"selector":"#buy","marker":"h1","checks":["layout","s
 
 `viewportFraction` measures how much of the bounding rectangle is inside the frame viewport. `visibleFraction` also accounts for visibility and clipping by ancestors. Check `clippedBy` for the affected ancestors. Each point in `samples` reports the hit element’s tag. If `within` is false, the target and its descendants missed that point. Even a transparent overlay can receive the hit.
 
+`transformed` covers `transform`, `translate`, `rotate` and `scale` on the target or its ancestors. For a scaled HTML container, OMW adjusts the clipping edges in each direction before testing points. On rotated or skewed content, the fractions describe bounding rectangles and can overestimate the visible area.
+
 `compareDiagnostics` in the SDK checks the page URL, both selectors, the marker text and the locale. A hidden marker yields `marker_missing`. The response includes a digest of the marker identity and omits the text.
 
 ## Navigation and tabs

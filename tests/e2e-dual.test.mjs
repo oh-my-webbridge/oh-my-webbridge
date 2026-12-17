@@ -2079,6 +2079,7 @@ test(
           assert.equal(row.performance.state, "observed");
           assert.equal(row.styles.display, "inline-block");
           assert.equal(row.layout.viewportFraction, 1);
+          assert.equal(row.layout.transformed, false);
           assert.equal(row.layout.visibleFraction, view === "narrow" ? 0 : 1);
           if (view === "narrow") assert.deepEqual(row.layout.clippedBy, ["section"]);
           else
@@ -2098,6 +2099,15 @@ test(
           const inside = await read("diagnose", { selector: "#inside" });
           assert.equal(inside.layout.hidden, true);
           assert.deepEqual(inside.layout.samples, []);
+          const coupon = await read("diagnose", { selector: "#coupon" });
+          assert.equal(coupon.layout.transformed, true);
+          assert.equal(coupon.layout.rect.width, 60);
+          assert.equal(coupon.layout.rect.height, 36);
+          assert.equal(coupon.layout.viewportFraction, 1);
+          assert.equal(coupon.layout.visibleFraction, 0.25);
+          assert.deepEqual(coupon.layout.clippedBy, ["div"]);
+          assert.equal(coupon.layout.samples.length, 3);
+          assert.ok(coupon.layout.samples.every((point) => point.within));
           const field = await read("diagnose", { selector: "input" });
           assert.equal(field.accessibility.hasName, false);
           assert.equal(compareDiagnostics(field, field).reason, "marker_missing");

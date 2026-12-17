@@ -57,18 +57,30 @@ export function diagnose(
     let transformed = false;
     for (let node: Element | null = element; node; node = node.parentElement) {
       const css = getComputedStyle(node);
-      if (css.transform !== "none") transformed = true;
+      if (
+        css.transform !== "none" ||
+        css.translate !== "none" ||
+        css.rotate !== "none" ||
+        css.scale !== "none"
+      )
+        transformed = true;
       if (node === element || (css.overflowX === "visible" && css.overflowY === "visible"))
         continue;
       const box = node.getBoundingClientRect();
+      // Client dimensions use layout coordinates. Project the inner edges
+      // into the frame viewport before intersecting with the target rect.
+      const scaleX =
+        node instanceof HTMLElement && node.offsetWidth ? box.width / node.offsetWidth : 1;
+      const scaleY =
+        node instanceof HTMLElement && node.offsetHeight ? box.height / node.offsetHeight : 1;
       const previous = fraction();
       if (css.overflowX !== "visible") {
-        left = Math.max(left, box.left + node.clientLeft);
-        right = Math.min(right, box.left + node.clientLeft + node.clientWidth);
+        left = Math.max(left, box.left + node.clientLeft * scaleX);
+        right = Math.min(right, box.left + (node.clientLeft + node.clientWidth) * scaleX);
       }
       if (css.overflowY !== "visible") {
-        top = Math.max(top, box.top + node.clientTop);
-        bottom = Math.min(bottom, box.top + node.clientTop + node.clientHeight);
+        top = Math.max(top, box.top + node.clientTop * scaleY);
+        bottom = Math.min(bottom, box.top + (node.clientTop + node.clientHeight) * scaleY);
       }
       if (fraction() < previous && clippedBy.length < 16) clippedBy.push(node.localName);
     }

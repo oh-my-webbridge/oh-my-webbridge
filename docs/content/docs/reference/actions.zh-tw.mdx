@@ -187,6 +187,8 @@ omw call layout diagnose '{"selector":"#buy","marker":"h1","checks":["layout","s
 
 `viewportFraction` 表示元素的外框有多少位於框架的可見範圍內。`visibleFraction` 另計入元素的可見狀態與上層元素的裁切範圍。`clippedBy` 列出造成裁切的上層元素。`samples` 會列出各取樣點命中的元素標籤。若 `within` 為 `false`，該點就沒有命中目標或其子元素。透明的遮罩也可能接收到點擊。
 
+目標或上層元素使用 `transform`、`translate`、`rotate` 或 `scale` 時，`transformed` 會是 `true`。若 HTML 容器經過縮放，OMW 會先依照水平與垂直方向的縮放比例調整裁切邊界，再檢查各取樣點。若內容經過旋轉或傾斜，以矩形外框計算的比例可能高於實際可見比例。
+
 SDK 的 `compareDiagnostics` 會核對頁面網址、兩個選擇器、標記文字與語系。若標記被隱藏，會回傳 `marker_missing`。回應只包含識別資料的雜湊值，省略標記文字。
 
 ## 導覽與分頁 [#navigation-and-tabs]
