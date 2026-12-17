@@ -2,8 +2,8 @@
 "oh-my-webbridge": minor
 ---
 
-# Choose a paired browser profile
+# Keep a task with its browser profile
 
-Run `omw profiles list` and `omw profiles rename ID research`, then select it with `omw call --profile research reading list_tabs`. A session follows the pairing across renames and reconnects. Closing it retires its generation. ([#128](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/128))
+A task stays with the same profile across restarts and renames. If only another profile reconnects, the task stays offline. Pick a profile by name or ID with `--profile`.
 
-Paired profiles use version 2 of `bindings.json`. For an unresolved browser-only session, run `omw profiles bind ID SESSION` with a connected profile that reported the session. Use a separate `OMW_HOME` for older daemons.
+The daemon now writes version 2 of `bindings.json`. To assign an older session to a connected profile that reported it, run `omw profiles bind ID SESSION`. Run older daemons with a separate `OMW_HOME`. ([#128](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/128))
