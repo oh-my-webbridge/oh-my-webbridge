@@ -61,6 +61,36 @@ func TestFolderComparison(t *testing.T) {
 		t.Fatal("accepted a partial readback")
 	}
 }
+func TestSyncBookmarkTitleAndURL(t *testing.T) {
+	views := [2]folderView{sampleFolder("a", "A"), sampleFolder("b", "A")}
+	matches, err := agreement(views)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair := folderPair{Matches: matches}
+	views[1].Links[0].Title = "New chapter"
+	views[1].Links[0].URL = "https://example.org/chapter#opening"
+	changed := views[1].Links[0]
+	check := func(decisions map[string]string) {
+		t.Helper()
+		plan, err := compareFolders(pair, views, decisions)
+		if err != nil || len(plan.conflicts) != 0 || len(plan.edits[0]) != 1 || len(plan.edits[1]) != 0 {
+			t.Fatalf("expected one edit on the first side: %v %+v", err, plan)
+		}
+		edit := plan.edits[0][0]
+		if edit["op"] != "update" || edit["id"] != "aA" || edit["title"] != changed.Title || edit["url"] != changed.URL {
+			t.Fatalf("incomplete update: %v", edit)
+		}
+	}
+	check(nil)
+	views[0].Links[0].Title = "Other chapter"
+	plan, err := compareFolders(pair, views, nil)
+	if err != nil || len(plan.conflicts) != 1 || plan.conflicts[0].Reason != "different_values" {
+		t.Fatalf("expected a decision: %v %+v", err, plan)
+	}
+	check(map[string]string{"aA": "second"})
+}
+
 func TestDuplicateAndReorderedBookmarks(t *testing.T) {
 	views := [2]folderView{sampleFolder("a", "A", "B"), sampleFolder("b", "B", "A")}
 	plan, err := compareFolders(folderPair{}, views, nil)

@@ -43,11 +43,15 @@ export function accessEpoch(): number {
   return epoch;
 }
 
-async function read(source: Source, query: Query): Promise<{ status: Status; rows: RecordRow[] }> {
+async function read(
+  source: Source,
+  query: Query,
+  budget: Budget,
+): Promise<{ status: Status; rows: RecordRow[] }> {
   const permission = await access(source);
   if (permission !== "available") return { rows: [], status: permission };
   try {
-    return await collect(source, query);
+    return await collect(source, query, budget);
   } catch {
     return { rows: [], status: "failed" };
   }
@@ -129,7 +133,7 @@ export async function search(args: Args, generation: string, budget: Budget) {
     offset = hit.cursors.get(cursor)!;
   } else {
     const results = await Promise.all(
-      selected.map(async (source) => ({ source, ...(await read(source, query)) })),
+      selected.map(async (source) => ({ source, ...(await read(source, query, budget)) })),
     );
     budget.check();
     const statuses: Snapshot["statuses"] = {};
@@ -194,7 +198,7 @@ export async function resolveResult(
     if (snapshot.generation !== generation || snapshot.expires <= Date.now()) continue;
     const match = snapshot.groups.flat().find((row) => row.source === source && row.ref === ref);
     if (!match) continue;
-    const { rows } = await read(match.source, snapshot.query);
+    const { rows } = await read(match.source, snapshot.query, budget);
     budget.check();
     const current = rows.find(
       (r) =>

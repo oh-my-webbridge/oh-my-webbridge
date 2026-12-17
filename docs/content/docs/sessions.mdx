@@ -32,7 +32,9 @@ A session starts with its first command. Its name is 1 to 96 letters (including 
 
 ## A session stays in one browser
 
-A session's first command decides the browser it stays in: the browser named by `browser`, the only connected browser, or Chrome when both are connected. Later commands for that session go there, even after the other browser connects. `close_session` removes the binding. A command that asks for the other browser fails with `session_browser`.
+The first dispatch binds the session to the selected profile. Use `--profile ID` to choose a [pairing](./reference/cli.mdx#profiles) or `--browser firefox` to choose a browser. Without an explicit choice, an unbound session prefers Chrome when connected. If the chosen browser has multiple profiles online, the daemon returns `ambiguous_profile`.
+
+Later calls follow the same pairing after renames and restarts. A different profile returns `session_profile`, a different browser returns `session_browser`, and a disconnected owner returns `browser_offline`. A successful `close_session` releases the binding. Reusing the name starts a new session.
 
 ## Commands run in arrival order
 

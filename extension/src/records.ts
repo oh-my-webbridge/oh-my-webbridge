@@ -1,4 +1,4 @@
-import { fail, type Args } from "./protocol.js";
+import { fail, type Args, type Budget } from "./protocol.js";
 import type { Source } from "./access.js";
 
 export type RecordRow = {
@@ -58,7 +58,7 @@ export function queryOf(args: Args): Query {
   return { query, host, start, end };
 }
 
-export async function collect(source: Source, q: Query) {
+export async function collect(source: Source, q: Query, budget: Budget, limit = 200) {
   const rows: RecordRow[] = [];
   let limited = false;
   function add(
@@ -94,8 +94,8 @@ export async function collect(source: Source, q: Query) {
     });
   }
   function bounded<T>(items: T[]) {
-    if (items.length > 200) limited = true;
-    return items.slice(0, 200);
+    if (items.length > limit) limited = true;
+    return items.slice(0, limit);
   }
   switch (source) {
     case "tabs":
@@ -119,15 +119,39 @@ export async function collect(source: Source, q: Query) {
         startTime = q.start ?? endTime - 7 * 86400000;
       if (startTime >= endTime || endTime - startTime > 90 * 86400000)
         return { rows, status: "unsupported_filter" as const };
+      const inRange = (time?: number): time is number =>
+        time !== undefined && time >= startTime && time < endTime;
+      let remaining = 5000;
       for (const h of bounded(
-        await chrome.history.search({ text: q.query, startTime, endTime, maxResults: 201 }),
-      ))
-        add(h.id, h.url, h.title, { time: h.lastVisitTime });
+        await chrome.history.search({ text: q.query, startTime, endTime, maxResults: limit + 1 }),
+      )) {
+        if (inRange(h.lastVisitTime)) {
+          add(h.id, h.url, h.title, { time: h.lastVisitTime });
+          continue;
+        }
+        // lastVisitTime covers the URL's entire history, including later visits.
+        const url = destination(h.url);
+        if (!url || (q.host && q.host !== url.hostname)) continue;
+        if (!remaining) {
+          limited = true;
+          continue;
+        }
+        budget.check();
+        const visits = await chrome.history.getVisits({ url: url.href });
+        if (visits.length > remaining) limited = true;
+        let latest: number | undefined;
+        for (const { visitTime } of visits.slice(0, remaining)) {
+          remaining--;
+          if (inRange(visitTime) && (latest === undefined || visitTime > latest))
+            latest = visitTime;
+        }
+        if (latest !== undefined) add(h.id, h.url, h.title, { time: latest });
+      }
       break;
     }
     case "downloads":
       for (const d of bounded(
-        await chrome.downloads.search({ limit: 201, orderBy: ["-startTime"] }),
+        await chrome.downloads.search({ limit: limit + 1, orderBy: ["-startTime"] }),
       )) {
         if (!d.incognito)
           add(d.id, d.url, d.filename.split(/[\\/]/u).at(-1), {

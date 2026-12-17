@@ -38,7 +38,7 @@ export function project(options: Pick<Args, "type" | "selector" | "external">): 
     { id: number; headers: JsonObject[]; spans: JsonObject[] }
   >();
   const address = (value: string | null) => {
-    if (!value || value.length > 8192 || !URL.canParse(value, document.baseURI)) return;
+    if (value === null || value.length > 8192 || !URL.canParse(value, document.baseURI)) return;
     const url = new URL(value, document.baseURI);
     if ((url.protocol === "https:" || url.protocol === "http:") && !url.password && !url.username)
       return url;
@@ -62,6 +62,8 @@ export function project(options: Pick<Args, "type" | "selector" | "external">): 
     }
   };
   const label = (e: Element) => (e.textContent ?? "").trim();
+  const relation = (link: HTMLLinkElement, name: string) =>
+    Array.from(link.relList).some((token) => token.toLowerCase() === name);
   if (options.type === "selection") {
     const selection = document.getSelection();
     if (!selection || selection.rangeCount !== 1 || selection.isCollapsed)
@@ -116,7 +118,7 @@ export function project(options: Pick<Args, "type" | "selector" | "external">): 
         )
           append({ field: source, source, value: node.content });
       }
-      if (node instanceof HTMLLinkElement && node.relList.contains("canonical")) {
+      if (node instanceof HTMLLinkElement && relation(node, "canonical")) {
         const canonical = address(node.getAttribute("href"));
         if (canonical) append({ field: "url", source: "canonical", value: canonical.href });
       }
@@ -124,8 +126,10 @@ export function project(options: Pick<Args, "type" | "selector" | "external">): 
     if (
       options.type === "feeds" &&
       node instanceof HTMLLinkElement &&
-      node.relList.contains("alternate") &&
-      ["application/rss+xml", "application/atom+xml", "application/feed+json"].includes(node.type)
+      relation(node, "alternate") &&
+      ["application/rss+xml", "application/atom+xml", "application/feed+json"].includes(
+        node.type.trim().toLowerCase(),
+      )
     ) {
       const target = address(node.getAttribute("href"));
       if (target)
@@ -159,7 +163,7 @@ export function project(options: Pick<Args, "type" | "selector" | "external">): 
         append({ text: label(node), href: href.href, heading });
     }
     if (options.type === "images" && node instanceof HTMLImageElement) {
-      const src = address(node.currentSrc || node.getAttribute("src"));
+      const src = address(node.currentSrc || node.getAttribute("src") || null);
       if (src && (!options.external || src.origin !== location.origin))
         append({
           alt: node.getAttribute("alt"),
