@@ -156,6 +156,8 @@ omw call research extract '{"type":"citation","selector":"head"}'
 
 将第一页的 `nextCursor` 填入 `cursor`，在一分钟内单独发送这个参数。每页的 JSON 上限为 64 KiB。读取后续页面时会沿用第一次提取的记录。若要查看网页上的新内容，请重新提取。切换框架、前往其他页面或重新提取后，原来的 `cursor` 会失效。若 `complete` 为 `false` 且 `nextCursor` 为 `null`，请查看 `warnings` 并缩小范围。
 
+提取 `tables` 时，每笔记录对应一个 `<tr>`。`headers` 保留先前的表头，`spans` 列出从前面的 `<tr>` 延伸至此的 `<th>` 和 `<td>`。换页时也会保留这些数据。当 `row` 达到 `until` 或进入另一个 `thead`、`tbody` 或 `tfoot` 时，该项目便会从 `spans` 中移除。`rowSpan: 0` 表示延伸至目前区段的末尾。
+
 其他类型包括 `outline`、`images`、`code_blocks`、`selection`、`metadata`、`feeds`、`structured_data` 与 `article`。选取的文字必须完全位于指定元素内，且不能包含可编辑字段。
 
 ## 导航与标签页 [#navigation-and-tabs]

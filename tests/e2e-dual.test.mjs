@@ -1823,6 +1823,25 @@ test(
         assert.equal(more.items[0].headers[0].cells[0].text, "Tree");
         assert.equal(more.items[1].tableId, 1);
         assert.equal(more.items[0].cells[0].text, "");
+        const sections = await extract({ selector: "#sections", type: "tables", limit: 2 });
+        const middle = await extract({ cursor: sections.nextCursor });
+        const end = await extract({ cursor: middle.nextCursor });
+        assert.deepEqual(middle.items[1].spans, []);
+        assert.deepEqual(
+          middle.items[0].spans.map((s) => [s.cell.text, s.cell.rowSpan, s.row, s.until]),
+          [
+            ["North", 0, 1, 3],
+            ["Apple", 8, 1, 3],
+          ],
+        );
+        assert.deepEqual(
+          end.items[0].spans.map((s) => s.cell.text),
+          ["South"],
+        );
+        assert.equal(end.items[1].group, "tfoot");
+        assert.deepEqual(end.items[1].spans, []);
+        assert.equal(end.items[1].headers[0].cells[0].text, "Area");
+        assert.equal(end.complete, true);
         const huge = await extract({ selector: "#big", type: "tables" });
         assert.equal(huge.complete, false);
         assert.equal(huge.nextCursor, null);

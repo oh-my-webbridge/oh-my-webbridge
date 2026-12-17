@@ -154,6 +154,8 @@ omw call research extract '{"type":"citation","selector":"head"}'
 
 Read `nextCursor` from the first page. Send it alone as `cursor` within one minute. Each page contains up to 64 KiB of JSON. The cursor reads a saved copy of the records, so edits to the page appear on the next fresh extraction. Changing frames, navigating or starting another extraction invalidates the cursor. If `complete` is false and `nextCursor` is null, check `warnings` and choose a smaller section.
 
+For `tables`, each row lists the `headers` and `spans` carried over from earlier rows. A span ends before the row numbered `until` and stays within the same row group, even across pages. A cell with `rowSpan: 0` covers the rest of its group.
+
 Other types include `outline`, `images`, `code_blocks`, `selection`, `metadata`, `feeds`, `structured_data` and `article`. A selection must lie inside the chosen root and outside editable fields.
 
 ## Navigation and tabs
