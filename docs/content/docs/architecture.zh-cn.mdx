@@ -23,7 +23,7 @@ oh-my-webbridge 由两个进程组成。daemon `omw` 是 Go 二进制文件，�
 daemon 保存的状态，不会随浏览器窗口关闭而消失。
 
 - 验证：除了 `GET /ping`、`POST /pair` 与加密的扩展程序连接（其交握证明持有 token），每个请求都在这里以 token 检查。
-- 路由：每个浏览器保留一条连接，并把每个命令送往 Chrome 或 Firefox。
+- 路由：每个已连接的浏览器个人资料各自与 daemon 保持一条连接。
 - 并行与期限：daemon 决定是否受理请求，套用超时，并在达到上限时响应 `busy`。
 - 文件：daemon 把屏幕截图与 PDF 写到你指定的路径，并为 Firefox 读取上传文件，因为 Firefox 的扩展程序无法读取本机文件。
 - CDP 前端：`GET /json`、`GET /json/version` 与 `GET /devtools/page/{tab}` 向 CDP 客户端呈现 Chrome 标签页，`omw serve --cdp` 则把 `/devtools/browser` 转送到原生 DevTools 端点。
@@ -47,11 +47,11 @@ Firefox 对部分动作响应 `unsupported`，因为它的扩展程序 API 没�
 
 ## 多浏览器路由 [#multi-browser-routing]
 
-daemon 最多保留一条 Chrome 连接与一条 Firefox 连接，并以 WebSocket 的 Origin 区分两者。扩展程序的 hello 会回报浏览器、浏览器版本，以及扩展程序持有的会话名称。
+daemon 通过 WebSocket 的 Origin 辨识浏览器，再通过加密交握辨识已配对的个人资料。每个个人资料都有 ID 和本机别名。同一个配对只能创建一条连接。
 
-命令可以带 `browser` 字段。会话在第一个命令时绑定到某个浏览器，并维持该绑定，直到 `close_session` 成功。绑定会写入 `bindings.json`，因此 daemon 重新启动后，会话仍会路由回同一个浏览器。下一次 hello 会重新回报会话名称，过期的绑定会被丢弃。
+daemon 第一次发送命令时，会把会话绑定到该个人资料。`bindings.json` 第 2 版会记录个人资料 ID。扩展程序支持时，还会记录各会话的世代识别码。重新连接时，扩展程序会回报会话名称与世代识别码。更改别名会保留原有绑定。`close_session` 成功后，该识别码随即失效。
 
-没有绑定的会话，在 Chrome 已连接时送往 Chrome，否则送往 Firefox。`/json/list`、`/devtools/*` 与原始 `cdp` 需要 Chrome 扩展程序；即使没有浏览器连接，`/json/version` 仍会回报版本。同一个浏览器的第二条连接会被拒绝，并响应 409。
+尚未绑定的会话优先使用已连接的 Chrome，其次是 Firefox。所选浏览器有多个个人资料在线时，请指定[个人资料 ID 或别名](./reference/cli.mdx#profiles)。原个人资料脱机时，daemon 返回 `browser_offline`。多个 Chrome 个人资料同时连接时，通过扩展程序查找 `/json/list` 会收到 HTTP 409。
 
 ## 请求生命周期与并行 [#request-lifecycle-and-concurrency]
 

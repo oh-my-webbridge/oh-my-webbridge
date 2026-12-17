@@ -11,7 +11,24 @@ import (
 
 type inspectionCache struct {
 	mu      sync.Mutex
-	reports map[string]*fileScan
+	reports map[string]inspection
+}
+
+type inspection struct {
+	id    string
+	scan  *fileScan
+	timer *time.Timer
+}
+
+func (c *inspectionCache) forget(profile, id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	report, ok := c.reports[profile]
+	if !ok || id != "" && report.id != id {
+		return
+	}
+	report.timer.Stop()
+	delete(c.reports, profile)
 }
 
 type localRequest struct {
@@ -53,16 +70,21 @@ func (s *Server) localBookmarks(ctx context.Context, cmd Command) (json.RawMessa
 		part.Args = args
 		return s.Hub.CallResolved(ctx, part.target.browser, part)
 	}
-	if req.Cmd == "prepare" || req.Cmd == "selection" {
-		return send("file_review", nil)
-	}
 	cache := &s.inspections
-	forget := func() {
-		cache.mu.Lock()
-		defer cache.mu.Unlock()
-		delete(cache.reports, req.ID)
-	}
-	if req.Cmd == "cancel" {
+	profile := cmd.target.id
+	forget := func() { cache.forget(profile, req.ID) }
+	switch req.Cmd {
+	case "prepare":
+		reply, err := send("file_review", nil)
+		if err == nil {
+			// A successful prepare replaces the only active review in this
+			// profile. A refusal leaves the current review available.
+			cache.forget(profile, "")
+		}
+		return reply, err
+	case "selection":
+		return send("file_review", nil)
+	case "cancel":
 		reply, err := send("file_review", nil)
 		if err == nil {
 			forget()
@@ -81,10 +103,10 @@ func (s *Server) localBookmarks(ctx context.Context, cmd Command) (json.RawMessa
 		return nil, &Fault{"invalid_reply", "invalid local bookmark list"}
 	}
 	cache.mu.Lock()
-	scan := cache.reports[req.ID]
+	saved := cache.reports[profile]
 	cache.mu.Unlock()
 	if req.Cmd == "inspect" {
-		if scan != nil {
+		if saved.scan != nil {
 			return nil, &Fault{"stale_preview", "start another inspection"}
 		}
 		report, err := inspectFiles(ctx, input)
@@ -93,22 +115,21 @@ func (s *Server) localBookmarks(ctx context.Context, cmd Command) (json.RawMessa
 		}
 		cache.mu.Lock()
 		if cache.reports == nil {
-			cache.reports = map[string]*fileScan{}
+			cache.reports = map[string]inspection{}
 		}
 		if len(cache.reports) >= 16 {
 			cache.mu.Unlock()
 			return nil, &Fault{"busy", "too many active directory reviews"}
 		}
-		cache.reports[req.ID] = report
+		cache.reports[profile] = inspection{id: req.ID, scan: report, timer: time.AfterFunc(10*time.Minute, forget)}
 		cache.mu.Unlock()
-		time.AfterFunc(10*time.Minute, forget)
 		result, err := send("file_choices", report)
 		if err != nil {
 			forget()
 		}
 		return result, err
 	}
-	if scan == nil || !scan.valid(input, req.Bookmark, req.Candidate) {
+	if saved.id != req.ID || !saved.scan.valid(input, req.Bookmark, req.Candidate) {
 		return nil, &Fault{"stale_preview", "check the original and replacement locations again"}
 	}
 	if req.Cmd == "apply" {

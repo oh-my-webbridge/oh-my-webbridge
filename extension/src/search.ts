@@ -19,6 +19,11 @@ type Snapshot = {
   cursors: Map<string, number>;
 };
 const snapshots: Snapshot[] = [];
+const accessListeners = new Set<() => void>();
+export function onAccessChange(listener: () => void) {
+  accessListeners.add(listener);
+}
+
 let epoch = 0;
 let listening = false;
 export function accessEpoch(): number {
@@ -26,6 +31,7 @@ export function accessEpoch(): number {
     const clear = () => {
       epoch++;
       snapshots.length = 0;
+      for (const listener of accessListeners) listener();
     };
     chrome.permissions.onRemoved.addListener(clear);
     chrome.permissions.onAdded.addListener(clear);
@@ -43,11 +49,15 @@ export function accessEpoch(): number {
   return epoch;
 }
 
-async function read(source: Source, query: Query): Promise<{ status: Status; rows: RecordRow[] }> {
+async function read(
+  source: Source,
+  query: Query,
+  budget: Budget,
+): Promise<{ status: Status; rows: RecordRow[] }> {
   const permission = await access(source);
   if (permission !== "available") return { rows: [], status: permission };
   try {
-    return await collect(source, query);
+    return await collect(source, query, budget);
   } catch {
     return { rows: [], status: "failed" };
   }
@@ -129,7 +139,7 @@ export async function search(args: Args, generation: string, budget: Budget) {
     offset = hit.cursors.get(cursor)!;
   } else {
     const results = await Promise.all(
-      selected.map(async (source) => ({ source, ...(await read(source, query)) })),
+      selected.map(async (source) => ({ source, ...(await read(source, query, budget)) })),
     );
     budget.check();
     const statuses: Snapshot["statuses"] = {};
@@ -194,7 +204,7 @@ export async function resolveResult(
     if (snapshot.generation !== generation || snapshot.expires <= Date.now()) continue;
     const match = snapshot.groups.flat().find((row) => row.source === source && row.ref === ref);
     if (!match) continue;
-    const { rows } = await read(match.source, snapshot.query);
+    const { rows } = await read(match.source, snapshot.query, budget);
     budget.check();
     const current = rows.find(
       (r) =>

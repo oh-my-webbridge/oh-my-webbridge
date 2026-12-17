@@ -53,6 +53,12 @@ Reuse the approval and recovery steps in the [bookmark proposal](https://github.
 
 Immediately before writing, check that the original volume is still available and the old file is still missing within an approved directory. Recheck the bookmark ID and URL, the selected file's identity and its location within the grant. Stop if a check fails or the source state is unknown. Replace only the approved address. Read back the title, folder, position and URL. A lost reply requires inspection of that bookmark before another attempt. Report address verification separately from opening the document.
 
+## Decode a file path once
+
+[Chromium](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/net/base/filename_util.cc#L104-L129) rejects escaped slashes and NUL bytes before unescaping the file path. [Firefox on Unix](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/netwerk/base/nsURLHelperUnix.cpp#L51-L79) builds the path from URL components, unescapes it and checks for an embedded NUL. A bookmark repair must point to the same path in both browsers.
+
+Check the escaped and decoded path in [Go’s URL representation](https://pkg.go.dev/net/url#URL.EscapedPath). If decoding creates a separator, mark the record `unsupported`. For example, `one%2Ftwo.pdf` cannot identify a single filename. The URL segment `one%252Ftwo.pdf` names a file containing the literal characters `%2F`. Keep the fragment separate from the path check. A fragment such as `#page=7&part=one%2Ftwo` survives the replacement.
+
 ## Acceptance cases
 
 Use two editions with the same basename and a filename containing spaces and non-Latin characters. Recover a link ending in `#page=7` and check that the page reference survives. Unmount the source volume, revoke directory access and move the candidate after review in separate runs. Each case should leave the original link intact. Compare the browser's ability to update a file URL in disposable Chrome and Firefox profiles. Inspect a second folder in the same session and try the first folder's candidate in that preview. Revoke the source grant while the search grant remains active. Both attempts must leave the bookmark unchanged.

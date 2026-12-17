@@ -23,14 +23,14 @@ Resolve one element in the selected frame of a [held tab](../docs/content/docs/s
 ```json
 {
   "viewport": { "width": 390, "height": 844, "scale": 1 },
-  "layout": { "state": "observed", "visibleFraction": 0, "clippedBy": "section" },
+  "layout": { "state": "observed", "visibleFraction": 0, "clippedBy": ["section"] },
   "styles": {
     "state": "observed",
     "display": "block",
     "visibility": "visible",
     "overflow": "visible"
   },
-  "accessibility": { "state": "unavailable", "reason": "tree_not_exposed" }
+  "accessibility": { "state": "observed", "source": "dom", "hasName": true }
 }
 ```
 
@@ -56,6 +56,12 @@ Use the existing [Chrome actions](../extension/src/actions.ts) and [Firefox acti
 3. Obtain approval for screenshots separately. The [current screenshot action](../docs/content/docs/reference/actions.mdx) writes a file. If a region must stay private, require a capture path that masks it before any file is written. Skip the screenshot if the path or mask location is unavailable. A comparison mask can ignore a moving clock in an already approved image. It cannot protect the original file. Store approved images in a private local directory with a user-selected expiry.
 4. Compare pixels only for the same page state, locale, viewport, image dimensions and scale. Require matching mask regions and record the excluded area. A fully masked image has no comparable pixels. At different viewport sizes show the layout measurements side by side. Keep missing samples in the report. Stop before saving a file that would exceed the 32 MiB budget for all artifacts in this run.
 5. Release or close only tabs created by this run. If a capture or cleanup is uncertain, record the affected tab and stop before opening another. Report partial results even when cleanup fails. Stop coverage and restore any temporary viewport settings before releasing a tab.
+
+## Separate box visibility from hit testing
+
+A container with `content-visibility: hidden` can still paint its own background. [Blink](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/third_party/blink/renderer/core/dom/element.cc#L13882-L13899) checks content visibility on ancestors while testing opacity on the element and its ancestors. [Gecko](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/dom/base/Element.cpp#L828-L865) checks for a box, hidden ancestors and optional opacity and visibility conditions. Use the box result for geometry. Require visible contents as well when a marker supplies text for a comparison.
+
+For each point, [Blink](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/third_party/blink/renderer/core/dom/tree_scope.cc#L239-L265) tests the frame viewport and the layout tree, then [retargets the hit](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/third_party/blink/renderer/core/dom/tree_scope.cc#L289-L305) for the document. [Gecko](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/dom/base/DocumentOrShadowRoot.cpp#L527-L535) uses the layout viewport and [returns the first hit](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/dom/base/DocumentOrShadowRoot.cpp#L550-L565). A transparent overlay with pointer events enabled can take all three hits while the button has a visible fraction of one. An overlay with `pointer-events: none` lets the hit reach the element underneath.
 
 ## Implementation checks
 

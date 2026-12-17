@@ -2,7 +2,7 @@ import { sessionGenerations } from "./state.js";
 import { access } from "./access.js";
 import { byteSize, digest, entry, requireBookmarks, textId, type Entry } from "./bookmark-tree.js";
 import { inventory } from "./bookmark-plan.js";
-import { accessEpoch } from "./search.js";
+import { accessEpoch, onAccessChange } from "./search.js";
 import { fail, type Args, type Budget } from "./protocol.js";
 
 type Option = { candidateId: string; url: string; size: number; modified: number };
@@ -49,6 +49,7 @@ export function watchFileReviews() {
       void chrome.storage.session.remove(keys);
     }
   };
+  onAccessChange(expire);
   chrome.alarms.onAlarm.addListener(expire);
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "session" && changes.sessions) expire();
