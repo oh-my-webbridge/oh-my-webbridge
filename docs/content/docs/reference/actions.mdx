@@ -203,6 +203,16 @@ Pages contain up to 50 rows and 64 KiB. Pass `next` as the next page’s `offset
 
 If a profile disconnects, start a new comparison when it reconnects. The temporary task stays out of the inbox recipient list. It ends when the destination reconnects.
 
+### Recognize an edited address
+
+If the folders have already synced, pass the `pairId` from `sync_apply`. In each profile, allow the comparison to use the last sync and approve the folder. This permission applies only to that report.
+
+```sh
+omw call --profile desk move migration '{"cmd":"compare","source":"desk","destination":"travel","categories":["bookmarks"],"folders":[{"from":"c4","to":"f9"}],"pairId":"PAIR_ID"}'
+```
+
+A row with `via: "sync"` identifies both bookmarks by their saved IDs. If the address changed, `fields` includes `url`. The report omits both addresses. A changed or forgotten pairing requires a fresh comparison.
+
 ## Navigation and tabs
 
 | Action          | Arguments                                                         | Notes                                                                                                                                                                                                                                                             |

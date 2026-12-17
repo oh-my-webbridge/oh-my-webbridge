@@ -1,10 +1,12 @@
 {
   "compareAccess": "比對兩個設定檔的書籤資料夾",
-  "compareProfiles": "從 {source} 到 {destination}",
+  "compareSource": "來源設定檔",
+  "compareDestination": "目標設定檔",
   "compareFrom": "來源資料夾",
   "compareTo": "目標資料夾",
   "compareScope": "允許本機的 OMW 比對此資料夾和子資料夾中的書籤標題、順序與完整網址。任務可在五分鐘內讀取報告。",
   "compareReady": "已允許比對。停止分享後，任務就無法繼續讀取報告。",
+  "compareSync": "允許使用上次同步的記錄，找出網址已變更的書籤",
   "compareApprove": "允許比對",
   "compareStop": "停止分享",
   "fileSelected": "已選取檔案，正在等待預覽。",

@@ -203,6 +203,16 @@ omw call --profile desk move migration '{"cmd":"cancel","reportId":"REPORT_ID"}'
 
 若任一端中斷連線，請在重新連線後再次比對。目標端重新連線時，會結束比對用的臨時任務。傳送網頁時，收件人清單會略過這類臨時任務。
 
+### 找出網址已變更的書籤 [#recognize-an-edited-address]
+
+若兩個資料夾已同步過，請傳入 `sync_apply` 回傳的 `pairId`。在兩端分別勾選「允許使用上次同步的記錄，找出網址已變更的書籤」，再確認資料夾。這次授權只適用於這份報告。
+
+```sh
+omw call --profile desk move migration '{"cmd":"compare","source":"desk","destination":"travel","categories":["bookmarks"],"folders":[{"from":"c4","to":"f9"}],"pairId":"PAIR_ID"}'
+```
+
+結果中的 `via: "sync"` 表示比對時使用了上次同步的兩個書籤 ID。網址變更時，`fields` 會包含 `url`。報告會省略兩個網址。更改或刪除配對記錄後，請重新比對。
+
 ## 導覽與分頁 [#navigation-and-tabs]
 
 | 動作            | 引數                                                            | 備註                                                                                                                                                                                                      |

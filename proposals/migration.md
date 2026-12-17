@@ -80,6 +80,14 @@ Mark the temporary destination when the worker first binds its session. Omit tha
 
 Retire the report when either connection closes. Tell the remaining profile to dismiss its review, even if nobody requests another page.
 
+## Match an edited bookmark by ID
+
+A reader updates the chapter link in one browser. The old URL still appears in a second bookmark. An address lookup alone can match the wrong copy. [Chromium](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/components/bookmarks/browser/bookmark_model.cc#L754-L784) updates the URL on the existing bookmark node. [Firefox](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/browser/components/extensions/parent/ext-bookmarks.js#L421-L438) passes the bookmark GUID to Places, which [updates the page reference](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/toolkit/components/places/Bookmarks.sys.mjs#L1996-L2005) on the [row with that GUID](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/toolkit/components/places/Bookmarks.sys.mjs#L2122-L2130).
+
+Pass the saved `pairId` to `compare` with the same two folders in either direction. Both profiles must explicitly approve using the last sync for this report. Read the saved IDs only after both approvals. Give each confirmed pair priority over an address match while both bookmarks are direct web links in their original folders. Match the remaining records by folder and address as usual.
+
+Return `via: "sync"` for a match by ID and include `url` in `fields` when the address changed. Keep the addresses out of the report. Forgetting the pair or changing its saved matches invalidates later pages.
+
 ## Acceptance cases
 
 Run the example in both directions. Add a second copy of an article in another folder and move a bookmark between reads. Deny one category, stop a scan early and disconnect the destination. Check that each gap remains visible and that a report alone creates no tabs, changes no settings and writes no records to either browser. Stop the source scan before the personal note could be matched. Its destination-only status must now be unknown. Revoke the destination grant between report pages and verify the next page is withheld.

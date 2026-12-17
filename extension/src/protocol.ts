@@ -199,7 +199,16 @@ const selectorOnlyArgs = [...tabTargetArgs, "selector"] as const;
 const zenArgKeys = ["images", "fonts", "css", "javascript"] as const;
 
 export const actionArgKeys: Record<string, readonly string[]> = {
-  migration: ["cmd", "source", "destination", "categories", "folders", "reportId", "offset"],
+  migration: [
+    "cmd",
+    "source",
+    "destination",
+    "categories",
+    "folders",
+    "pairId",
+    "reportId",
+    "offset",
+  ],
   local_bookmarks: ["cmd", "folderId", "inspectionId", "bookmarkId", "candidateId"],
   diagnose: ["selector", "checks", "properties", "marker"],
   watch: [

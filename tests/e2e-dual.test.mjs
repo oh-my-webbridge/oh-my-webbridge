@@ -1697,9 +1697,29 @@ test(
           const session = "migration-" + browser;
           const invoke = (args) => command(session, "migration", args, browser);
           const read = (args) => call(session, "migration", args, browser);
-          const approve = async () => {
-            await ui.click("#approve-comparison");
+          const approve = async (useMatches) => {
+            if (useMatches) {
+              await ui.visible("#compare-sync:not(:checked)");
+              await ui.visible("#approve-comparison:disabled");
+              if (browser === "chrome") {
+                await ui.page
+                  .locator("#migration-review")
+                  .screenshot({ path: "dist/qa/migration.png" });
+              }
+              await ui.click("#compare-sync");
+              await ui.visible("#approve-comparison:enabled");
+              await ui.click("#compare-sync");
+              await ui.visible("#approve-comparison:disabled");
+              await ui.click("#compare-sync");
+            }
+            await ui.click("#approve-comparison:enabled");
             await ui.visible("#comparison-ready");
+            assert.equal(
+              await ui.evaluate(
+                'chrome.storage.session.get("migrationApproved").then(r=>r.migrationApproved.useMatches)',
+              ),
+              Boolean(useMatches),
+            );
           };
           const pair = (other) => ({
             cmd: "compare",
@@ -1740,9 +1760,9 @@ test(
               .locator("#migration-review")
               .screenshot({ path: "dist/qa/migration-folders.png" });
           const req = { cmd: "page", reportId };
-          await a.approve();
+          await a.approve(!!selection.pairId);
           assert.equal((await a.invoke(req)).error.code, "approval_required");
-          await b.approve();
+          await b.approve(!!selection.pairId);
           const result = await a.read(req);
           assert.equal(JSON.stringify(result).includes("edition"), false);
           assert.equal(JSON.stringify(result).includes(site.url), false);
@@ -1956,6 +1976,106 @@ test(
         assert.equal(incomplete.result.totals, null);
         assert.deepEqual(incomplete.result.items, []);
         await left.read({ ...incomplete.req, cmd: "cancel" });
+        const shelves = [];
+        for (const side of sides) {
+          await side.ui.toggle("editBookmarks", true);
+          await side.ui.toggle("syncBookmarks", true);
+          shelves.push(
+            await side.ui.evaluate(`(async()=>{
+ const b=${side.api}.bookmarks;
+ const shelf=await b.create({parentId:${JSON.stringify(side.folder)},title:"Guides"});
+ const guide=await b.create({parentId:shelf.id,title:"Guide",url:${JSON.stringify(urls[0])}});
+ return {folder:shelf.id,guide:guide.id};
+ })()`),
+          );
+        }
+        const sync = (args) => call(left.session, "bookmarks", args, left.browser);
+        const plan = await sync({
+          cmd: "sync_preview",
+          parentId: shelves[0].folder,
+          peerProfile: right.profile.id,
+          peerFolderId: shelves[1].folder,
+        });
+        for (const side of sides) {
+          await side.ui.click("#approve-bookmarks");
+          await until(
+            () =>
+              side.ui.evaluate(
+                'chrome.storage.session.get("bookmarkReview").then(r=>r.bookmarkReview?.approved)',
+              ),
+            "confirm matching links",
+          );
+        }
+        const saved = await sync({ cmd: "sync_apply", previewId: plan.previewId });
+        assert.equal(saved.state, "complete");
+        for (const side of sides) {
+          await side.ui.toggle("syncBookmarks", false);
+          await side.ui.toggle("editBookmarks", false);
+        }
+        await right.ui.evaluate(
+          `${right.api}.bookmarks.update(${JSON.stringify(shelves[1].guide)},{url:${JSON.stringify(site.url + "chapter#revision")}}).then(()=>true)`,
+        );
+        const from = shelves[0].folder,
+          to = shelves[1].folder;
+        const selection = { ...start, folders: [{ from, to }] };
+        const plain = await compare(left, right, selection);
+        assert.equal(plain.result.totals.missing, 1);
+        assert.equal(plain.result.totals.destinationOnly, 1);
+        await left.read({ ...plain.req, cmd: "cancel" });
+        const wrong = await left.read({ ...start, pairId: saved.pairId });
+        await left.approve(true);
+        await right.approve(true);
+        assert.equal(
+          (await left.invoke({ cmd: "page", reportId: wrong.reportId })).error?.code,
+          "stale_ref",
+        );
+        const copy = await right.ui.evaluate(
+          `${right.api}.bookmarks.create({parentId:${JSON.stringify(to)},title:"Guide",url:${JSON.stringify(urls[0])}}).then(b=>b.id)`,
+        );
+        const readGuides = () =>
+          Promise.all(
+            sides.map((s, i) =>
+              s.ui.evaluate(
+                `${s.api}.bookmarks.getChildren(${JSON.stringify(shelves[i].folder)}).then(rows=>JSON.stringify(rows.map(n=>[n.id,n.title,n.url,n.index])))`,
+              ),
+            ),
+          );
+        const guidesBefore = await readGuides();
+        const byAddress = await compare(left, right, selection);
+        assert.equal(byAddress.result.items[0].to, copy);
+        await left.read({ ...byAddress.req, cmd: "cancel" });
+        const paired = { ...selection, pairId: saved.pairId };
+        const known = await compare(left, right, paired);
+        assert.deepEqual(known.result.items, [
+          {
+            from: shelves[0].guide,
+            to: shelves[1].guide,
+            state: "different",
+            via: "sync",
+            fields: ["url"],
+          },
+          { to: copy, state: "destinationOnly" },
+        ]);
+        await left.read({ ...known.req, cmd: "cancel" });
+        const back = await compare(right, left, {
+          ...right.pair(left),
+          pairId: saved.pairId,
+          folders: [{ from: to, to: from }],
+        });
+        assert.deepEqual(back.result.items, [
+          {
+            from: shelves[1].guide,
+            to: shelves[0].guide,
+            state: "different",
+            via: "sync",
+            fields: ["url"],
+          },
+          { from: copy, state: "missing" },
+        ]);
+        assert.deepEqual((await right.read(back.req)).items, back.result.items);
+        assert.deepEqual(await readGuides(), guidesBefore);
+        await sync({ cmd: "sync_forget", pairId: saved.pairId });
+        assert.equal((await right.invoke(back.req)).error?.code, "stale_ref");
         assert.deepEqual(await countTabs(), tabsBefore);
         const closing = await left.read(start);
         await call(left.session, "close_session");

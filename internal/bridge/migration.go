@@ -21,6 +21,7 @@ type comparison struct {
 	From   string   `json:"from,omitempty"`
 	To     string   `json:"to,omitempty"`
 	State  string   `json:"state"`
+	Via    string   `json:"via,omitempty"`
 	Fields []string `json:"fields,omitempty"`
 }
 type migrationReport struct {
@@ -59,13 +60,43 @@ func (r migrationReport) page(offset int) (json.RawMessage, error) {
 
 type migrationKey struct{ parent, kind, value string }
 
-func (row migrationEntry) key(parent string) migrationKey {
+func (row migrationEntry) key(parent, agreed string) migrationKey {
+	if agreed != "" {
+		return migrationKey{parent, "sync", agreed}
+	}
 	if row.Kind == "folder" {
 		return migrationKey{parent, row.Kind, row.Title}
 	}
 	return migrationKey{parent, row.Kind, row.URL}
 }
-func compareBookmarks(views [2]migrationView, folders [2]string, browsers [2]string) migrationReport {
+
+// Sync records refer to direct web links. A move out of either selected
+// folder leaves that match out of the comparison.
+func pairedLinks(views [2]migrationView, folders [2]string, matches []linkMatch) [2]map[string]string {
+	var paired [2]map[string]string
+	if len(matches) == 0 {
+		return paired
+	}
+	var present [2]map[string]bool
+	for i, v := range views {
+		paired[i] = make(map[string]string)
+		present[i] = make(map[string]bool)
+		for _, row := range v.Rows {
+			if row.ParentID == folders[i] && row.Kind == "link" {
+				present[i][row.ID] = true
+			}
+		}
+	}
+	for _, match := range matches {
+		a, b := match.IDs[0], match.IDs[1]
+		if present[0][a] && present[1][b] {
+			paired[0][a], paired[1][b] = a, a
+		}
+	}
+	return paired
+}
+
+func compareBookmarks(views [2]migrationView, folders [2]string, browsers [2]string, saved []linkMatch) migrationReport {
 	left, right := views[0].Rows, views[1].Rows
 	r := migrationReport{Category: "bookmarks", SourceCount: len(left), DestinationCount: len(right), Coverage: "complete", Items: []comparison{}}
 	for i, v := range views {
@@ -84,13 +115,14 @@ func compareBookmarks(views [2]migrationView, folders [2]string, browsers [2]str
 		r.Items = append(r.Items, row)
 		r.Totals[row.State]++
 	}
+	paired := pairedLinks(views, folders, saved)
 	counts := map[migrationKey]int{}
 	for _, a := range left {
-		counts[a.key(a.ParentID)]++
+		counts[a.key(a.ParentID, paired[0][a.ID])]++
 	}
 	index := map[migrationKey][]migrationEntry{}
 	for _, b := range right {
-		k := b.key(b.ParentID)
+		k := b.key(b.ParentID, paired[1][b.ID])
 		index[k] = append(index[k], b)
 	}
 	used := map[string]bool{}
@@ -106,14 +138,15 @@ func compareBookmarks(views [2]migrationView, folders [2]string, browsers [2]str
 		}
 		if a.Kind == "folder" || a.Kind == "link" {
 			parent, ok := parents[a.ParentID]
-			matches := index[a.key(parent)]
+			agreed := paired[0][a.ID]
+			matches := index[a.key(parent, agreed)]
 			switch {
 			case absent[a.ParentID]:
 				row.State = "missing"
 			case !ok:
 			case len(matches) == 0:
 				row.State = "missing"
-			case len(matches) > 1 || counts[a.key(a.ParentID)] > 1:
+			case len(matches) > 1 || counts[a.key(a.ParentID, agreed)] > 1:
 				if uncertain[matches[0].ID] {
 					break
 				}
@@ -124,11 +157,17 @@ func compareBookmarks(views [2]migrationView, folders [2]string, browsers [2]str
 				b := matches[0]
 				row.To = b.ID
 				used[b.ID] = true
+				if agreed != "" {
+					row.Via = "sync"
+				}
 				if a.Kind == "folder" {
 					parents[a.ID] = b.ID
 				}
 				if a.Title != b.Title {
 					row.Fields = append(row.Fields, "title")
+				}
+				if a.URL != b.URL {
+					row.Fields = append(row.Fields, "url")
 				}
 				if a.Index != b.Index {
 					row.Fields = append(row.Fields, "order")

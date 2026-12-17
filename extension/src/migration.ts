@@ -11,6 +11,7 @@ export type MigrationReview = {
   destination: string;
   folder: string;
   side: "source" | "destination";
+  useMatches: boolean;
   expires: number;
 };
 type Review = MigrationReview & {
@@ -19,8 +20,11 @@ type Review = MigrationReview & {
   folderId: string;
   pathKey: string;
 };
-type View = { migrationReview?: MigrationReview; migrationApproved?: string };
-const keys: (keyof View)[] = ["migrationReview", "migrationApproved"];
+export type MigrationView = {
+  migrationReview?: MigrationReview;
+  migrationApproved?: Pick<MigrationReview, "id" | "useMatches">;
+};
+const keys: (keyof MigrationView)[] = ["migrationReview", "migrationApproved"];
 let current: Review | undefined;
 onAccessChange(() => {
   if (!current) return;
@@ -33,7 +37,7 @@ onAccessChange(() => {
 export async function resetComparisons() {
   current = undefined;
   await releaseComparisonSessions();
-  const saved = await chrome.storage.session.get<View>(keys);
+  const saved = await chrome.storage.session.get<MigrationView>(keys);
   if (saved.migrationReview || saved.migrationApproved) await chrome.storage.session.remove(keys);
 }
 
@@ -45,7 +49,7 @@ async function permit() {
 async function confirmed(review: Review, budget: Budget) {
   await permit();
   const selected = await breadcrumb(review.folderId, budget);
-  const view = await chrome.storage.session.get<View>(keys);
+  const view = await chrome.storage.session.get<MigrationView>(keys);
   if (
     selected.pathKey !== review.pathKey ||
     view.migrationReview?.id !== review.id ||
@@ -54,9 +58,13 @@ async function confirmed(review: Review, budget: Budget) {
     review.epoch !== accessEpoch()
   )
     fail("stale_ref", "request a new comparison");
-  if (view.migrationApproved !== review.id)
+  if (
+    view.migrationApproved?.id !== review.id ||
+    view.migrationApproved.useMatches !== review.useMatches
+  )
     fail("approval_required", "approve the folder in each profile");
   budget.check();
+  return view.migrationApproved;
 }
 
 async function breadcrumb(id: string, budget: Budget) {
@@ -111,7 +119,7 @@ export async function migration(args: Args, generation: string, budget: Budget) 
       textId(side === "source" ? pair?.from : pair?.to),
       budget,
     );
-    const prior = await chrome.storage.session.get<View>("migrationReview");
+    const prior = await chrome.storage.session.get<MigrationView>("migrationReview");
     if (
       current &&
       current.id === prior.migrationReview?.id &&
@@ -123,6 +131,7 @@ export async function migration(args: Args, generation: string, budget: Budget) 
       id,
       source: textId(args.source),
       destination: textId(args.destination),
+      useMatches: !!args.pairId,
       folder,
       side,
       expires: Date.now() + 300000,
@@ -137,8 +146,8 @@ export async function migration(args: Args, generation: string, budget: Budget) 
   const review = current;
   if (!review || id !== review.id || generation !== review.generation)
     fail("stale_ref", "request a new comparison");
-  await confirmed(review, budget);
-  if (stage === "migration_check") return { state: "confirmed" };
+  const approval = await confirmed(review, budget);
+  if (stage === "migration_check") return { state: "confirmed", useMatches: approval.useMatches };
   if (stage !== "migration_read") fail("unsupported", "use a paired daemon");
   const start = Date.now();
   const first = await read(review, budget);

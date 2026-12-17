@@ -205,6 +205,16 @@ omw call --profile desk move migration '{"cmd":"cancel","reportId":"REPORT_ID"}'
 
 若任一端中断连接，请在重新连接后再次比对。目标端重新连接时，会结束比对用的临时任务。发送网页时，收件人清单会略过这类临时任务。
 
+### 找出网址已变更的书签 [#recognize-an-edited-address]
+
+若两个文件夹已同步过，请传入 `sync_apply` 返回的 `pairId`。在两端分别勾选“允许使用上次同步的记录，找出网址已变更的书签”，再确认文件夹。这次授权只适用于这份报告。
+
+```sh
+omw call --profile desk move migration '{"cmd":"compare","source":"desk","destination":"travel","categories":["bookmarks"],"folders":[{"from":"c4","to":"f9"}],"pairId":"PAIR_ID"}'
+```
+
+结果中的 `via: "sync"` 表示比对时使用了上次同步的两个书签 ID。网址变更时，`fields` 会包含 `url`。报告会省略两个网址。更改或删除配对记录后，请重新比对。
+
 ## 导航与标签页 [#navigation-and-tabs]
 
 | 动作            | 参数                                                          | 备注                                                                                                                                                                                                        |
