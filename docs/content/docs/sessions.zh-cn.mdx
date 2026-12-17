@@ -34,7 +34,9 @@ omw call billing navigate '{"url":"https://example.com/pricing","group_title":"B
 
 ## 会话固定在同一个浏览器 [#a-session-stays-in-one-browser]
 
-会话的第一个命令决定它所在的浏览器：由 `browser` 指定的浏览器、唯一已连接的浏览器，或两个浏览器都已连接时的 Chrome。该会话之后的命令都送往同一处，即使另一个浏览器之后才连接也一样。`close_session` 会移除这个绑定。要求使用另一个浏览器的命令会以 `session_browser` 失败。
+第一次发送命令时，会话会绑定到所选的个人资料。用 `--profile ID` 选择[已配对的个人资料](./reference/cli.mdx#profiles)，或用 `--browser firefox` 指定浏览器。两者都省略时，尚未绑定的会话优先使用已连接的 Chrome。所选浏览器有多个个人资料在线时，daemon 会返回 `ambiguous_profile`。
+
+更改别名或重新启动 daemon 后，会话仍会使用原个人资料。指定其他个人资料时会收到 `session_profile`，指定其他浏览器时会收到 `session_browser`，原个人资料脱机时则会收到 `browser_offline`。`close_session` 成功后会解除绑定。再次使用同一个名称会创建新的会话。
 
 ## 命令依抵达顺序运行 [#commands-run-in-arrival-order]
 

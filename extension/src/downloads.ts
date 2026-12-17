@@ -1,5 +1,5 @@
 import { access } from "./access.js";
-import { destination, integer } from "./records.js";
+import { collect, destination, integer } from "./records.js";
 import { resolveResult } from "./search.js";
 import { fail, type Args, type Budget } from "./protocol.js";
 
@@ -79,27 +79,20 @@ async function current(s: Selection) {
 }
 
 const denied = { state: "denied", visits: [] };
-async function nearby(s: Selection, filename: string) {
+async function nearby(s: Selection, filename: string, budget: Budget) {
   if ((await access("history")) !== "available") return denied;
-  const startTime = s.start - 600000;
-  const matches = await chrome.history
-    .search({
-      text: "",
-      startTime,
-      endTime: s.start,
-      maxResults: 101,
-    })
-    .catch(async (cause: Error) => {
-      if ((await access("history")) !== "available") return undefined;
-      fail("browser_error", "read nearby history: " + cause.message);
-    });
+  const query = { query: "", start: s.start - 600000, end: s.start };
+  const matches = await collect("history", query, budget, 100).catch(async (cause: Error) => {
+    budget.check();
+    if ((await access("history")) !== "available") return undefined;
+    fail("browser_error", "read nearby history: " + cause.message);
+  });
   if (!matches) return denied;
   const visits = [];
   const host = new URL(s.url).hostname;
-  for (const h of matches.slice(0, 100)) {
-    const page = destination(h.url);
-    const time = h.lastVisitTime;
-    if (!page || time === undefined || time < startTime || time > s.start) continue;
+  for (const { url, time } of matches.rows) {
+    if (time === undefined) continue;
+    const page = new URL(url);
     const reason =
       page.hostname === host
         ? "host"
@@ -109,7 +102,7 @@ async function nearby(s: Selection, filename: string) {
     if (reason) visits.push({ origin: page.origin, reason, msBefore: s.start - time });
   }
   visits.sort((a, b) => a.msBefore - b.msBefore);
-  return { state: matches.length > 100 ? "limited" : "complete", visits: visits.slice(0, 3) };
+  return { state: matches.status, visits: visits.slice(0, 3) };
 }
 
 export async function downloads(args: Args, generation: string, budget: Budget) {
@@ -130,7 +123,7 @@ export async function downloads(args: Args, generation: string, budget: Budget) 
   const s = await selected(args, generation, budget);
   const file = await current(s);
   const history = args.includeHistory
-    ? await nearby(s, basename(file))
+    ? await nearby(s, basename(file), budget)
     : { state: "skipped", visits: [] };
   const live = await current(s);
   await requireGrant(fromSearch);
@@ -139,6 +132,7 @@ export async function downloads(args: Args, generation: string, budget: Budget) 
   budget.check();
   return {
     transfer: new URL(live.url).origin,
+    finalOrigin: destination(live.finalUrl)?.origin ?? null,
     referrer: destination(live.referrer)?.origin ?? null,
     history: args.includeHistory && !allowed ? denied : history,
   };

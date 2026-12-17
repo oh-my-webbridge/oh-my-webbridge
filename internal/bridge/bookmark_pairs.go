@@ -135,14 +135,15 @@ func compareFolders(pair folderPair, views [2]folderView, decisions map[string]s
 		}
 		dst := 1 - source
 		from, to := issue.Links[source], issue.Links[dst]
-		if from.Title != to.Title && from.URL != to.URL {
-			issue.Reason = "title_and_url_changed"
-			plan.conflicts = append(plan.conflicts, issue)
-		} else if from.Title != to.Title {
-			plan.edits[dst] = append(plan.edits[dst], bookmarkEdit{"op": "rename", "id": to.ID, "title": from.Title})
-		} else {
-			plan.edits[dst] = append(plan.edits[dst], bookmarkEdit{"op": "update", "id": to.ID, "url": from.URL})
+		edit := bookmarkEdit{"op": "rename", "id": to.ID}
+		if from.URL != to.URL {
+			edit["op"] = "update"
+			edit["url"] = from.URL
 		}
+		if from.Title != to.Title {
+			edit["title"] = from.Title
+		}
+		plan.edits[dst] = append(plan.edits[dst], edit)
 	}
 	if used != len(decisions) {
 		return plan, &Fault{"invalid_args", "select a current conflict and choose first or second"}
