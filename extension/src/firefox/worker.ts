@@ -1,3 +1,10 @@
+import { capabilities } from "../capabilities.js";
+import { personalAction } from "../personal.js";
+import { startInbox } from "../inbox.js";
+import { watchWorkspaces, routeWorkspace } from "../workspace.js";
+import { watchAccess, routeWatch } from "../watch.js";
+import { watchBookmarkRecovery } from "../bookmarks.js";
+import { watchFileReviews } from "../local-bookmarks.js";
 import {
   actionFinished,
   actionStarted,
@@ -83,6 +90,13 @@ function rectOf(value: Json): Rect | undefined {
 // element may have scrolled into view. Coordinates of a selected iframe are its
 // own, so the frame is drawn only for the main frame.
 async function tracked(command: Command, budget: Budget): Promise<object> {
+  if (command.action === "capabilities") return capabilities("firefox", command.args);
+  const space = routeWorkspace(command, budget, execute);
+  if (space) return space;
+  const watch = routeWatch(command, budget, execute);
+  if (watch) return watch;
+  const personal = personalAction(command, budget);
+  if (personal) return personal;
   const args = command.args ?? {};
   const tabId = args.tabId ?? args.tab ?? currentTab(command.session);
   if (tabId === undefined) return execute(command, budget);
@@ -117,6 +131,11 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 startIndicator();
 startReleaseCheck();
 startActivity(paintFirefox);
+watchBookmarkRecovery();
+watchFileReviews();
+startInbox();
+watchWorkspaces();
+watchAccess();
 startBridge({
   hello,
   execute: tracked,

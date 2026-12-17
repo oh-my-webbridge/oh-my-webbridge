@@ -6,6 +6,9 @@
 // replaced document takes them along, and a page restored from the
 // back-forward cache drops them.
 import { snapshotGeneration } from "../id.js";
+import { project } from "../project.js";
+import { samplePage } from "../watch-page.js";
+import { diagnose } from "../diagnose-page.js";
 import { readChunk, readRange, visiblePageText } from "../page-read.js";
 import { resolveElements } from "../locators.js";
 import {
@@ -1643,6 +1646,12 @@ function run(op: string, args: PageArgs): Json | Promise<Json> {
         title: document.title,
         ...readChunk(bodyText(), ...readRange(args)),
       };
+    case "extract":
+      return project(args);
+    case "diagnose":
+      return diagnose(args);
+    case "watch":
+      return samplePage(args.selector!, args.ready!);
     case "locate":
       return locate(args);
     case "get":

@@ -12,6 +12,7 @@
     "128": "icons/mark-128.png"
   },
   "permissions": [
+    "contextMenus",
     "tabs",
     "debugger",
     "storage",
@@ -21,6 +22,7 @@
     "activeTab",
     "scripting"
   ],
+  "optional_permissions": ["bookmarks", "history", "readingList"],
   "host_permissions": ["http://127.0.0.1/*"],
   "background": {
     "service_worker": "worker.js",
