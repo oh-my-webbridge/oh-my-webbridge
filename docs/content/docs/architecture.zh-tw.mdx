@@ -21,7 +21,7 @@ oh-my-webbridge 由兩個行程組成。daemon `omw` 是 Go 二進位檔，監�
 daemon 保存的狀態，不會隨瀏覽器視窗關閉而消失。
 
 - 驗證：除了 `GET /ping`、`POST /pair` 與加密的擴充功能連線（其交握證明持有 token），每個請求都在這裡以 token 檢查。
-- 路由：每個瀏覽器保留一條連線，並把每個指令送往 Chrome 或 Firefox。
+- 路由：每個已連線的瀏覽器設定檔各自與 daemon 保持一條連線。
 - 並行與期限：daemon 決定是否受理請求，套用逾時，並在達到上限時回應 `busy`。
 - 檔案：daemon 把螢幕截圖與 PDF 寫到你指定的路徑，並為 Firefox 讀取上傳檔案，因為 Firefox 的擴充功能無法讀取本機檔案。
 - CDP 前端：`GET /json`、`GET /json/version` 與 `GET /devtools/page/{tab}` 向 CDP 用戶端呈現 Chrome 分頁，`omw serve --cdp` 則把 `/devtools/browser` 轉送到原生 DevTools 端點。
@@ -45,11 +45,11 @@ Firefox 對部分動作回應 `unsupported`，因為它的擴充功能 API 沒�
 
 ## 多瀏覽器路由 [#multi-browser-routing]
 
-daemon 最多保留一條 Chrome 連線與一條 Firefox 連線，並以 WebSocket 的 Origin 區分兩者。擴充功能的 hello 會回報瀏覽器、瀏覽器版本，以及擴充功能持有的工作階段名稱。
+daemon 透過 WebSocket 的 Origin 辨識瀏覽器，再透過加密交握辨識已配對的設定檔。每個設定檔都有 ID 和本機別名。同一個配對只能建立一條連線。
 
-指令可以帶 `browser` 欄位。工作階段在第一個指令時綁定到某個瀏覽器，並維持該綁定，直到 `close_session` 成功。綁定會寫入 `bindings.json`，因此 daemon 重新啟動後，工作階段仍會路由回同一個瀏覽器。下一次 hello 會重新回報工作階段名稱，過期的綁定會被丟棄。
+daemon 第一次送出指令時，會把工作階段綁定到該設定檔。`bindings.json` 第 2 版會記錄設定檔 ID。擴充功能支援時，還會記錄各工作階段的世代識別碼。重新連線時，擴充功能會回報工作階段名稱與世代識別碼。更改別名會保留原有綁定。`close_session` 成功後，該識別碼隨即失效。
 
-沒有綁定的工作階段，在 Chrome 已連線時送往 Chrome，否則送往 Firefox。`/json/list`、`/devtools/*` 與原始 `cdp` 需要 Chrome 擴充功能；即使沒有瀏覽器連線，`/json/version` 仍會回報版本。同一個瀏覽器的第二條連線會被拒絕，並回應 409。
+尚未綁定的工作階段優先使用已連線的 Chrome，其次是 Firefox。所選瀏覽器有多個設定檔在線時，請指定[設定檔 ID 或別名](./reference/cli.mdx#profiles)。原設定檔離線時，daemon 回傳 `browser_offline`。多個 Chrome 設定檔同時連線時，透過擴充功能查詢 `/json/list` 會收到 HTTP 409。
 
 ## 請求生命週期與並行 [#request-lifecycle-and-concurrency]
 

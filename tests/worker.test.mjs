@@ -451,6 +451,7 @@ test("Chrome hello reports the browser, its version and the persisted sessions",
   assert.deepEqual(hellos, [
     {
       type: "hello",
+      discovery: 1,
       protocol: 1,
       browser: "chrome",
       extensionVersion: manifest.version,

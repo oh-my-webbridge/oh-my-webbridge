@@ -4,11 +4,15 @@ import { join } from "node:path";
 import { platform, env } from "node:process";
 import type { Args, Browser, Json, Fault } from "../extension/src/protocol.js";
 
-// `browser` sends every command to that browser's extension. Without it the
-// daemon routes by the session's binding, then the only connected browser,
-// then Chrome.
-export async function connect(session: string, options: { browser?: Browser } = {}) {
-  const { browser } = options;
+// Discovery has no session to route by. Ordinary calls can use the
+// existing binding or the daemon's default browser.
+export async function connect(
+  session: string,
+  options: { browser?: Browser; profile?: string } = {},
+) {
+  const { browser, profile } = options;
+  if (profile !== undefined && (!profile || browser !== undefined))
+    throw new Error("select a browser or a profile");
   if (browser !== undefined && browser !== "chrome" && browser !== "firefox")
     throw new Error(`unsupported browser: ${String(browser)}`);
   const dir =
@@ -27,6 +31,10 @@ export async function connect(session: string, options: { browser?: Browser } = 
     options: { timeoutMs?: number; signal?: AbortSignal } = {},
   ): Promise<T> {
     const timeoutMs = options.timeoutMs ?? 30000;
+    if (action === "capabilities" && !browser && !profile)
+      throw Object.assign(new Error("capabilities requires a browser or profile"), {
+        code: "invalid_request",
+      });
     // The daemon accepts 1 to 120000 ms; another deadline fails here, before
     // anything is sent.
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120000)
@@ -36,7 +44,14 @@ export async function connect(session: string, options: { browser?: Browser } = 
     const response = await fetch(`http://${config.address}/command`, {
       method: "POST",
       headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ session, action, args, timeoutMs, ...(browser ? { browser } : {}) }),
+      body: JSON.stringify({
+        session: action === "capabilities" ? undefined : session,
+        action,
+        args,
+        timeoutMs,
+        browser,
+        profile,
+      }),
       signal: options.signal
         ? AbortSignal.any([options.signal, AbortSignal.timeout(timeoutMs + 5000)])
         : AbortSignal.timeout(timeoutMs + 5000),
@@ -58,7 +73,9 @@ export async function connect(session: string, options: { browser?: Browser } = 
   return {
     session,
     browser,
+    profile,
     call,
+    capabilities: (action?: string) => call("capabilities", action === undefined ? {} : { action }),
     navigate: (url: string, newTab = false) =>
       call<{ tabId: number; url: string }>("navigate", { url, newTab }),
     preset: (

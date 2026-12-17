@@ -1,3 +1,4 @@
+import { unavailable } from "../capabilities.js";
 import { releaseTabs } from "../release-tabs.js";
 import { releaseLayer } from "../activity.js";
 import { presetConfig, type Preset } from "../filters.js";
@@ -59,20 +60,6 @@ import { sendKeysCombo, type PageArgs, type PageFile } from "./page-api.js";
 import { configurePreset, forgetPreset, presetCurrent, presetStatus } from "./presets.js";
 import { closedTabId } from "./tabs.js";
 
-// Actions Firefox extensions cannot perform, with the reason reported to callers.
-const unavailable: Record<string, string> = {
-  save_as_pdf: "tabs.saveAsPDF opens a save dialog and returns no PDF bytes",
-  dialog: "extensions cannot answer alert, confirm or prompt dialogs",
-  drag: "extension pointer events are untrusted and do not start HTML drag and drop",
-  mouse: "extension pointer events are untrusted; low-level mouse input needs browser input",
-  console: "extensions cannot observe page console messages",
-  cdp: "Firefox has no Chrome DevTools Protocol",
-  cdp_attach: "Firefox has no Chrome DevTools Protocol",
-  cdp_detach: "Firefox has no Chrome DevTools Protocol",
-  list_targets: "Firefox has no Chrome DevTools Protocol targets",
-  artifact_read: "Firefox actions return no artifact streams",
-  artifact_close: "Firefox actions return no artifact streams",
-};
 // Element actions that page.js performs in the selected frame.
 const pageActions = new Set([
   "read_page",
