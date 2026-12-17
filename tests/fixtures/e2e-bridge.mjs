@@ -123,6 +123,7 @@ document.querySelector('#fetch').onclick=()=>fetch('/api').then(r=>r.json()).the
 // request is recorded with its Host header, so a test can tell which hosts and
 // resources a browser actually fetched.
 export async function startSite() {
+  let notice = "First notice";
   const requests = [];
   let port;
   const server = createServer((req, res) => {
@@ -134,6 +135,36 @@ export async function startSite() {
       res.end(body);
     };
     if (path === "/") return html(formPage);
+    if (path === "/layouts")
+      return html(
+        '<!doctype html><iframe id="wide" width="760" height="180" src="/layout"></iframe><iframe id="narrow" width="360" height="180" src="/layout"></iframe><iframe id="other" width="760" height="180" src="/layout"></iframe>',
+      );
+    if (path === "/layout")
+      return html(
+        `<!doctype html><html lang="en"><style>section{width:200px;height:48px;overflow:hidden;position:relative}button {display:inline-block;width:100px;height:36px;} i{position:absolute;inset:0;opacity:0}@media(max-width:500px){button{margin-left:240px}}</style><h1>Order A</h1><section><button id="buy">Pay</button><i></i></section><input><script>if(frameElement.id==="other")document.querySelector("h1").textContent="Order B"</script></html>`,
+      );
+    if (path === "/notices")
+      return html(
+        `<!doctype html><title>Notices</title><h1>News</h1><time>${Date.now()}</time><main>${notice}</main>`,
+      );
+    if (path === "/report")
+      return html(`<!doctype html><meta charset="utf-8">
+    <base href="https://docs.example.org/files/"><title>Report</title>
+    <meta name="citation_date" content="2022"><meta name="citation_publication_date" content="2023">
+    <link rel="alternate" type="application/rss+xml" href="feed">
+    <script type="application/ld+json">{</script>
+    <script type="application/ld+json">{"name":"Report"}</script>
+    <article><h1>果樹</h1><h3>Plots</h3>
+    <a href="a">First</a><a href="a" id="second">Second</a><h3>Plots</h3>
+    <button id="rewrite" onclick="document.querySelector('#second').textContent='Changed'">Edit</button>
+    <a href="http://127.0.0.1:${port}/unvisited">Same origin</a>
+    <table><caption>Apples</caption><thead><tr><th>Tree</th><th>Count</th></tr></thead>
+    <tbody><tr><td rowspan="2">A</td><td>1</td></tr>
+    <tr><td><table><tr><td>2</td></tr></table></td></tr></tbody></table>
+    <pre><code class="language-ts">x  y</code></pre></article>
+    <iframe id="child" src="http://127.0.0.1:${port}/frame"></iframe>
+    <table id="big"><tr>${"<td>1234567890</td>".repeat(1000)}</tr></table>
+    <div id="long">${"<i></i>".repeat(5001)}</div>`);
     if (path === "/next") return html("<!doctype html><title>Next page</title><p>Next</p>");
     if (path === "/frame")
       return html(
@@ -180,6 +211,9 @@ export async function startSite() {
     port,
     url: `http://127.0.0.1:${port}/`,
     requests,
+    updateNotice(value) {
+      notice = value;
+    },
     // Requests for path, optionally only those addressed to host (without port).
     hits: (path, host) =>
       requests.filter((r) => r.path === path && (!host || r.host === `${host}:${port}`)).length,

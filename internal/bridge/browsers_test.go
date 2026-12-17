@@ -27,6 +27,38 @@ var (
 	firefoxExtension = "moz-extension://0c0ffee0-0000-4000-8000-000000000001"
 )
 
+func TestDiscoveryDoesNotBindOrProbeLegacyWorkers(t *testing.T) {
+	s, server := newServer(t, config.Config{})
+	_, old := connect(t, s, server, chromeExtension, Packet{})
+	_, current := connect(t, s, server, firefoxExtension, Packet{Browser: Firefox, Discovery: 1})
+	for _, browser := range []string{Chrome, Firefox} {
+		status, reply := post(t, s, server, map[string]any{"action": "capabilities", "browser": browser})
+		if status != http.StatusOK || reply.Error != nil {
+			t.Fatalf("discovery: HTTP %d: %v", status, reply.Error)
+		}
+		if browser == Chrome && !bytes.Contains(reply.Result, []byte(`"state":"unknown"`)) {
+			t.Fatalf("old peer: %s", reply.Result)
+		}
+	}
+	if len(old) != 0 || len(current) != 1 || (<-current).Session != "" {
+		t.Fatal("unexpected discovery dispatch")
+	}
+	for _, cmd := range []map[string]any{
+		{"action": "capabilities"},
+		{"action": "capabilities", "session": "task", "browser": Firefox},
+		{"action": "list_tabs", "browser": Firefox},
+	} {
+		if code, _ := post(t, s, server, cmd); code != http.StatusBadRequest {
+			t.Fatalf("%v returned %d", cmd, code)
+		}
+	}
+	s.Hub.mu.Lock()
+	defer s.Hub.mu.Unlock()
+	if len(s.Hub.bindings) != 0 {
+		t.Fatal("capability discovery created a binding")
+	}
+}
+
 func TestReleaseCompatibilityPerBrowser(t *testing.T) {
 	s, server := newServer(t, config.Config{})
 	connect(t, s, server, chromeExtension, Packet{ExtensionVersion: Version})

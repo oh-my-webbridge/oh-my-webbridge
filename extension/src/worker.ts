@@ -1,3 +1,9 @@
+import { capabilities } from "./capabilities.js";
+import { personalAction } from "./personal.js";
+import { startInbox } from "./inbox.js";
+import { watchWorkspaces, routeWorkspace } from "./workspace.js";
+import { watchAccess, routeWatch } from "./watch.js";
+import { watchBookmarkRecovery } from "./bookmarks.js";
 import { presetEvent, refreshActivePresets } from "./presets.js";
 import { applyFiltersUpdate, currentFiltersSha256 } from "./filters.js";
 import { debuggerDetached, execute, forgetTab, releasePageClients } from "./actions.js";
@@ -125,6 +131,13 @@ const measure =
 
 // Runs a command with the activity layer following it on the session's tab.
 async function tracked(command: Command, budget: Budget): Promise<object> {
+  if (command.action === "capabilities") return capabilities("chrome", command.args);
+  const space = routeWorkspace(command, budget, execute);
+  if (space) return space;
+  const watch = routeWatch(command, budget, execute);
+  if (watch) return watch;
+  const personal = personalAction(command, budget);
+  if (personal) return personal;
   const args = command.args ?? {};
   const tabId = args.tabId ?? args.tab ?? currentTab(command.session);
   if (tabId === undefined) return execute(command, budget);
@@ -167,9 +180,13 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 startIndicator();
 startReleaseCheck();
 startActivity(paintChrome);
+watchBookmarkRecovery();
 void initSessions(releaseInherited).catch((error: Error) =>
   console.error("restore sessions", fault(error).message),
 );
+startInbox();
+watchWorkspaces();
+watchAccess();
 // Page CDP clients reach their tabs through one daemon connection only.
 startBridge({
   hello,

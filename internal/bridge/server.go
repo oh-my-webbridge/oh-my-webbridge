@@ -51,6 +51,7 @@ type Server struct {
 	artifacts     chan struct{}
 	uploads       uploadBudget
 	pairing       pairing
+	bookmarks     bookmarkJobs
 	// Channel holds the keys of encrypted extension connections. Without
 	// it the daemon accepts only unencrypted (omw.v1) connections.
 	Channel *ChannelKeys
@@ -133,6 +134,8 @@ func originBrowser(origin string) string {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", s.status)
+	mux.HandleFunc("GET /profiles", s.profiles)
+	mux.HandleFunc("POST /profiles", s.profiles)
 	mux.HandleFunc("GET /ping", s.ping)
 	mux.HandleFunc("POST /pair", s.pair)
 	mux.HandleFunc("POST /pairing", s.startPairing)
@@ -340,6 +343,8 @@ type commandBody struct {
 	TimeoutMS *int `json:"timeoutMs"`
 }
 
+var actionName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+
 func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 	// Every command holds an admitted slot while its body is read and it runs.
 	// Once its browser is resolved, an ordinary command also needs one of that
@@ -366,7 +371,12 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, 400, Reply{Error: &Fault{"invalid_request", "expected one JSON object"}})
 		return
 	}
-	if !validSession(cmd.Session) || cmd.Action == "" {
+	discovery := cmd.Action == "capabilities"
+	if discovery && (cmd.Session != "" || (cmd.Browser == "" && cmd.Profile == "")) {
+		jsonOut(w, 400, Reply{Error: &Fault{"invalid_request", "capabilities requires a browser or profile and no session"}})
+		return
+	}
+	if (!discovery && !validSession(cmd.Session)) || cmd.Action == "" {
 		jsonOut(w, 400, Reply{Error: &Fault{"invalid_request", "action and session (1–96 letters, digits, _, ., -) required"}})
 		return
 	}
@@ -389,6 +399,17 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 	if len(cmd.Args) == 0 {
 		cmd.Args = json.RawMessage(`{}`)
 	}
+	discoveryLimit := 64 << 10
+	if discovery {
+		var query map[string]string
+		if err := json.Unmarshal(cmd.Args, &query); err != nil || query == nil || (len(query) > 0 && (len(query) != 1 || !actionName.MatchString(query["action"]))) {
+			jsonOut(w, 400, Reply{ID: cmd.ID, Error: &Fault{"invalid_args", "expected an optional action name"}})
+			return
+		}
+		if len(query) == 1 {
+			discoveryLimit = 32 << 10
+		}
+	}
 	artifact := cmd.Action == "screenshot" || cmd.Action == "save_as_pdf"
 	if artifact {
 		if _, err := artifactPath(cmd.Args); err != nil {
@@ -400,7 +421,7 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 	// upload contents are inlined for it. CallResolved sends it only to that
 	// browser, so a route change before dispatch neither uses the other
 	// browser's slot nor delivers Firefox upload contents to Chrome.
-	target, err := s.Hub.Resolve(cmd.Session, cmd.Browser)
+	target, err := s.Hub.pin(&cmd)
 	if err != nil {
 		replyError(w, cmd.ID, err)
 		return
@@ -434,7 +455,22 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(cmd.TimeoutMS)*time.Millisecond)
 	defer cancel()
-	result, err := s.Hub.CallResolved(ctx, target, cmd)
+	var result json.RawMessage
+	if discovery {
+		result, err = s.Hub.CallBrowser(ctx, target, cmd)
+		if err != nil && fault(err).Code == "discovery_unavailable" {
+			result, err = json.Marshal(map[string]string{"browser": target, "state": "unknown"})
+		}
+		if len(result) > discoveryLimit {
+			err = &Fault{"result_too_large", "capability response exceeds the query limit"}
+		}
+	} else if cmd.Action == "bookmarks" {
+		result, err = s.bookmarkCommand(ctx, cmd)
+	} else if cmd.Action == "workspace" {
+		result, err = s.workspaceCommand(ctx, cmd)
+	} else {
+		result, err = s.Hub.CallResolved(ctx, target, cmd)
+	}
 	if err == nil && artifact {
 		result, err = s.saveArtifact(ctx, target, cmd, result)
 	}
@@ -459,7 +495,7 @@ func statusOf(code string) int {
 		return 408
 	case "invalid_request", "invalid_args":
 		return 400
-	case "stale_ref", "tab_busy", "ambiguous_tab", "session_browser":
+	case "stale_ref", "tab_busy", "ambiguous_tab", "session_browser", "session_profile", "ambiguous_profile", "stale_session":
 		return 409
 	case "unsupported":
 		return 501
@@ -477,7 +513,7 @@ func (s *Server) extension(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "extension origin required", 403)
 		return
 	}
-	if s.Hub.ConnectedTo(browser) {
+	if s.Hub.ConnectedTo(browser) && s.Channel == nil {
 		http.Error(w, "a "+browser+" browser is already connected", 409)
 		return
 	}
@@ -538,7 +574,11 @@ func (s *Server) extension(w http.ResponseWriter, r *http.Request) {
 	if seal == nil && s.Channel != nil {
 		offer = ChannelVersion
 	}
-	if err = s.Hub.Attach(ctx, c, browser, hello, seal, offer); err != nil {
+	var enrolled []string
+	if seal != nil {
+		enrolled = s.Channel.Fingerprints()[browser]
+	}
+	if err = s.Hub.Attach(ctx, c, browser, hello, seal, offer, enrolled); err != nil {
 		var violation *channelViolation
 		switch e := fault(err); {
 		case e.Code == "browser_busy":
@@ -597,7 +637,7 @@ func (v *channelViolation) Error() string { return v.reason }
 // browserVersion of up to 128 bytes. 4 KiB covers the other fields and their
 // names. The extensions encode the hello with JSON.stringify, which leaves
 // these characters unescaped.
-const maxHello = MaxSessions*(96*utf8.UTFMax+3) + 128 + 4<<10
+const maxHello = MaxSessions*(2*96*utf8.UTFMax+36) + 128 + 4<<10
 
 // checkHello validates the extension's hello against its Origin. Extensions
 // without a browser field are Chrome extensions from before Firefox support.
@@ -664,6 +704,14 @@ func checkHello(hello Packet, browser string) string {
 	if len(hello.Sessions) > MaxSessions {
 		return "hello lists more than 128 sessions"
 	}
+	if len(hello.Generations) > len(hello.Sessions) {
+		return "too many generations"
+	}
+	for name, generation := range hello.Generations {
+		if !slices.Contains(hello.Sessions, name) || !opaqueID.MatchString(generation) {
+			return "invalid session generation"
+		}
+	}
 	for _, name := range hello.Sessions {
 		if !validSession(name) {
 			return "hello lists an invalid session name"
@@ -711,7 +759,7 @@ func (s *Server) saveArtifact(ctx context.Context, browser string, cmd Command, 
 			cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			raw, _ := json.Marshal(map[string]string{"handle": artifact.Stream})
-			_, _ = s.Hub.Cleanup(cleanup, browser, Command{Action: "artifact_close", Session: cmd.Session, Args: raw})
+			_, _ = s.Hub.Cleanup(cleanup, browser, Command{Action: "artifact_close", Session: cmd.Session, Args: raw, target: cmd.target})
 		}()
 	}
 	target, err := artifactPath(cmd.Args)
@@ -750,7 +798,7 @@ func (s *Server) saveArtifact(ctx context.Context, browser string, cmd Command, 
 	if artifact.Stream != "" {
 		for {
 			raw, _ := json.Marshal(map[string]string{"handle": artifact.Stream})
-			r, err := s.Hub.CallResolved(ctx, browser, Command{Action: "artifact_read", Session: cmd.Session, Browser: cmd.Browser, Args: raw})
+			r, err := s.Hub.CallResolved(ctx, browser, Command{Action: "artifact_read", Session: cmd.Session, Browser: cmd.Browser, Args: raw, target: cmd.target, Profile: cmd.Profile})
 			if err != nil {
 				return nil, err
 			}

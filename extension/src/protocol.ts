@@ -2,6 +2,55 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 export type JsonObject = { [key: string]: Json };
 
 export type Args = {
+  marker?: string;
+  checks?: string[];
+  properties?: string[];
+  ready?: string;
+  intervalMinutes?: number;
+  retention?: number;
+  fromRevision?: number;
+  toRevision?: number;
+  type?: string;
+  external?: boolean;
+  action?: string;
+  id?: string;
+  parentId?: string;
+  foldersOnly?: boolean;
+  fullUrls?: boolean;
+  paths?: boolean;
+  depth?: number;
+  previewId?: string;
+  peerProfile?: string;
+  peerFolderId?: string;
+  pairId?: string;
+  revision?: string | number;
+  tabIds?: number[];
+  planId?: string;
+  muted?: boolean;
+  includeHistory?: boolean;
+  operation?: string;
+  fields?: string[];
+  decisions?: Record<string, "first" | "second">;
+  edits?: {
+    op: "create" | "rename" | "update" | "move" | "remove";
+    id?: string;
+    parentId?: string;
+    index?: number;
+    title?: string;
+    url?: string;
+    suggestionRef?: string;
+  }[];
+  sources?: string[];
+  source?: string;
+  limit?: number;
+  cursor?: string;
+  searchRef?: string;
+  host?: string;
+  start?: string;
+  end?: string;
+  days?: number;
+  minDays?: number;
+  excludeHosts?: string[];
   preset?: "anti-ad" | "zen" | "none";
   environment?: boolean;
   zen?: { images?: boolean; fonts?: boolean; css?: boolean; javascript?: boolean };
@@ -88,15 +137,30 @@ export type Hello = {
   protocol: 1;
   browser: Browser;
   browserVersion?: string;
+  discovery?: number;
   sessions: string[];
   filtersSha256?: string;
   adblock?: boolean;
 };
 export type Command = { action: string; session: string; args?: Args; timeoutMs?: number };
-export type Request = { type: "request"; id: string; command: Command; deadline: number };
+export type Request = {
+  type: "request";
+  id: string;
+  command: Command;
+  deadline: number;
+  generation?: string;
+  stage?: string;
+};
 // signal aborts when the request reaches its deadline or is cancelled. deadline
 // is the request deadline in epoch milliseconds.
-export type Budget = { signal: AbortSignal; check: () => void; deadline: number };
+export type Budget = {
+  tabCreated?: (tabId: number) => Promise<void>;
+  signal: AbortSignal;
+  check: () => void;
+  deadline: number;
+  generation?: string;
+  stage?: string;
+};
 export type Fault = { code: string; message: string };
 export function fail(code: string, message: string): never {
   throw { code, message } satisfies Fault;
@@ -126,7 +190,49 @@ const clickArgs = [...tabTargetArgs, "selector", "x", "y", "button"] as const;
 const selectorOnlyArgs = [...tabTargetArgs, "selector"] as const;
 const zenArgKeys = ["images", "fonts", "css", "javascript"] as const;
 
-const actionArgKeys: Record<string, readonly string[]> = {
+export const actionArgKeys: Record<string, readonly string[]> = {
+  diagnose: ["selector", "checks", "properties", "marker"],
+  watch: [
+    "cmd",
+    "id",
+    "url",
+    "selector",
+    "ready",
+    "intervalMinutes",
+    "retention",
+    "previewId",
+    "revision",
+    "fromRevision",
+    "toRevision",
+  ],
+  extract: ["type", "selector", "external", "limit", "cursor"],
+  tabs: ["cmd", "fields", "tabIds", "operation", "muted", "previewId"],
+  downloads: ["cmd", "id", "searchRef", "includeHistory", "limit"],
+  workspace: ["cmd", "id", "name", "revision", "tabIds", "previewId", "planId", "offset"],
+  inbox: ["cmd", "id", "limit"],
+  bookmarks: [
+    "cmd",
+    "id",
+    "parentId",
+    "foldersOnly",
+    "limit",
+    "cursor",
+    "paths",
+    "fullUrls",
+    "query",
+    "depth",
+    "previewId",
+    "peerProfile",
+    "peerFolderId",
+    "pairId",
+    "revision",
+    "decisions",
+    "offset",
+    "edits",
+  ],
+  search: ["query", "sources", "limit", "cursor", "host", "start", "end"],
+  search_detail: ["source", "searchRef"],
+  bookmark_suggestions: ["days", "minDays", "limit", "excludeHosts"],
   navigate: ["url", "newTab", ...tabTargetArgs, "group_title", ...presetArgs],
   window_new: ["url", ...presetArgs],
   borrow_tab: ["url", "tabId"],
@@ -344,19 +450,78 @@ function numberIn(value: number | undefined, min = -Infinity, max = Infinity): v
 function integerIn(value: number | undefined, min: number, max: number): value is number {
   return Number.isInteger(value) && numberIn(value, min, max);
 }
+export const subcommands = {
+  watch: [
+    "preview",
+    "add",
+    "list",
+    "history",
+    "events",
+    "diff",
+    "ack",
+    "pause",
+    "resume",
+    "remove",
+  ],
+  tabs: ["inspect", "preview", "apply"],
+  downloads: ["list", "source"],
+  workspace: ["list", "preview", "save", "plan", "restore", "status", "delete_preview", "delete"],
+  inbox: ["list", "status", "get", "ack"],
+  bookmarks: [
+    "roots",
+    "children",
+    "get",
+    "tree",
+    "recent",
+    "search",
+    "stats",
+    "duplicates",
+    "sync_preview",
+    "sync_apply",
+    "sync_status",
+    "sync_cancel",
+    "sync_forget",
+    "preview",
+    "apply",
+    "status",
+    "cancel",
+  ],
+  console: ["start", "list", "clear", "stop"],
+  network: ["start", "stop", "list", "detail"],
+  frame: ["list", "main"],
+  history: ["list", "back", "forward", "reload"],
+  storage: ["list", "get", "set", "remove", "clear"],
+  keyboard: ["down", "up", "insertText"],
+  cookies: ["list", "set", "delete", "clear"],
+  mouse: ["move", "down", "up", "wheel"],
+  preset: ["status"],
+  locate: [
+    "get",
+    "is",
+    "click",
+    "dblclick",
+    "fill",
+    "check",
+    "uncheck",
+    "focus",
+    "hover",
+    "scroll",
+    "key_type",
+  ],
+} as const;
 export function consoleCommand(args: Args): "start" | "list" | "clear" | "stop" {
-  return choiceArg(args.cmd, "console cmd", ["start", "list", "clear", "stop"], "list");
+  return choiceArg(args.cmd, "console cmd", subcommands.console, "list");
 }
 type NetworkCommand = { cmd: "start" | "stop" | "list" } | { cmd: "detail"; requestId: string };
 export function networkCommand(args: Args): NetworkCommand {
-  const cmd = choiceArg(args.cmd, "network cmd", ["start", "stop", "list", "detail"], "list");
+  const cmd = choiceArg(args.cmd, "network cmd", subcommands.network, "list");
   return cmd === "detail" ? { cmd, requestId: stringArg(args.requestId, "requestId") } : { cmd };
 }
 // frame returns to the main document, lists frames, or selects the frame that
 // selector, frameId, name or url names.
 export function frameCommand(args: Args): "main" | "list" | "select" {
   const cmd =
-    args.cmd === undefined ? undefined : choiceArg(args.cmd, "frame cmd", ["list", "main"]);
+    args.cmd === undefined ? undefined : choiceArg(args.cmd, "frame cmd", subcommands.frame);
   if (args.selector === "main") return "main";
   if (cmd !== undefined) return cmd;
   if (
@@ -392,7 +557,7 @@ type StorageCommand = {
 };
 // get, set and remove name a key, and set writes a string value.
 export function storageArgs(args: Args): StorageCommand {
-  const cmd = choiceArg(args.cmd, "storage cmd", ["list", "get", "set", "remove", "clear"], "list");
+  const cmd = choiceArg(args.cmd, "storage cmd", subcommands.storage, "list");
   const kind = choiceArg(args.kind, "storage kind", ["local", "session"], "local");
   const name =
     cmd === "get" || cmd === "set" || cmd === "remove" ? stringArg(args.name, "name") : "";
@@ -429,7 +594,7 @@ function cookieField(data: JsonObject, key: string, type: string): Json | undefi
 // set reads the cookie from data. It needs a name; value defaults to an empty
 // string, and the other fields that Chrome and Firefox share are type-checked.
 export function cookiesArgs(args: Args): CookiesCommand {
-  const cmd = choiceArg(args.cmd, "cookies cmd", ["list", "set", "delete", "clear"], "list");
+  const cmd = choiceArg(args.cmd, "cookies cmd", subcommands.cookies, "list");
   if (cmd === "delete") return { cmd, name: stringArg(args.name, "name") };
   if (cmd !== "set") return { cmd };
   const data = args.data ?? {};
@@ -533,7 +698,7 @@ type MouseCommand = {
 // move, down and up act at x and y. wheel defaults to the top-left corner of
 // the viewport and to 100 pixels.
 export function mouseArgs(args: Args): MouseCommand {
-  const cmd = choiceArg(args.cmd, "mouse cmd", ["move", "down", "up", "wheel"]);
+  const cmd = choiceArg(args.cmd, "mouse cmd", subcommands.mouse);
   const origin = cmd === "wheel" ? 0 : undefined;
   const { x = origin, y = origin, amount = 100 } = args;
   if (!numberIn(x) || !numberIn(y)) fail("invalid_args", `mouse ${cmd} needs finite x and y`);
@@ -562,13 +727,13 @@ export function scrollArgs(args: Args): ScrollCommand {
   return { direction, amount, x, y };
 }
 export function historyCommand(args: Args): "list" | "back" | "forward" | "reload" {
-  return choiceArg(args.cmd, "history cmd", ["list", "back", "forward", "reload"], "list");
+  return choiceArg(args.cmd, "history cmd", subcommands.history, "list");
 }
 // insertText types text; down and up press a key.
 export function keyboardCommand(
   args: Args,
 ): { cmd: "insertText"; text: string } | { cmd: "down" | "up"; key: string } {
-  const cmd = choiceArg(args.cmd, "keyboard cmd", ["down", "up", "insertText"]);
+  const cmd = choiceArg(args.cmd, "keyboard cmd", subcommands.keyboard);
   if (cmd !== "insertText") return { cmd, key: stringArg(args.key ?? args.keys, "key") };
   if (typeof args.text !== "string")
     fail("invalid_args", "keyboard insertText needs a string text");
@@ -604,7 +769,98 @@ export function idleWindow(idle: Args["idle"]): number | undefined {
     fail("invalid_args", "idle must be true or 50–5000 ms");
   return idle;
 }
-const separateBatchActions = [
+export const recordTypes = [
+  "outline",
+  "links",
+  "images",
+  "code_blocks",
+  "tables",
+  "selection",
+  "article",
+  "metadata",
+  "feeds",
+  "structured_data",
+  "citation",
+];
+export function validateExtraction(args: Args) {
+  if (args.cursor !== undefined) {
+    if (typeof args.cursor !== "string" || !args.cursor || Object.keys(args).length !== 1)
+      fail("invalid_args", "pass a cursor on its own");
+    return;
+  }
+  if (
+    !args.type ||
+    !recordTypes.includes(args.type) ||
+    Object.keys(args).some((k) => !actionArgKeys.extract!.includes(k))
+  )
+    fail("invalid_args", "select one supported record type");
+  if (
+    args.external !== undefined &&
+    (!["links", "images"].includes(args.type) || typeof args.external !== "boolean")
+  )
+    fail("invalid_args", "external is a boolean for links and images");
+  if (
+    args.selector !== undefined &&
+    (typeof args.selector !== "string" || !args.selector.trim() || args.selector.length > 2048)
+  )
+    fail("invalid_args", "select one root");
+  if (args.limit !== undefined && !integerIn(args.limit, 1, 100))
+    fail("invalid_args", "limit must be 1–100");
+}
+export const diagnosticChecks = ["layout", "styles", "accessibility", "fonts", "performance"];
+export const diagnosticStyles = [
+  "display",
+  "visibility",
+  "overflow",
+  "overflow-x",
+  "overflow-y",
+  "opacity",
+  "pointer-events",
+  "position",
+  "z-index",
+  "font-size",
+  "line-height",
+  "white-space",
+  "width",
+  "height",
+];
+export function validateDiagnostic(args: Args) {
+  if (Object.keys(args).some((key) => !actionArgKeys.diagnose!.includes(key)))
+    fail("invalid_args", "unexpected diagnostic option");
+  if (typeof args.selector !== "string" || !args.selector.trim() || args.selector.length > 2048)
+    fail("invalid_args", "select one element");
+  if (
+    args.marker !== undefined &&
+    (typeof args.marker !== "string" || !args.marker.trim() || args.marker.length > 2048)
+  )
+    fail("invalid_args", "select a page marker");
+  for (const [chosen, allowed] of [
+    [args.checks, diagnosticChecks],
+    [args.properties, diagnosticStyles],
+  ] as const) {
+    if (
+      chosen !== undefined &&
+      (!Array.isArray(chosen) ||
+        !chosen.length ||
+        chosen.length > allowed.length ||
+        chosen.some((k) => !allowed.includes(k)))
+    )
+      fail("invalid_args", "select supported checks and computed properties");
+  }
+  if (args.properties && args.checks && !args.checks.includes("styles"))
+    fail("invalid_args", "properties require styles");
+}
+export const separateBatchActions = [
+  "watch",
+  "tabs",
+  "downloads",
+  "workspace",
+  "inbox",
+  "bookmarks",
+  "search",
+  "search_detail",
+  "bookmark_suggestions",
+  "capabilities",
   "batch",
   "close_session",
   "screenshot",
@@ -642,6 +898,12 @@ export function batchSteps(
       fail("invalid_args", `${field}: run ${step.action} as a separate call`);
     try {
       switch (step.action) {
+        case "diagnose":
+          validateDiagnostic(args);
+          break;
+        case "extract":
+          validateExtraction(args);
+          break;
         case "wait":
           validateWaitArgs(args);
           break;

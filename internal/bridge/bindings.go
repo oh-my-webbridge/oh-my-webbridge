@@ -18,21 +18,23 @@ import (
 // and its hello updates the bindings.
 const BindingsFile = "bindings.json"
 
-const bindingsVersion = 1
+const bindingsVersion = 2
 
 // The record holds at most MaxSessions names of up to 96 characters per browser.
 const maxBindingsFile = 1 << 20
 
 type bindingRecord struct {
-	Version  int               `json:"version"`
-	Bindings map[string]string `json:"bindings"`
+	Version  int                      `json:"version"`
+	Bindings map[string]string        `json:"bindings"`
+	Profiles map[string]pairedProfile `json:"profiles,omitempty"`
+	Routes   map[string]sessionRoute  `json:"routes,omitempty"`
 }
 
 // readBindings returns the bindings saved in path; a missing file holds none.
-func readBindings(path string) (map[string]string, error) {
+func readBindings(path string) (*bindingRecord, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return map[string]string{}, nil
+		return &bindingRecord{}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -49,7 +51,7 @@ func readBindings(path string) (map[string]string, error) {
 	if err = json.Unmarshal(data, &record); err != nil {
 		return nil, err
 	}
-	if record.Version != bindingsVersion {
+	if record.Version != 1 && record.Version != bindingsVersion {
 		return nil, fmt.Errorf("version %d, expected %d", record.Version, bindingsVersion)
 	}
 	counts := map[string]int{}
@@ -64,18 +66,18 @@ func readBindings(path string) (map[string]string, error) {
 			return nil, fmt.Errorf("more than %d sessions are bound to %s", MaxSessions, browser)
 		}
 	}
-	if record.Bindings == nil {
-		return map[string]string{}, nil
+	if err := record.validateProfiles(); err != nil {
+		return nil, err
 	}
-	return record.Bindings, nil
+	return &record, nil
 }
 
 // writeBindings replaces the record at path: a private temporary file in the
 // same directory is renamed over it, so a reader sees the old or the new record.
 // It is not synced; a record that a power failure loses or tears is ignored at
 // the next start, and the extensions' hellos rebuild the bindings.
-func writeBindings(path string, bindings map[string]string) error {
-	data, err := json.Marshal(bindingRecord{Version: bindingsVersion, Bindings: bindings})
+func writeBindings(path string, record bindingRecord) error {
+	data, err := json.Marshal(record)
 	if err != nil {
 		return err
 	}
@@ -107,7 +109,9 @@ func (h *Hub) keepBindings(path string) {
 		slog.Warn("ignoring the saved session bindings; the extensions' hellos rebuild them", "path", path, "error", err)
 		return
 	}
-	h.bindings = bindings
+	maps.Copy(h.bindings, bindings.Bindings)
+	maps.Copy(h.profiles, bindings.Profiles)
+	maps.Copy(h.routes, bindings.Routes)
 }
 
 // save writes the bindings if they changed since the last write. Writes run one
@@ -123,14 +127,21 @@ func (h *Hub) save() {
 	h.saving.Lock()
 	defer h.saving.Unlock()
 	h.mu.Lock()
-	path, revision, bindings := h.store, h.revision, maps.Clone(h.bindings)
+	path, revision := h.store, h.revision
+	record := bindingRecord{Version: 1, Bindings: maps.Clone(h.bindings)}
+	if len(h.profiles) > 0 {
+		record.Version = bindingsVersion
+		record.Profiles = maps.Clone(h.profiles)
+		record.Routes = maps.Clone(h.routes)
+	}
 	written := revision == h.saved
 	h.mu.Unlock()
 	if written {
 		return
 	}
-	if err := writeBindings(path, bindings); err != nil {
+	if err := writeBindings(path, record); err != nil {
 		slog.Warn("save session bindings", "path", path, "error", err)
+		return
 	}
 	h.mu.Lock()
 	h.saved = revision
