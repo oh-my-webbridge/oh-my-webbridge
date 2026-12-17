@@ -79,6 +79,12 @@ For two profiles, choose one folder below a browser root in each. Sync covers di
 
 Each preview shows the other profile’s alias and ID. If either alias changes before you apply the plan, request new previews and check both names again.
 
+For sync, each profile checks the selected folder’s path and up to 2,000 direct entries, including subfolders and skipped links. Moving the folder or changing those entries invalidates the review. Other folders can hold more bookmarks. A manual `preview` checks up to 2,000 entries across the entire tree. Each scan must fit in 2 MiB.
+
+Closing the original task or disconnecting either profile cancels a pending sync. Once both profiles reconnect, request two new previews.
+
+If a sync stops during a write, read `sync_status` in the original task. The daemon keeps the receipt for up to 24 hours while it runs. `confirmed` lists the IDs acknowledged by each profile. If `uncertain` is present, its two zero-based positions identify the profile and the edit to check. Inspect the affected folder before starting another sync.
+
 ## Send a page to a task
 
 Use **Send to OMW** in the main page’s context menu or choose up to ten tabs in extension settings. Check the destination task and the content before sending. The preview omits URL parameters and fragments by default. The task receives a copy and the source tab stays under its current owner’s control.

@@ -3,6 +3,7 @@ import { expired, fail, type Args, type Budget } from "./protocol.js";
 
 export type Session = {
   generation?: string;
+  temporary?: true;
   tabs: number[];
   borrowed: number[];
   current?: number;
@@ -39,10 +40,23 @@ async function ready(): Promise<void> {
   if (!loaded) fail("internal", "session state is not initialized");
   await loaded;
 }
-// Session names reported to the daemon in hello; getSession keeps at most 128.
+// The daemon creates a temporary task on the other side of a folder sync.
+// Its name alone cannot distinguish it from an ordinary user task.
+function temporaryTask(session: Session) {
+  return session.temporary && !session.tabs.length && !session.borrowed.length;
+}
+
+export async function releaseTemporarySessions() {
+  await ready();
+  for (const [name, session] of sessions) {
+    if (temporaryTask(session)) await release(name);
+  }
+}
+
+// Reconnect only ordinary sessions.
 export async function sessionNames(): Promise<string[]> {
   await ready();
-  return [...sessions.keys()];
+  return [...sessions].flatMap(([name, session]) => (temporaryTask(session) ? [] : [name]));
 }
 
 // Older sessions acquire their generation on the first paired command.
@@ -62,12 +76,17 @@ export function checkGeneration(name: string, generation: string): void {
     fail("stale_session", "session generation changed");
 }
 
-export async function bindGeneration(name: string, generation: string): Promise<void> {
+export async function bindGeneration(
+  name: string,
+  generation: string,
+  temporary = false,
+): Promise<void> {
   checkGeneration(name, generation);
   const session = await getSession(name);
   checkGeneration(name, generation);
   if (session.generation === undefined) {
     session.generation = generation;
+    if (temporary) session.temporary = true;
     await persist();
   }
 }
