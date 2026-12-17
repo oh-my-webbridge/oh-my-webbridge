@@ -742,7 +742,16 @@ test(
           p.name + " dismissed the interrupted sync",
         );
       const ordinary = ["sync-" + "A".repeat(26), "sync-" + "B".repeat(26)];
-      for (const [i, p] of peers.entries()) await call(ordinary[i], "list_tabs", {}, p.name);
+      const pages = new Map();
+      for (const [i, p] of peers.entries()) {
+        const { tabId } = await call(
+          ordinary[i],
+          "navigate",
+          { url: site.url + "?picker=" + p.name },
+          p.name,
+        );
+        pages.set(p, { tabId, name: ordinary[i] });
+      }
       const retained = await sessions();
       const contents = () =>
         Promise.all(
@@ -760,6 +769,21 @@ test(
         };
         for (const offline of [target, source]) {
           const { previewId } = await source.client.read(request);
+          if (offline === target) {
+            const { tabId, name } = pages.get(target);
+            const choices = await target.evaluate(`(async()=>{
+ const review=await chrome.runtime.sendMessage({inbox:"choose",tabs:[${tabId}]});
+ if(review.error)throw new Error(review.error);
+ const {handoff,sessions}=await chrome.storage.session.get(["handoff","sessions"]);
+ const temporary=Object.keys(sessions).filter(key=>sessions[key].temporary);
+ await chrome.runtime.sendMessage({inbox:"dismiss",review:review.id});
+ return JSON.stringify({temporary,options:Object.keys(handoff.choices)});
+})()`);
+            const { temporary, options } = JSON.parse(choices);
+            assert.equal(temporary.length, 1);
+            assert.equal(options.includes(temporary[0]), false);
+            assert.ok(options.includes(name), "the inbox lists the ordinary task during sync");
+          }
           await source.client.approve();
           await target.client.approve();
           const connected = offline === source ? target : source;
@@ -1107,7 +1131,7 @@ test(
 
     for (const browser of ["chrome", "firefox"]) {
       await step(browser + " inbox delivers reviewed items only to the selected task", async () => {
-        const client = "reader-" + browser;
+        const client = "sync-" + (browser === "chrome" ? "A" : "B").repeat(26);
         const src = "source-" + browser;
         const other = "other-" + browser;
         const url = site.url + "?private=handoff-" + browser + "#section";
