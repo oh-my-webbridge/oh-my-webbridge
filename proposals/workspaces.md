@@ -16,7 +16,7 @@ Start with explicit IDs of [session-owned tabs](../docs/content/docs/sessions.md
 
 Show each title, origin, URL, group and order in the extension. Reject private tabs, internal schemes and URLs containing credentials. Flag query strings and fragments for review. Let the user omit a page or approve its exact address. Recheck tab identity and address after review. A changed page invalidates the preview.
 
-A saved record could look like this.
+Each version 1 record stores one group and its pages in order.
 
 ```json
 {
@@ -24,14 +24,10 @@ A saved record could look like this.
   "id": "w4",
   "revision": 2,
   "name": "Orchards",
-  "groups": [
-    {
-      "title": "Field notes",
-      "pages": [
-        { "url": "https://example.org/field", "title": "Field notes" },
-        { "url": "https://example.org/maps", "title": "Maps" }
-      ]
-    }
+  "group": "Field notes",
+  "pages": [
+    { "url": "https://example.org/field", "title": "Field notes" },
+    { "url": "https://example.org/maps", "title": "Maps" }
   ]
 }
 ```
@@ -62,6 +58,12 @@ Add move, regroup, collapse and reorder operations for owned tabs after restore 
 Use [two paired sessions](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/128) for a cross-browser copy. Approve the selected revision and exact links at the source. Preview the group mapping, names, order and storage cost at the destination. Save a distinct local record only after both approvals and a final revision check. Return the new workspace ID and revision. A [migration report](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/138) can compare these records before the user opens any page. Restoring the copy requires its own plan in the destination profile.
 
 Treat a recently closed session as a separate, optional source of link suggestions. Offer a user-selected workspace at startup through an extension prompt. Changing browser startup preferences requires a separate product decision.
+
+## Match tabs to the approved positions
+
+A saved workspace contains A, B and a second copy of A. If the reader selects only the last page, the receipt contains `ordinals: [2]`. Pair `created[i]` and `opened[i]` with `ordinals[i]`. The `next` and `uncertain` fields index the selected list. This mapping survives a status check or a repeated restore and distinguishes copies with identical URLs.
+
+OMW requests a background tab for each selected page. [Chromium’s tabs API](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/chrome/browser/extensions/api/tabs/tabs_api.cc#L1146-L1157) forwards the active flag to [OpenTabHelper](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/chrome/browser/extensions/open_tab_helper.cc#L186-L201), which chooses the navigation disposition. [Firefox’s tab browser](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/browser/components/tabbrowser/Tabbrowser.sys.mjs#L3945-L3971) inserts the tab before creating its browser. Its [extension adapter](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/browser/components/extensions/parent/ext-tabs.js#L808-L826) selects the tab only when requested and can return before the page loads. Record the new tab ID before navigation and confirm the open only after the task’s navigation command succeeds.
 
 ## Implementation checks
 

@@ -1013,6 +1013,9 @@ test(
         if (browser === "chrome")
           await ui.page.locator("#workspace-review").screenshot({ path: "dist/qa/workspace.png" });
         await approve();
+        const activeTab = () =>
+          ui.evaluate("chrome.tabs.query({active:true,currentWindow:true}).then(([tab])=>tab.id)");
+        const originalActive = await activeTab();
         assert.equal((await send(target, restore)).accepted, true);
         assert.equal((await send(target, restore)).accepted, undefined);
         const status = () => send(target, { cmd: "status", planId });
@@ -1024,6 +1027,8 @@ test(
         const receipt = await status();
         assert.equal(receipt.state, "complete", JSON.stringify(receipt));
         assert.equal(new Set(receipt.opened).size, 3);
+        assert.deepEqual(receipt.ordinals, [0, 1, 2]);
+        assert.equal(await activeTab(), originalActive);
         assert.deepEqual(receipt.created, receipt.opened);
         assert.deepEqual(await send(target, restore), receipt);
         const reopened = (await call(target, "list_tabs")).tabs;
@@ -1035,6 +1040,32 @@ test(
           reopened.map((t) => t.url),
           urls,
         );
+        await call(target, "close_session");
+        const last = await send(target, plan);
+        await ui.click("#workspace-review li:nth-child(1) input");
+        await ui.click("#workspace-review li:nth-child(2) input");
+        await approve();
+        const single = { cmd: "restore", planId: last.planId };
+        const before = await activeTab();
+        const accepted = await send(target, single);
+        assert.equal(accepted.count, 1);
+        assert.deepEqual(accepted.ordinals, [2]);
+        const done = await until(
+          async () => {
+            const progress = await send(target, { ...single, cmd: "status" });
+            return progress.state !== "opening" && progress;
+          },
+          "restore the last copy",
+          40000,
+        );
+        assert.equal(done.state, "complete", JSON.stringify(done));
+        assert.deepEqual(done.ordinals, [2]);
+        assert.deepEqual(await send(target, single), done);
+        assert.equal(await activeTab(), before);
+        const copy = (await call(target, "list_tabs")).tabs;
+        assert.equal(copy.length, 1);
+        assert.equal(copy[0].url, urls[2]);
+        assert.deepEqual(done.opened, [copy[0].tabId]);
         await call(target, "close_session");
         assert.deepEqual(
           (await call(source, "list_tabs")).tabs.map((t) => t.tabId),
