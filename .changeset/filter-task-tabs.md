@@ -2,6 +2,6 @@
 "oh-my-webbridge": minor
 ---
 
-# Find background tabs by last access time
+# Find background tabs by last visit
 
-Use `lastAccessedBefore` with `tabs inspect` to find background tabs you last visited before a given time. The result counts missing timestamps separately and groups repeated addresses among the matching tabs. ([#133](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/133))
+`lastAccessedBefore` filters task tabs by the last time you visited them. The result groups duplicate addresses among matching tabs, skips the selected tab in each window and counts missing timestamps separately. ([#133](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/133))
