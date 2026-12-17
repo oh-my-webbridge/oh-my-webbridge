@@ -203,7 +203,9 @@ omw call manuals local_bookmarks '{"cmd":"preview","inspectionId":"REVIEW_ID","b
 omw call manuals local_bookmarks '{"cmd":"apply","inspectionId":"REVIEW_ID","bookmarkId":"BOOKMARK_ID","candidateId":"FILE_ID"}'
 ```
 
-Use the `inspectionId` from `prepare` throughout the review. Choose a file in Settings, then call `selection` for the two IDs to use in `preview`. Review the new address and approve it before `apply`. The review expires after ten minutes. It covers up to 100 direct file bookmarks, 5,000 directory entries and five candidates per missing file.
+Check the folder path and ID in Settings. Use the `inspectionId` from `prepare` throughout the review. Choose a file, then call `selection` for the two IDs to use in `preview`. Review the new address and approve it before `apply`. Moving the bookmark folder requires a new review.
+
+The review expires after ten minutes. It covers up to 2,000 direct entries, including up to 100 file bookmarks. The folder path and entries must fit in 2 MiB. The search covers up to 5,000 directory entries and returns up to five candidates per missing file.
 
 A same-name match still needs review. `address_verified` means the browser saved the selected address and preserved the bookmark title, folder and position. The file stays closed. If the link points to a page in a PDF, its fragment stays with the new address.
 

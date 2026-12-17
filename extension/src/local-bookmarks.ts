@@ -1,7 +1,7 @@
 import { sessionGenerations } from "./state.js";
 import { access } from "./access.js";
 import { byteSize, digest, entry, requireBookmarks, textId, type Entry } from "./bookmark-tree.js";
-import { inventory } from "./bookmark-plan.js";
+import { folderInventory, folderLabel } from "./bookmark-plan.js";
 import { accessEpoch, onAccessChange } from "./search.js";
 import { fail, type Args, type Budget } from "./protocol.js";
 
@@ -24,6 +24,7 @@ export type FileReviewState = {
   choice?: string;
 };
 type Review = FileReviewState & {
+  folderId: string;
   generation: string;
   epoch: number;
   revision: string;
@@ -88,6 +89,20 @@ async function confirm(review: Review, budget: Budget, edit = false) {
     fail("approval_required", "approve the replacement in Settings");
   return view.fileGrant;
 }
+async function checkFolder(review: Review, budget: Budget) {
+  let matches = false;
+  try {
+    const rows = await folderInventory(review.folderId, budget.check);
+    matches = (await digest(rows)) === review.revision;
+    if (!matches) stale();
+  } finally {
+    if (!matches && current === review) {
+      current = undefined;
+      await chrome.storage.session.remove(keys);
+    }
+  }
+}
+
 function view(review: Review): FileReviewState {
   const { id, session, folder, expires, links, report, choice } = review;
   return { id, session, folder, expires, links, report, choice };
@@ -104,15 +119,13 @@ export async function localBookmarks(
   if (cmd === "prepare") {
     const epoch = accessEpoch();
     await allowed();
-    const rows = await inventory();
-    const folder = rows.find((r) => r.id === textId(args.folderId));
-    if (!folder || folder.kind !== "folder" || folder.managed || folder.protected)
-      fail("invalid_args", "choose a bookmark folder below a browser root");
+    const folderId = textId(args.folderId);
+    const rows = await folderInventory(folderId, budget.check);
     const original = new Map<string, Entry>();
     const links: Link[] = [];
     for (const row of rows) {
       if (
-        row.parentId !== folder.id ||
+        row.parentId !== folderId ||
         row.protected ||
         row.managed ||
         !row.url?.startsWith("file:")
@@ -128,7 +141,8 @@ export async function localBookmarks(
     const review: Review = {
       id: crypto.randomUUID(),
       session,
-      folder: folder.title,
+      folderId,
+      folder: folderLabel(rows, folderId),
       expires: Date.now() + 600000,
       links,
       generation,
@@ -158,7 +172,7 @@ export async function localBookmarks(
     return { state: "cancelled" };
   }
   const grant = await confirm(review, budget, cmd === "apply");
-  if ((await digest(await inventory())) !== review.revision) return stale();
+  await checkFolder(review, budget);
   if (budget.stage === "file_input") {
     await confirm(review, budget, cmd === "apply");
     return { source: grant.source, search: grant.search, links: review.links };
@@ -209,7 +223,7 @@ export async function localBookmarks(
   const backup = { before: old, after: selected.url, at: Date.now() };
   await chrome.storage.local.set({ fileBackup: backup });
   await confirm(review, budget, true);
-  if ((await digest(await inventory())) !== review.revision) return stale();
+  await checkFolder(review, budget);
   await confirm(review, budget, true);
   current = undefined;
   try {

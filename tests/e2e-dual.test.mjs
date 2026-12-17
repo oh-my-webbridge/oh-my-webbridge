@@ -2154,24 +2154,37 @@ test(
           const old = pathToFileURL(join(source, name)).href + fragment;
           const encoded = pathToFileURL(source).href + "%2F" + encodeURIComponent(name);
           const api = browser === "chrome" ? "chrome" : "browser";
-          const { folderId, id } = await ui.evaluate(`(async()=>{
+          const { folderId, id, shelfId, otherId } = await ui.evaluate(`(async()=>{
  const b=${api}.bookmarks;
  const root=(await b.getTree())[0].children.find(n=>!n.unmodifiable&&!n.url);
- const folder=await b.create({parentId:root.id,title:"Library"});
+ const shelf=await b.create({parentId:root.id,title:"Shelf"});
+ const other=await b.create({parentId:root.id,title:"Shelf"});
+ const folder=await b.create({parentId:shelf.id,title:"Library"});
  const link=await b.create({parentId:folder.id,title:"Manual",url:${JSON.stringify(old)}});
  await b.create({parentId:folder.id,title:"Encoded separator",url:${JSON.stringify(encoded)}});
- return {folderId:folder.id,id:link.id};
+ return {folderId:folder.id,id:link.id,shelfId:shelf.id,otherId:other.id};
  })()`);
           const saved = () =>
             ui.evaluate(`${api}.bookmarks.get(${JSON.stringify(id)}).then(rows=>rows[0].url)`);
           const prepare = { cmd: "prepare", folderId };
           await reject(prepare, "needs_permission");
           await ui.toggle("localFiles", true);
+          let captureHeading = browser === "chrome";
           const inspect = async () => {
             const { inspectionId } = await read(prepare);
             const req = { cmd: "inspect", inspectionId };
             await reject(req, "approval_required");
             await ui.visible("#file-source");
+            if (captureHeading) {
+              await ui.page
+                .locator("#file-review h2")
+                .screenshot({ path: "dist/qa/file-folder.png" });
+              captureHeading = false;
+            }
+            const path = await ui.evaluate(
+              'document.querySelector("#file-review bdi").textContent',
+            );
+            assert.ok(path.endsWith("Shelf / Library (" + folderId + ")"), path);
             await ui.evaluate(
               `(()=>{document.querySelector("#file-source").value=${JSON.stringify(source)};document.querySelector("#file-search").value=${JSON.stringify(search)};return true})()`,
             );
@@ -2221,6 +2234,20 @@ test(
           const third = await choose();
           await ui.click("#file-cancel");
           await reject(third, "stale_preview");
+          const moved = await choose();
+          const moveFolder = (parentId) =>
+            ui.evaluate(
+              `${api}.bookmarks.move(${JSON.stringify(folderId)},{parentId:${JSON.stringify(parentId)}}).then(()=>true)`,
+            );
+          await moveFolder(otherId);
+          await reject(moved, "stale_preview");
+          await until(
+            () => ui.evaluate('!document.querySelector("#file-review")'),
+            "close the review after the bookmark folder moves",
+          );
+          await moveFolder(shelfId);
+          await reject(moved, "stale_preview");
+          assert.equal(await saved(), old);
           // The same profile can replace a report more often than the daemon's
           // limit on simultaneous inspections across profiles.
           let prior;
@@ -2245,6 +2272,9 @@ test(
           assert.equal(await saved(), old);
           await rename(offline, source);
           const last = await choose();
+          await ui.evaluate(
+            `${api}.bookmarks.create({parentId:${JSON.stringify(otherId)},title:"Unrelated",url:${JSON.stringify(site.url + "new-note")}}).then(()=>true)`,
+          );
           const result = await read(last);
           assert.equal(result.state, "address_verified");
           assert.equal(result.opened, false);

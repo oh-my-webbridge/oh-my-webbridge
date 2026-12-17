@@ -205,7 +205,9 @@ omw call manuals local_bookmarks '{"cmd":"preview","inspectionId":"REVIEW_ID","b
 omw call manuals local_bookmarks '{"cmd":"apply","inspectionId":"REVIEW_ID","bookmarkId":"BOOKMARK_ID","candidateId":"FILE_ID"}'
 ```
 
-同一次检查请沿用 `prepare` 返回的 `inspectionId`。在设置中选择文件，再调用 `selection`，将取得的两个 ID 传给 `preview`。核对新网址并确认后，调用 `apply`。本次授权有效十分钟。只检查直接存放在所选文件夹中的文件书签，每次最多 100 笔。搜索上限为 5,000 个目录项目，每笔失效书签最多列出五个候选文件。
+在设置中核对书签文件夹的路径和 ID。同一次检查请沿用 `prepare` 返回的 `inspectionId`。选择文件后，调用 `selection`，将取得的两个 ID 传给 `preview`。核对新网址并确认后，调用 `apply`。若移动了书签文件夹，请重新检查。
+
+本次授权有效十分钟。只检查所选文件夹第一层的书签和子文件夹，合计最多 2,000 项，其中连到本机文件的书签最多 100 个。文件夹路径和这些项目的数据合计不得超过 2 MiB。搜索时最多检查 5,000 个目录项目，每个失效书签最多列出五个候选文件。
 
 文件名相同时仍需核对版本。`address_verified` 表示浏览器已保存新网址，并保留书签标题、文件夹与位置。检查期间不会打开文件。若原链接指定了 PDF 页码，新网址会保留该片段。
 

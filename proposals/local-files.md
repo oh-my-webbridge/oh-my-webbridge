@@ -25,6 +25,12 @@ The worker selects local file bookmarks in the folder under the profile's bookma
 
 Keep the directory grant local to this profile and session. Expire it after ten minutes, on cancellation or when the session ends. Recheck the grant before returning results and again before applying a change. Keep filenames, absolute paths and file contents out of logs.
 
+## Check the bookmark folder
+
+Two folders named Library can contain different editions. Display the path and folder ID in Settings. As in [bookmark sync](https://github.com/oh-my-webbridge/oh-my-webbridge/blob/docs/propose-bookmarks/proposals/bookmarks.md#check-the-selected-folder), read the ancestors and direct entries. Review up to 2,000 direct entries. The path and entries together must fit in 2 MiB. If the folder contains more than 100 direct file links, ask the reader to choose a smaller folder. Bookmarks in other branches stay outside those limits.
+
+Compare the path, IDs, positions and direct entries again before handing paths to the daemon and before writing a replacement. If a check fails, close the review. Moving the selected folder under a different parent with the same title fails this check. Moving it back after the check still requires a new review. Appending a link to an unrelated folder leaves the review valid.
+
 ## Show why a candidate matched
 
 The daemon can consult a move record the user selects or look for files inside the approved archive. Use the operating system's file URL handling. Check resolved paths against the selected roots. Skip links to other directories, network shares, special files and unreadable entries. Inspect at most 2,000 bookmark nodes and 5,000 directory entries per inspection and return up to five candidates per bookmark. Count skipped and inaccessible entries separately. Report an incomplete scan and let the user narrow the directory.

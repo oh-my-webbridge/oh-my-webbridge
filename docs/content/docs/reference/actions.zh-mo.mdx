@@ -205,7 +205,9 @@ omw call manuals local_bookmarks '{"cmd":"preview","inspectionId":"REVIEW_ID","b
 omw call manuals local_bookmarks '{"cmd":"apply","inspectionId":"REVIEW_ID","bookmarkId":"BOOKMARK_ID","candidateId":"FILE_ID"}'
 ```
 
-同一次檢查請沿用 `prepare` 回傳的 `inspectionId`。在設定中選擇檔案，再呼叫 `selection`，將取得的兩個 ID 傳給 `preview`。核對新網址並確認後，呼叫 `apply`。本次授權有效十分鐘。只檢查直接存放在所選資料夾中的檔案書籤，每次最多 100 筆。搜尋上限為 5,000 個目錄項目，每筆失效書籤最多列出五個候選檔案。
+在設定中核對書籤資料夾的路徑和 ID。同一次檢查請沿用 `prepare` 回傳的 `inspectionId`。選擇檔案後，呼叫 `selection`，將取得的兩個 ID 傳給 `preview`。核對新網址並確認後，呼叫 `apply`。若移動了書籤資料夾，請重新檢查。
+
+本次授權有效十分鐘。只檢查所選資料夾第一層的書籤和子資料夾，合計最多 2,000 項，其中連到本機檔案的書籤最多 100 個。資料夾路徑和這些項目的資料合計不得超過 2 MiB。搜尋時最多檢查 5,000 個目錄項目，每個失效書籤最多列出五個候選檔案。
 
 檔名相同時仍需核對版本。`address_verified` 表示瀏覽器已儲存新網址，並保留書籤標題、資料夾與位置。檢查期間不會開啓檔案。若原連結指定了 PDF 頁碼，新網址會保留該片段。
 
