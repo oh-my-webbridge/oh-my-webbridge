@@ -150,17 +150,24 @@ export async function startSite() {
         #shell,#glass{position:fixed;right:12px;top:6px;width:90px;height:25px}
         #shell{content-visibility:hidden;background:gray}
         #glass{pointer-events:none}
+        #scaled{position:fixed;left:242px;top:80px;transform:scale(.5,.75);transform-origin:top left}
+        @media(max-width:500px){#scaled{transform:none;scale:.5 .75}}
+        #mask{overflow:hidden;width:60px;height:24px;border:2px solid}
+        #coupon{width:120px;height:48px}
         </style><h1>Order A</h1>
         <section><button id="buy">Pay</button><i></i></section><input>
         <div id="shell"><span id="inside">Order C</span></div><div id="glass"></div>
+        <div id="scaled"><div id="mask"><div id="coupon">Offer</div></div></div>
         <script>if(frameElement.id==="other")document.querySelector("h1").textContent="Order B"</script></html>`,
       );
     if (path === "/notices") {
       const send = () =>
         html(
-          `<!doctype html><title>Notices</title><h1>News</h1><time>${Date.now()}</time><main>${notice}</main>
+          `<!doctype html><title>Notices</title><h1>News</h1><time>${Date.now()}</time><main contenteditable="false"><input type="hidden" value="board">${notice}</main>
          <div style="opacity:0"><p id="loading">Pending</p></div>
-         <p id="hidden" style="content-visibility:hidden">Draft</p>`,
+         <p id="hidden" style="content-visibility:hidden">Draft</p>
+         <div id="note-editor">Notes <span contenteditable="true">Draft</span></div>
+         <div id="feedback">Feedback <textarea>Comment</textarea></div>`,
         );
       if (pendingNotices) pendingNotices.push(send);
       else send();
@@ -182,6 +189,19 @@ export async function startSite() {
     <tr><td><table><tr><td>2</td></tr></table></td></tr></tbody></table>
     <pre><code class="language-ts">x  y</code></pre></article>
     <iframe id="child" src="http://127.0.0.1:${port}/report-frame"></iframe>
+    <table id="sections">
+      <thead><tr><th>Area</th><th>Tree</th><th>Count</th></tr></thead>
+      <tbody>
+        <tr><td rowspan="0">North</td><td rowspan="8">Apple</td><td>1</td></tr>
+        <template><tr><td>Placeholder</td></tr></template>
+        <tr><td>2</td></tr>
+      </tbody>
+      <tbody>
+        <tr><td rowspan="0">South</td><td>Pear</td><td>7</td></tr>
+        <tr><td>Cherry</td><td>3</td></tr>
+      </tbody>
+      <tfoot><tr><td colspan="2">Total</td><td>13</td></tr></tfoot>
+    </table>
     <table id="big"><tr>${"<td>1234567890</td>".repeat(1000)}</tr></table>
     <div id="long">${"<i></i>".repeat(5001)}</div>`);
     if (path === "/report-frame")

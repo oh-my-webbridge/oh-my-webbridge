@@ -26,9 +26,14 @@ export function samplePage(selector: string, ready: string): Sample {
     !visible(marker[0]!) ||
     !(element instanceof HTMLElement) ||
     !visible(element) ||
-    element.closest("input,textarea,select,[contenteditable]")
+    element.isContentEditable ||
+    element.closest("input,textarea,select") ||
+    element.querySelector('input:not([type="hidden" i]),textarea,select')
   )
     return problem;
+  for (const child of element.querySelectorAll("[contenteditable]")) {
+    if (child instanceof HTMLElement && child.isContentEditable) return problem;
+  }
   const text = element.innerText.replace(/\r\n?/gu, "\n").trim();
   if (new TextEncoder().encode(text).length > 32768) return { ...problem, error: "too_large" };
   if (!text || !element.isConnected || location.href !== url) return problem;

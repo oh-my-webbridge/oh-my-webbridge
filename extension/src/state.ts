@@ -3,7 +3,7 @@ import { expired, fail, type Args, type Budget } from "./protocol.js";
 
 export type Session = {
   generation?: string;
-  comparison?: true;
+  temporary?: true;
   tabs: number[];
   borrowed: number[];
   current?: number;
@@ -40,23 +40,23 @@ async function ready(): Promise<void> {
   if (!loaded) fail("internal", "session state is not initialized");
   await loaded;
 }
-// Only the daemon's destination stage creates a temporary comparison.
-// An ordinary task can use the same naming convention.
-function temporaryComparison(session: Session) {
-  return session.comparison && !session.tabs.length && !session.borrowed.length;
+// The daemon creates a temporary task for each sync or comparison destination.
+// Its name alone cannot distinguish it from an ordinary user task.
+function temporaryTask(session: Session) {
+  return session.temporary && !session.tabs.length && !session.borrowed.length;
 }
 
-export async function releaseComparisonSessions() {
+export async function releaseTemporarySessions() {
   await ready();
   for (const [name, session] of sessions) {
-    if (temporaryComparison(session)) await release(name);
+    if (temporaryTask(session)) await release(name);
   }
 }
 
-// Leave temporary comparisons out of the inbox and the next hello.
+// Reconnect only ordinary sessions.
 export async function sessionNames(): Promise<string[]> {
   await ready();
-  return [...sessions].flatMap(([name, session]) => (temporaryComparison(session) ? [] : [name]));
+  return [...sessions].flatMap(([name, session]) => (temporaryTask(session) ? [] : [name]));
 }
 
 // Older sessions acquire their generation on the first paired command.
@@ -79,14 +79,14 @@ export function checkGeneration(name: string, generation: string): void {
 export async function bindGeneration(
   name: string,
   generation: string,
-  comparison = false,
+  temporary = false,
 ): Promise<void> {
   checkGeneration(name, generation);
   const session = await getSession(name);
   checkGeneration(name, generation);
   if (session.generation === undefined) {
     session.generation = generation;
-    if (comparison) session.comparison = true;
+    if (temporary) session.temporary = true;
     await persist();
   }
 }

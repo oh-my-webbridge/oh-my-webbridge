@@ -15,7 +15,7 @@ type bookmarkJobs struct {
 	pairs   pairStore
 	held    map[string]bool
 	active  map[string]*bookmarkJob
-	pending map[string]bool
+	pending map[string]*bookmarkJob
 }
 type bookmarkJob struct {
 	mu      sync.Mutex
@@ -24,7 +24,8 @@ type bookmarkJob struct {
 	sides   [2]Command
 	expires time.Time
 	summary syncSummary
-	timer   *time.Timer
+	done    <-chan struct{}
+	stop    context.CancelFunc
 }
 type syncSummary struct {
 	ID        string      `json:"previewId"`
@@ -103,7 +104,7 @@ func (s *Server) bookmarkCommand(ctx context.Context, cmd Command) (json.RawMess
 		s.bookmarks.mu.Lock()
 		pending := s.bookmarks.pending[req.Pair]
 		s.bookmarks.mu.Unlock()
-		if pending {
+		if pending != nil {
 			return nil, &Fault{"busy", "cancel the current sync preview first"}
 		}
 		err = s.bookmarks.pairs.change(s.Config.Dir, func(pairs map[string]folderPair) (bool, error) {
@@ -258,28 +259,71 @@ func (s *Server) previewFolders(ctx context.Context, cmd Command, req syncReques
 	defer b.mu.Unlock()
 	if b.active == nil {
 		b.active = map[string]*bookmarkJob{}
-		b.pending = map[string]bool{}
+		b.pending = map[string]*bookmarkJob{}
 	}
 	if len(b.active) >= 64 {
 		return nil, &Fault{"busy", "sync receipt capacity reached"}
 	}
+	lifetime, stop := context.WithCancel(context.Background())
+	j.done, j.stop = lifetime.Done(), stop
 	b.active[j.summary.ID] = j
-	b.pending[pair.ID] = true
+	b.pending[pair.ID] = j
 	keep = true
-	j.timer = time.AfterFunc(time.Until(j.expires), func() {
-		j.mu.Lock()
-		defer j.mu.Unlock()
-		if j.summary.State == "pending" {
-			j.summary.State = "expired"
-			j.finish(s)
-		}
-	})
+	go j.waitForEnd(s)
 	return json.Marshal(map[string]any{"previewId": j.summary.ID, "pairId": pair.ID, "sides": previews, "skipped": [2]int{views[0].Skipped, views[1].Skipped}, "expires": j.expires.UnixMilli()})
+}
+
+func (j *bookmarkJob) waitForEnd(s *Server) {
+	timer := time.NewTimer(time.Until(j.expires))
+	defer timer.Stop()
+	select {
+	case <-j.done:
+		return
+	case <-timer.C:
+		j.endPreview(s, "expired")
+	case <-j.sides[0].target.closed:
+		j.endPreview(s, "cancelled")
+	case <-j.sides[1].target.closed:
+		j.endPreview(s, "cancelled")
+	}
+}
+
+func (j *bookmarkJob) endPreview(s *Server, state string) {
+	// Block the next step before waiting for an in-flight write to settle.
+	// The writer owns its receipt, including any unconfirmed edit.
+	j.stop()
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.summary.State == "pending" {
+		j.summary.State = state
+		j.finish(s)
+	}
+}
+
+func (s *Server) endBookmarkPreviews(cmd Command) {
+	s.bookmarks.mu.Lock()
+	var pending []*bookmarkJob
+	for _, job := range s.bookmarks.pending {
+		if job.sides[0].Session == cmd.Session && job.sides[0].expected == cmd.expected {
+			pending = append(pending, job)
+		}
+	}
+	s.bookmarks.mu.Unlock()
+	for _, job := range pending {
+		job.endPreview(s, "cancelled")
+	}
 }
 
 func (j *bookmarkJob) send(ctx context.Context, s *Server, i int, stage string, args map[string]any) (json.RawMessage, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if stage != "release" {
+		select {
+		case <-j.done:
+			return nil, &Fault{"stale_preview", "start a new sync preview"}
+		default:
+		}
 	}
 	cmd := j.sides[i]
 	if args == nil {
@@ -294,6 +338,9 @@ func (j *bookmarkJob) send(ctx context.Context, s *Server, i int, stage string, 
 	}
 	cmd.Args = raw
 	cmd.stage = stage
+	if stage == "scan" && i == 1 {
+		cmd.stage = "sync_destination"
+	}
 	return s.Hub.CallResolved(ctx, cmd.target.browser, cmd)
 }
 func (j *bookmarkJob) read(ctx context.Context, s *Server) ([2]folderView, error) {
@@ -393,10 +440,12 @@ func (j *bookmarkJob) release(s *Server) {
 	}
 }
 func (j *bookmarkJob) finish(s *Server) {
-	j.timer.Stop()
+	j.stop()
 	j.release(s)
 	s.bookmarks.mu.Lock()
-	delete(s.bookmarks.pending, j.pair.ID)
+	if s.bookmarks.pending[j.pair.ID] == j {
+		delete(s.bookmarks.pending, j.pair.ID)
+	}
 	s.bookmarks.mu.Unlock()
 	time.AfterFunc(24*time.Hour, func() {
 		s.bookmarks.mu.Lock()

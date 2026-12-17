@@ -482,6 +482,7 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 		result, err = s.workspaceCommand(ctx, cmd)
 	} else {
 		if cmd.Action == "close_session" && cmd.expected != "" {
+			s.endBookmarkPreviews(cmd)
 			s.endComparisons(cmd)
 		}
 		result, err = s.Hub.CallResolved(ctx, target, cmd)

@@ -13,6 +13,12 @@ type Workspace = {
   pages: Page[];
   version: 1;
 };
+type Continuation = {
+  planId: string;
+  kept: number[];
+  ordinals: number[];
+  uncertain?: number;
+};
 export type WorkspaceReview = {
   id: string;
   generation: string;
@@ -22,6 +28,8 @@ export type WorkspaceReview = {
   kind: "save" | "restore" | "delete";
   snapshot: Workspace;
   tabIds?: number[];
+  continuation?: Continuation;
+  repeated: number[];
 };
 type Receipt = {
   planId: string;
@@ -81,6 +89,52 @@ function empty(session: Session) {
   if (session.tabs.length || session.borrowed.length)
     fail("session_not_empty", "restore into an empty task");
 }
+function checkTabs(session: Session, ids: number[]) {
+  if (
+    session.borrowed.length ||
+    session.tabs.length !== ids.length ||
+    ids.some((id, i) => session.tabs[i] !== id)
+  )
+    fail("stale_session", "the task tab set changed");
+}
+
+export function remainingWorkspacePages(
+  run: Run | undefined,
+  planId: string,
+  session: Session,
+  saved: Workspace,
+): Continuation {
+  // A receipt identifies attempted positions. A new review gets its own
+  // grant check and approval, even if access changed after the interruption.
+  if (
+    !run ||
+    run.receipt.planId !== planId ||
+    run.workspaceId !== saved.id ||
+    run.revision !== saved.revision
+  )
+    fail("stale_preview", "inspect the latest restore in this task");
+  const { receipt } = run;
+  const attempted = receipt.next + Number(receipt.uncertain !== undefined);
+  if (attempted >= receipt.count || receipt.state === "opening")
+    fail("stale_preview", "no remaining pages to open");
+  if (run.previous.length >= 32)
+    fail("storage_full", "this restore has 32 earlier receipts. Check the task tabs.");
+  if (receipt.created.length !== attempted)
+    fail("outcome_unknown", "check the tabs created by the interrupted restore");
+  const kept = [...run.kept, ...receipt.opened];
+  // Navigation cleanup can close a tab after its ID was recorded. The
+  // interrupted position stays out of the new plan in either case.
+  let uncertain: number | undefined;
+  if (receipt.uncertain !== undefined) {
+    const tab = receipt.created[receipt.uncertain]!;
+    if (session.tabs.includes(tab)) kept.push(tab);
+    uncertain = receipt.ordinals[receipt.uncertain];
+  }
+  checkTabs(session, kept);
+  const ordinals = receipt.ordinals.slice(attempted);
+  if (kept.length + ordinals.length > 32) fail("invalid_args", "too many workspace tabs");
+  return { planId, kept, ordinals, uncertain };
+}
 
 async function preview(
   args: Args,
@@ -89,9 +143,11 @@ async function preview(
   generation: string,
   budget: Budget,
   rows: Workspace[],
+  run: Run | undefined,
 ) {
   const epoch = accessEpoch();
   let snapshot: Workspace;
+  let continuation: Continuation | undefined;
   const kind = args.cmd === "preview" ? "save" : args.cmd === "plan" ? "restore" : "delete";
   if (kind === "save") {
     if (typeof args.name !== "string" || !args.name.trim() || args.name.length > 100)
@@ -117,8 +173,11 @@ async function preview(
     const stored = rows.find((r) => r.id === args.id);
     if (!stored || stored.revision !== args.revision)
       fail("stale_revision", "select the current workspace revision");
-    if (kind === "restore") empty(session);
     snapshot = stored;
+    if (kind === "restore") {
+      if (args.planId === undefined) empty(session);
+      else continuation = remainingWorkspacePages(run, args.planId, session, stored);
+    }
   }
   if (
     snapshot.version !== 1 ||
@@ -128,6 +187,12 @@ async function preview(
     snapshot.pages.some((p) => !destination(p.url))
   )
     fail("invalid_args", "select up to 32 HTTP or HTTPS pages within 64 KiB");
+  const original = snapshot.pages;
+  const repeated = original.flatMap((page, position) =>
+    original.slice(0, position).some((p) => p.url === page.url) ? [position] : [],
+  );
+  if (continuation)
+    snapshot = { ...snapshot, pages: continuation.ordinals.map((i) => original[i]!) };
   const { workspaceReview: old } = await chrome.storage.session.get<{
     workspaceReview?: WorkspaceReview;
   }>("workspaceReview");
@@ -144,12 +209,17 @@ async function preview(
     kind,
     snapshot,
     tabIds: args.tabIds,
+    continuation,
+    repeated,
   };
   await chrome.storage.session.set({ workspaceReview: review });
   return {
     ...(kind === "restore" ? { planId: review.id } : { previewId: review.id }),
     expires: review.expires,
-    pages: snapshot.pages.map((p, i) => ({ ordinal: i, origin: new URL(p.url).origin })),
+    pages: snapshot.pages.map((p, i) => ({
+      ordinal: continuation?.ordinals[i] ?? i,
+      origin: new URL(p.url).origin,
+    })),
   };
 }
 async function consume(
@@ -158,6 +228,7 @@ async function consume(
   generation: string,
   budget: Budget,
   rows: Workspace[],
+  run: Run | undefined,
 ) {
   const { workspaceReview: r, workspaceSelection: approval } = await chrome.storage.session.get<{
     workspaceReview?: WorkspaceReview;
@@ -190,18 +261,25 @@ async function consume(
       )
     )
       fail("stale_preview", "a tab changed before saving");
-  } else if (r.kind === "restore") empty(session);
+  } else if (r.kind === "restore") {
+    if (r.continuation) {
+      if (run?.receipt.planId !== r.continuation.planId)
+        fail("stale_preview", "the restore receipt changed");
+      checkTabs(session, r.continuation.kept);
+    } else empty(session);
+  }
   // Checkboxes can be toggled in any order. Keep the original positions,
   // including separate positions for repeated URLs.
-  const ordinals = snapshot.pages.flatMap((_, i) => (approval.indices.includes(i) ? [i] : []));
-  if (!ordinals.length || ordinals.length !== approval.indices.length)
+  const indices = snapshot.pages.flatMap((_, i) => (approval.indices.includes(i) ? [i] : []));
+  if (!indices.length || indices.length !== approval.indices.length)
     fail("invalid_args", "select pages for this workspace");
   await requireAccess();
   budget.check();
   if (r.epoch !== accessEpoch() || r.expires <= Date.now()) fail("stale_preview", "review expired");
   await chrome.storage.session.remove(["workspaceReview", "workspaceSelection"]);
-  const record = { ...snapshot, pages: ordinals.map((i) => snapshot.pages[i]!) };
+  const record = { ...snapshot, pages: indices.map((i) => snapshot.pages[i]!) };
   if (r.kind === "restore") {
+    const ordinals = indices.map((i) => r.continuation?.ordinals[i] ?? i);
     const receipt: Receipt = {
       planId: r.id,
       generation,
@@ -213,9 +291,18 @@ async function consume(
       next: 0,
       deadline: Date.now() + 35000,
     };
-    await chrome.storage.session.set({
-      [key(generation)]: { receipt, snapshot: record, epoch: r.epoch },
-    });
+    // A disconnect before the first open can leave all positions pending.
+    // Limit earlier receipts separately and keep only the current URLs.
+    const active: Run = {
+      receipt,
+      snapshot: record,
+      epoch: r.epoch,
+      workspaceId: record.id,
+      revision: record.revision,
+      kept: r.continuation?.kept ?? [],
+      previous: r.continuation && run ? [...run.previous, run.receipt] : [],
+    };
+    await chrome.storage.session.set({ [key(generation)]: active });
     opening.set(generation, receipt.deadline);
     return { ...receipt, accepted: true };
   }
@@ -224,12 +311,30 @@ async function consume(
   await chrome.storage.local.set({ workspaces: next });
   return r.kind === "save" ? summary(record) : { deleted: snapshot.id };
 }
-type Run = { receipt: Receipt; snapshot?: Workspace; epoch: number };
+type Run = {
+  receipt: Receipt;
+  snapshot?: Workspace;
+  epoch: number;
+  workspaceId: string;
+  revision: number;
+  kept: number[];
+  previous: Receipt[];
+};
+
+// A new daemon connection cannot finish the previous sequence of commands.
+export function stopWorkspaceOpens() {
+  opening.clear();
+}
+
 async function running(generation: string) {
   const field = key(generation);
   const record = (await chrome.storage.session.get<Record<string, Run>>(field))[field];
-  if (record?.receipt.state === "opening" && record.receipt.deadline < Date.now()) {
-    record.receipt.state = "outcome_unknown";
+  if (
+    record?.receipt.state === "opening" &&
+    (!opening.has(generation) || record.receipt.deadline < Date.now())
+  ) {
+    record.receipt.state = record.receipt.uncertain === undefined ? "stopped" : "outcome_unknown";
+    opening.delete(generation);
     delete record.snapshot;
     await chrome.storage.session.set({ [field]: record });
   }
@@ -254,13 +359,8 @@ async function openOne(
   const save = () => chrome.storage.session.set({ [key(r.generation)]: run });
   try {
     await requireAccess();
-    if (
-      run.epoch !== accessEpoch() ||
-      session.borrowed.length ||
-      session.tabs.length !== r.next ||
-      session.tabs.some((tab, i) => tab !== r.opened[i])
-    )
-      fail("stale_session", "the task tab set changed");
+    if (run.epoch !== accessEpoch()) fail("stale_preview", "workspace access changed");
+    checkTabs(session, [...run.kept, ...r.opened]);
     const page = snapshot.pages[r.next];
     if (!page || !destination(page.url)) fail("invalid_args", "invalid workspace URL");
     r.uncertain = r.next;
@@ -293,6 +393,7 @@ async function openOne(
     delete r.uncertain;
     r.deadline = Date.now() + 35000;
     if (r.next === r.count) r.state = "complete";
+    else if (budget.signal.aborted || !opening.has(r.generation)) r.state = "stopped";
   } catch (e) {
     r.failure = fault(e as Error).code;
     r.state = r.uncertain === undefined ? "stopped" : "outcome_unknown";
@@ -323,6 +424,8 @@ async function workspace(cmd: Command, budget: Budget, execute: Navigate) {
       if (budget.stage === "open") return openOne(run, cmd, session, budget, execute);
       return run.receipt;
     }
+    const prior = run?.previous.find((item) => item.planId === args.planId);
+    if (prior) return prior;
     if (args.cmd === "status" || budget.stage !== "begin")
       fail("outcome_unknown", "inspect the current task tabs");
   }
@@ -337,11 +440,11 @@ async function workspace(cmd: Command, budget: Budget, execute: Navigate) {
       case "preview":
       case "plan":
       case "delete_preview":
-        return await preview(args, session, cmd.session, generation, budget, rows);
+        return await preview(args, session, cmd.session, generation, budget, rows, run);
       case "save":
       case "restore":
       case "delete":
-        return await consume(args, session, generation, budget, rows);
+        return await consume(args, session, generation, budget, rows, run);
       default:
         fail("invalid_args", "unknown workspace command");
     }

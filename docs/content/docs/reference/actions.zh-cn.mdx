@@ -81,6 +81,12 @@ omw call library bookmarks '{"cmd":"sync_preview","parentId":"42","peerProfile":
 
 每份预览都会显示另一端的个人资料别名和 ID。若在同步前变更任一别名，请重新预览并核对两端的名称。
 
+同步时，OMW 会核对两端所选文件夹的路径，以及直接存放在其中的项目。每端最多 2,000 项，包含子文件夹和略过的链接。移动所选文件夹或变更其中的项目后，请重新预览。其他文件夹内的书签不计入上限。单独调用 `preview` 编辑书签时，OMW 会检查整棵书签树，最多 2,000 项。每次检查的数据量上限为 2 MiB。
+
+关闭原任务或任一端中断连接时，本机服务会取消尚未开始的同步。两端都连接后，请重新预览并分别确认。
+
+若写入中断，请在原任务中调用 `sync_status`。本机服务在运行期间最多保留 24 小时的同步结果。`confirmed` 列出两端各自确认的书签 ID。`uncertain` 的两个数字分别表示要检查哪一端的哪一项变更，都从 0 开始计算。若有这个字段，请先核对该端的文件夹，再重新同步。
+
 ## 将网页发送给任务 [#send-a-page-to-a-task]
 
 在主页面的右键菜单选择 **发送到 OMW**，或从扩展程序设置选取最多 10 个标签页。发送前请核对任务名称与预览内容。默认会省略网址参数和片段。任务会收到一份副本，原标签页的控制权维持不变。
@@ -109,6 +115,14 @@ omw call monday workspace '{"cmd":"status","planId":"PLAN_ID"}'
 
 同一份个人资料最多可保存 20 个工作区。每个工作区最多包含 32 个页面，合计上限为 64 KiB。浏览器会为每个勾选的页面打开新标签页，并保留目前显示的标签页。调用 `status` 查看进度。`created` 列出已创建的标签页 ID，`opened` 列出已完成导航的标签页 ID。`ordinals` 会保留每个页面在原清单中的位置，从 0 开始计算。例如，`[2]` 表示只选取第三页。
 
+若打开网页时断线，请先核对原任务的标签页和上次的回执。若已确认打开的标签页都还在，且浏览器已记下每次尝试创建的标签页 ID，请用相同的工作区 ID 和版本调用 `plan`，并传入前一次的计划 ID。
+
+```sh
+omw call monday workspace '{"cmd":"plan","id":"WORKSPACE_ID","revision":1,"planId":"PLAN_ID"}'
+```
+
+这次预览只列出尚未尝试打开的网页。请另行检查标记为 `uncertain` 的网页。在设置中确认现有标签页并核准所选网页后，请用新的计划 ID 调用 `restore`。OMW 会在预览时、开始还原时以及每次打开网页前，核对任务的标签页 ID 和顺序。您可以用计划 ID 查找本次回执和先前最多 32 份回执。
+
 ## 查找下载来源或将任务标签页静音 [#trace-a-download-or-mute-task-tabs]
 
 在设置中分别打开下载记录与任务标签页控制。一次最多列出 25 笔下载记录。依文件名、时间与大小选择 ID。若也已打开下载搜索，请在搜索结果的 `matches` 中找出 `source` 为 `downloads` 的项目。将该项目的 `id` 填入 `searchRef`，省略下载清单的 `id`。
@@ -123,7 +137,11 @@ omw call reading tabs '{"cmd":"apply","previewId":"PREVIEW_ID"}'
 
 `transfer` 显示下载记录中的来源，`finalOrigin` 显示重新导向后的来源，`referrer` 显示引荐页的来源。各栏只列出通信协议、主机与连接端口。浏览器未提供的字段会返回 `null`。取得浏览记录权限后，将 `includeHistory` 设为 `true` 可查找下载前十分钟内可能相关的页面，最多列出三笔。下载后再次造访同一页面，仍可查到先前的造访记录。
 
+要找出上次造访时间早于指定时间的背景标签页，请运行 `omw call reading tabs '{"cmd":"inspect","lastAccessedBefore":1767225600000}'`。请填入大于零的 Unix 时间戳记，单位为毫秒。结果会略过各窗口目前选取的标签页。`unknownLastAccessed` 会列出因时间缺漏或无效而略过的背景标签页数量。重复网址只计入符合条件的标签页。
+
 要将标签页静音，请从 `inspect` 的结果选取任务标签页 ID。在设置中确认预览后，调用 `apply` 并逐一检查结果。若要解除静音，请使用 `muted: false` 重新预览并确认。
+
+重新连接后，先前的静音授权会失效。若在运行 `apply` 时断线，请用 `inspect` 查看哪些标签页的静音状态已变更。以相同的目标状态重新预览，再确认其余标签页。
 
 ## 从选取的框架提取记录 [#extract-records-from-the-selected-frame]
 
@@ -138,11 +156,15 @@ omw call research extract '{"type":"citation","selector":"head"}'
 
 将第一页的 `nextCursor` 填入 `cursor`，在一分钟内单独发送这个参数。每页的 JSON 上限为 64 KiB。读取后续页面时会沿用第一次提取的记录。若要查看网页上的新内容，请重新提取。切换框架、前往其他页面或重新提取后，原来的 `cursor` 会失效。若 `complete` 为 `false` 且 `nextCursor` 为 `null`，请查看 `warnings` 并缩小范围。
 
+提取 `tables` 时，每笔记录对应一个 `<tr>`。`headers` 保留先前的表头，`spans` 列出从前面的 `<tr>` 延伸至此的 `<th>` 和 `<td>`。换页时也会保留这些数据。当 `row` 达到 `until` 或进入另一个 `thead`、`tbody` 或 `tfoot` 时，该项目便会从 `spans` 中移除。`rowSpan: 0` 表示延伸至目前区段的末尾。
+
 其他类型包括 `outline`、`images`、`code_blocks`、`selection`、`metadata`、`feeds`、`structured_data` 与 `article`。选取的文字必须完全位于指定元素内，且不能包含可编辑字段。
 
 ## 追踪网页中指定区域的变化 [#watch-part-of-a-page]
 
 在设置中勾选“允许定期检查网页”，再用任务标签页打开要追踪的网址。`selector` 指定要读取的区域，`ready` 指定用来判断页面是否就绪的标记。两个选择器各自只能选到一个可见元素。在扩展程序中确认网址、内容和检查间隔后，再调用 `add`。每次检查都会沿用这份个人资料目前的登录状态。
+
+请选取无法编辑且不含表单字段的区域。若网站在该区域内加入编辑器或表单字段，检查会暂停并返回 `needs_review`，保留上次的版本。区域内的 `<input type="hidden">` 不会触发暂停。
 
 ```sh
 omw call reading watch '{"cmd":"preview","url":"https://example.org/news","selector":"main","ready":"h1","intervalMinutes":60}'
@@ -167,6 +189,8 @@ omw call layout diagnose '{"selector":"#buy","marker":"h1","checks":["layout","s
 
 `viewportFraction` 表示元素的外框有多少位于框架的可见范围内。`visibleFraction` 另计入元素的可见状态与上层元素的裁切范围。`clippedBy` 列出造成裁切的上层元素。`samples` 会列出各采样点命中的元素标签。若 `within` 为 `false`，该点就没有命中目标或其子元素。透明的遮罩也可能接收到点击。
 
+目标或上层元素使用 `transform`、`translate`、`rotate` 或 `scale` 时，`transformed` 会是 `true`。若 HTML 容器经过缩放，OMW 会先依照水平与垂直方向的缩放比例调整裁切边界，再检查各采样点。若内容经过旋转或倾斜，以矩形外框计算的比例可能高于实际可见比例。
+
 SDK 的 `compareDiagnostics` 会核对页面网址、两个选择器、标记文字与语系。若标记被隐藏，会返回 `marker_missing`。响应只包含识别数据的哈希值，省略标记文字。
 
 ## 修复本机文件书签 [#repair-a-local-file-bookmark]
@@ -181,7 +205,9 @@ omw call manuals local_bookmarks '{"cmd":"preview","inspectionId":"REVIEW_ID","b
 omw call manuals local_bookmarks '{"cmd":"apply","inspectionId":"REVIEW_ID","bookmarkId":"BOOKMARK_ID","candidateId":"FILE_ID"}'
 ```
 
-同一次检查请沿用 `prepare` 返回的 `inspectionId`。在设置中选择文件，再调用 `selection`，将取得的两个 ID 传给 `preview`。核对新网址并确认后，调用 `apply`。本次授权有效十分钟。只检查直接存放在所选文件夹中的文件书签，每次最多 100 笔。搜索上限为 5,000 个目录项目，每笔失效书签最多列出五个候选文件。
+在设置中核对书签文件夹的路径和 ID。同一次检查请沿用 `prepare` 返回的 `inspectionId`。选择文件后，调用 `selection`，将取得的两个 ID 传给 `preview`。核对新网址并确认后，调用 `apply`。若移动了书签文件夹，请重新检查。
+
+本次授权有效十分钟。只检查所选文件夹第一层的书签和子文件夹，合计最多 2,000 项，其中连到本机文件的书签最多 100 个。文件夹路径和这些项目的数据合计不得超过 2 MiB。搜索时最多检查 5,000 个目录项目，每个失效书签最多列出五个候选文件。
 
 文件名相同时仍需核对版本。`address_verified` 表示浏览器已保存新网址，并保留书签标题、文件夹与位置。检查期间不会打开文件。若原链接指定了 PDF 页码，新网址会保留该片段。
 

@@ -60,6 +60,7 @@ const required: Record<string, string[]> = {
 };
 const siteAccess = new Set(["borrow_tab", "cookies", "emulate", "screenshot"]);
 const numbers = new Set([
+  "lastAccessedBefore",
   "x",
   "y",
   "amount",

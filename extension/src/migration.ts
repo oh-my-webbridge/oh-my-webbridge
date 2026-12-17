@@ -3,7 +3,6 @@ import { byteSize, digest, entry, folderRows, requireBookmarks, textId } from ".
 import { destination } from "./records.js";
 import { accessEpoch, onAccessChange } from "./search.js";
 import { fail, type Args, type Budget } from "./protocol.js";
-import { releaseComparisonSessions } from "./state.js";
 
 export type MigrationReview = {
   id: string;
@@ -36,7 +35,6 @@ onAccessChange(() => {
 // final migration_end and close_session may never have reached this worker.
 export async function resetComparisons() {
   current = undefined;
-  await releaseComparisonSessions();
   const saved = await chrome.storage.session.get<MigrationView>(keys);
   if (saved.migrationReview || saved.migrationApproved) await chrome.storage.session.remove(keys);
 }

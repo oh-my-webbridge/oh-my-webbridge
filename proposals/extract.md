@@ -47,6 +47,14 @@ Resolve the current held tab and selected frame using the [session rules](../doc
 
 Start with headings, links and tables. Use one typed record model and fixture set across the Chrome reader and [Firefox page code](../extension/src/firefox/page.ts). Validate type-specific options, including during batch preflight. Reject `external` on tables. Mark a restricted frame unavailable instead of reading the top document. Reject HTTP(S) links with embedded credentials. Treat JSON-LD as local data. Do not resolve remote contexts or fetch a canonical link while collecting records.
 
+## Keep table spans inside a row group
+
+Two consecutive `tbody` elements can list different regions. A cell naming the first region can span every row in its own group. Carry that label onto the next page only while the reader is still in the same group. The [HTML table model](https://html.spec.whatwg.org/multipage/tables.html#table-model) keeps a cell within one row group.
+
+[Chromium](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/third_party/blink/renderer/core/html/html_table_row_element.cc#L73-L84) and [Firefox](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/dom/html/HTMLTableRowElement.cpp#L79-L90) compute the index within a section from its rows. A `template` between two rows does not count. [Blink](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/third_party/blink/renderer/core/layout/table/table_layout_utils.cc#L211-L217) caps a span at the number of rows left in the section. [Gecko](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/layout/tables/nsCellMap.cpp#L296-L306) locates the cell map and [counts the covered rows](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/layout/tables/nsCellMap.cpp#L1881-L1900) within it.
+
+Keep the declared `cell.rowSpan` and use `spans[].until` for the first row outside the span. A zero value covers the rest of the group. If the group contains rows 1 and 2, a span of 0 or 8 starting at row 1 ends before row 3. Keep the column headers when moving to another group.
+
 ## Limits and consistency
 
 - Default to 20 records, maximum 100. Stop collection at 5,000 inspected nodes or 256 KiB of projected records. Report a scan limit even if a page of rows is full.

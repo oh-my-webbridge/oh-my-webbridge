@@ -35,7 +35,7 @@ export function project(options: Pick<Args, "type" | "selector" | "external">): 
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
   const tables = new Map<
     HTMLTableElement,
-    { id: number; headers: JsonObject[]; spans: JsonObject[] }
+    { id: number; headers: JsonObject[]; spans: JsonObject[]; section: Element | null }
   >();
   const address = (value: string | null) => {
     if (value === null || value.length > 8192 || !URL.canParse(value, document.baseURI)) return;
@@ -184,10 +184,11 @@ export function project(options: Pick<Args, "type" | "selector" | "external">): 
     if (options.type !== "tables" || !(node instanceof HTMLTableRowElement)) continue;
     const table = node.closest("table");
     if (!table || !root.contains(table)) continue;
-    const state = tables.get(table) ?? { id: tables.size, headers: [], spans: [] };
+    const section = node.parentElement;
+    const state = tables.get(table) ?? { id: tables.size, headers: [], spans: [], section };
     tables.set(table, state);
     const row = node.rowIndex;
-    const group = node.parentElement?.localName ?? "table";
+    const group = section?.localName ?? "table";
     const cells: JsonObject[] = [];
     for (const c of node.cells) {
       if (cells.length > 1024) {
@@ -209,7 +210,8 @@ export function project(options: Pick<Args, "type" | "selector" | "external">): 
         index: c.cellIndex,
       });
     }
-    const spans = state.spans.filter((s) => Number(s.until) > row);
+    const spans = section === state.section ? state.spans.filter((s) => Number(s.until) > row) : [];
+    state.section = section;
     append({
       tableId: state.id,
       caption: table.caption ? label(table.caption) : null,
@@ -221,6 +223,11 @@ export function project(options: Pick<Args, "type" | "selector" | "external">): 
     });
     if (group === "thead" || (row === 0 && cells.length && cells.every((c) => c.header)))
       state.headers = [...state.headers, { row, cells }];
+    // A rowspan stops at the end of this row group, including rowspan="0".
+    const remaining =
+      section instanceof HTMLTableSectionElement
+        ? section.rows.length - node.sectionRowIndex
+        : table.rows.length - row;
     state.spans = [
       ...spans,
       ...cells
@@ -228,10 +235,7 @@ export function project(options: Pick<Args, "type" | "selector" | "external">): 
         .map((cell) => ({
           row,
           cell,
-          until:
-            cell.rowSpan === 0
-              ? row + (node.parentElement?.children.length ?? 1) - node.sectionRowIndex
-              : row + Number(cell.rowSpan),
+          until: row + (cell.rowSpan === 0 ? remaining : Math.min(remaining, Number(cell.rowSpan))),
         })),
     ];
   }
