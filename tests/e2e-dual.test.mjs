@@ -1369,6 +1369,9 @@ test(
           await ui.toggle("pageWatch", true);
           await error({ ...setup, intervalMinutes: 10 }, "invalid_args");
           await error({ ...setup, url: site.url }, "needs_review");
+          await error({ ...setup, selector: "#loading" }, "needs_review");
+          await error({ ...setup, ready: "#loading" }, "needs_review");
+          await error({ ...setup, selector: "#hidden" }, "needs_review");
           const { previewId } = await read(setup);
           const add = { cmd: "add", previewId };
           await error(add, "approval_required");
@@ -1410,6 +1413,29 @@ test(
         assert.equal(unchanged.versions.length, 1);
         assert.equal(unchanged.attempts[1].status, "ok");
       });
+      site.updateNotice("Paused notice");
+      const release = site.holdNotices();
+      try {
+        await both((p) => p.due());
+        await until(() => site.hits("/notices") === 8, "both pending visits", 40000);
+        await both(async (p) => {
+          assert.equal((await p.query("pause")).state, "paused");
+          assert.equal((await p.read({ cmd: "list" })).cleanupPending, true);
+          const res = await command(p.session, "watch", { cmd: "resume", id: p.id });
+          assert.equal(res.error?.code, "needs_review");
+        });
+      } finally {
+        release();
+      }
+      await both(async (p) => {
+        await until(
+          async () => !(await p.read({ cmd: "list" })).cleanupPending,
+          "close the paused visit",
+        );
+        assert.equal((await p.list()).revision, 1);
+        assert.deepEqual((await p.query("events")).items, []);
+        assert.equal((await p.query("resume")).state, "active");
+      });
       site.updateNotice("New notice");
       await both((p) => p.due());
       await both(async (p) => {
@@ -1447,7 +1473,7 @@ test(
         await p.ui.close();
         await call(p.session, "close_session");
       });
-      assert.equal(site.hits("/notices"), 10);
+      assert.equal(site.hits("/notices"), 12);
     });
 
     await step(

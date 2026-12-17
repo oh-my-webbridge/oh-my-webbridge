@@ -140,6 +140,23 @@ omw call research extract '{"type":"citation","selector":"head"}'
 
 其他类型包括 `outline`、`images`、`code_blocks`、`selection`、`metadata`、`feeds`、`structured_data` 与 `article`。选取的文字必须完全位于指定元素内，且不能包含可编辑字段。
 
+## 追踪网页中指定区域的变化 [#watch-part-of-a-page]
+
+在设置中勾选“允许定期检查网页”，再用任务标签页打开要追踪的网址。`selector` 指定要读取的区域，`ready` 指定用来判断页面是否就绪的标记。两个选择器各自只能选到一个可见元素。在扩展程序中确认网址、内容和检查间隔后，再调用 `add`。每次检查都会沿用这份个人资料目前的登录状态。
+
+```sh
+omw call reading watch '{"cmd":"preview","url":"https://example.org/news","selector":"main","ready":"h1","intervalMinutes":60}'
+omw call reading watch '{"cmd":"add","previewId":"PREVIEW_ID"}'
+omw call reading watch '{"cmd":"events","id":"WATCH_ID"}'
+omw call reading watch '{"cmd":"diff","id":"WATCH_ID","fromRevision":1,"toRevision":2}'
+omw call reading watch '{"cmd":"ack","id":"WATCH_ID","revision":2}'
+omw call reading watch '{"cmd":"pause","id":"WATCH_ID"}'
+```
+
+第一次成功的定期检查会创建第 1 版。只有目标区域的内容变更时才会产生事件。用 `diff` 比对两个版本，再用 `ack` 标记读到哪一版。每个追踪项目默认保留五个版本，最多保留 20 笔待确认的事件。若 `gap` 为 `true`，表示事件数量超出上限，部分较早的事件已被移除。
+
+每份个人资料最多可保存十个追踪项目。每个项目有效七天，检查间隔至少 15 分钟。调用 `list` 可查看暂停原因。若 `cleanupPending` 为 `true`，请等暂时打开的标签页关闭后再调用 `resume`。变更目标或失去权限后需要重新确认。调用 `remove` 可删除追踪项目与记录。
+
 ## 导航与标签页 [#navigation-and-tabs]
 
 | 动作            | 参数                                                          | 备注                                                                                                                                                                                                        |
