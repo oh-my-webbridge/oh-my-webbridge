@@ -211,6 +211,34 @@ A same-name match still needs review. `address_verified` means the browser saved
 
 A profile has one active inspection. A successful `prepare` replaces its previous inspection. Changing access settings or browser permissions dismisses the review. Check the permissions and start with `prepare` again.
 
+## Compare bookmark folders
+
+Enable bookmark access and comparison in both profiles. In each profile, choose a folder inside the bookmarks bar or another built-in folder. Replace `c4` and `f9` with the source and destination folder IDs. Run `compare`, then check the profile aliases, IDs and bookmark folder path in each extension. Approve both sides before requesting a page.
+
+```sh
+omw call --profile desk move migration '{"cmd":"compare","source":"desk","destination":"travel","categories":["bookmarks"],"folders":[{"from":"c4","to":"f9"}]}'
+omw call --profile desk move migration '{"cmd":"page","reportId":"REPORT_ID"}'
+omw call --profile desk move migration '{"cmd":"cancel","reportId":"REPORT_ID"}'
+```
+
+Each extension requests the full folder tree twice from its browser. It selects up to 64 levels and 5,000 entries from each tree for comparison. Each extension sends at most 8 MiB to the daemon. For `result_too_large`, choose a smaller folder.
+
+If `coverage` is `incomplete`, check `partial` and `unstable`. The totals are unknown. Duplicate folder names under the same parent can leave entire branches unresolved.
+
+Pages contain up to 50 rows and 64 KiB. Pass `next` as the next page’s `offset` until the field disappears. Pages reflect the first comparison. Start again to see later edits. The report expires after five minutes. Use `cancel` to discard it earlier.
+
+If a profile disconnects, start a new comparison when it reconnects. The temporary task stays out of the inbox recipient list. It ends when the destination reconnects.
+
+### Recognize an edited address
+
+If the folders have already synced, pass the `pairId` from `sync_apply`. In each profile, allow the comparison to use the last sync and approve the folder. This permission applies only to that report.
+
+```sh
+omw call --profile desk move migration '{"cmd":"compare","source":"desk","destination":"travel","categories":["bookmarks"],"folders":[{"from":"c4","to":"f9"}],"pairId":"PAIR_ID"}'
+```
+
+A row with `via: "sync"` identifies both bookmarks by their saved IDs. If the address changed, `fields` includes `url`. The report omits both addresses. A changed or forgotten pairing requires a fresh comparison.
+
 ## Navigation and tabs
 
 | Action          | Arguments                                                         | Notes                                                                                                                                                                                                                                                             |

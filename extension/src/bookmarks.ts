@@ -15,7 +15,6 @@ import {
 } from "./bookmark-plan.js";
 import { accessEpoch } from "./search.js";
 import { suggestionsAllowed } from "./suggestions.js";
-import { releaseTemporarySessions } from "./state.js";
 import { expired, fail, type Args, type Budget } from "./protocol.js";
 
 type Plan = {
@@ -54,7 +53,6 @@ let recoverySweep: ReturnType<typeof history> | undefined;
 // Keep local edits and recovery receipts independent of the connection.
 export async function resetBookmarkSync() {
   if (pending?.sync) pending = undefined;
-  await releaseTemporarySessions();
   const { bookmarkReview } = await chrome.storage.session.get<{ bookmarkReview?: Review }>(
     "bookmarkReview",
   );

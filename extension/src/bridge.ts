@@ -294,7 +294,8 @@ function enqueue(request: Request, connection: WebSocket, execute: Bridge["execu
       check();
       if (request.generation) {
         const temporary =
-          request.command.action === "bookmarks" && request.stage === "sync_destination";
+          (request.command.action === "bookmarks" && request.stage === "sync_destination") ||
+          (request.command.action === "migration" && request.stage === "migration_destination");
         await bindGeneration(name, request.generation, temporary);
         check();
       }

@@ -2292,6 +2292,492 @@ test(
       }
 
     await step(
+      "compare approved bookmark folders in both directions and revoke a report",
+      async () => {
+        const profiles = await (await daemon.get("/profiles")).json();
+        const urls = ["one?edition=1#section", "two", "three"].map((s) => site.url + s);
+        const sides = [];
+        for (const browser of ["chrome", "firefox"]) {
+          const ui = await openSettings(browser);
+          if (browser === "firefox") await ui.toggle("bookmarks", true);
+          const api = browser === "firefox" ? "browser" : "chrome";
+          const profile = profiles.find((p) => p.browser === browser);
+          const extra = browser === "chrome" ? "chrome://settings/" : site.url + "personal";
+          const { folder, builtIn } = await ui.evaluate(`(async()=>{
+ const b=${api}.bookmarks;
+ const root=(await b.getTree())[0].children.find(n=>!n.unmodifiable&&!n.url);
+ const folder=await b.create({parentId:root.id,title:"Reading"});
+ const urls=${JSON.stringify([...urls, extra])};
+ for(const [i,url] of urls.entries())await b.create({parentId:folder.id,url,title:i===2?${JSON.stringify(browser)}:String(i)});
+ return {folder:folder.id,builtIn:root.id};
+ })()`);
+          const tree = () =>
+            ui.evaluate(
+              `${api}.bookmarks.getSubTree(${JSON.stringify(folder)}).then(rows=>JSON.stringify(rows[0].children.map(n=>[n.id,n.title,n.url])))`,
+            );
+          const session = "migration-" + browser;
+          const invoke = (args) => command(session, "migration", args, browser);
+          const read = (args) => call(session, "migration", args, browser);
+          const approve = async (useMatches) => {
+            if (useMatches) {
+              await ui.visible("#compare-sync:not(:checked)");
+              await ui.visible("#approve-comparison:disabled");
+              if (browser === "chrome") {
+                await ui.page
+                  .locator("#migration-review")
+                  .screenshot({ path: "dist/qa/migration.png" });
+              }
+              await ui.click("#compare-sync");
+              await ui.visible("#approve-comparison:enabled");
+              await ui.click("#compare-sync");
+              await ui.visible("#approve-comparison:disabled");
+              await ui.click("#compare-sync");
+            }
+            await ui.click("#approve-comparison:enabled");
+            await ui.visible("#comparison-ready");
+            assert.equal(
+              await ui.evaluate(
+                'chrome.storage.session.get("migrationApproved").then(r=>r.migrationApproved.useMatches)',
+              ),
+              Boolean(useMatches),
+            );
+          };
+          const pair = (other) => ({
+            cmd: "compare",
+            categories: ["bookmarks"],
+            source: profile.id,
+            destination: other.profile.id,
+            folders: [{ from: folder, to: other.folder }],
+          });
+          sides.push({
+            ui,
+            browser,
+            api,
+            folder,
+            builtIn,
+            profile,
+            session,
+            tree,
+            invoke,
+            read,
+            approve,
+            pair,
+          });
+        }
+        const [left, right] = sides;
+        const start = left.pair(right);
+        assert.equal((await left.invoke(start)).error.code, "needs_permission");
+        for (const s of sides) await s.ui.toggle("migration", true);
+        assert.equal((await left.invoke(left.pair(left))).error.code, "invalid_args");
+        for (const [a, b] of [sides, sides.toReversed()]) {
+          for (const folders of [
+            [{ from: a.builtIn, to: b.folder }],
+            [{ from: a.folder, to: b.builtIn }],
+          ]) {
+            const reply = await a.invoke({ ...a.pair(b), folders });
+            assert.equal(
+              reply.error?.code,
+              "invalid_args",
+              a.browser + " to " + b.browser + ": " + JSON.stringify(reply),
+            );
+            for (const side of sides) {
+              const pending = await side.ui.evaluate(
+                `${side.api}.storage.session.get("migrationReview").then(r=>Boolean(r.migrationReview))`,
+              );
+              assert.equal(pending, false);
+            }
+          }
+        }
+        const countTabs = async () => [
+          context.pages().length,
+          (await firefox.send("browsingContext.getTree", { maxDepth: 0 })).contexts.length,
+        ];
+        const tabsBefore = await countTabs();
+        const snapshot = await Promise.all(sides.map((s) => s.tree()));
+        const compare = async (a, b, selection = a.pair(b)) => {
+          const { reportId } = await a.read(selection);
+          if (selection === start)
+            await left.ui.page
+              .locator("#migration-review")
+              .screenshot({ path: "dist/qa/migration-folders.png" });
+          const req = { cmd: "page", reportId };
+          await a.approve(!!selection.pairId);
+          assert.equal((await a.invoke(req)).error.code, "approval_required");
+          await b.approve(!!selection.pairId);
+          const result = await a.read(req);
+          assert.equal(JSON.stringify(result).includes("edition"), false);
+          assert.equal(JSON.stringify(result).includes(site.url), false);
+          return { result, req };
+        };
+        const forward = await compare(left, right, start);
+        assert.equal(forward.result.coverage, "complete");
+        assert.deepEqual(forward.result.totals, {
+          matched: 2,
+          different: 1,
+          incompatible: 1,
+          unresolved: 0,
+          missing: 0,
+          destinationOnly: 1,
+          destinationUnresolved: 0,
+        });
+        assert.deepEqual(forward.result.items[2].fields, ["title"]);
+        await left.read({ ...forward.req, cmd: "cancel" });
+        const reverse = await compare(right, left);
+        assert.equal(reverse.result.totals.missing, 1);
+        assert.equal(reverse.result.totals.matched, 2);
+        await right.read({ ...reverse.req, cmd: "cancel" });
+        assert.deepEqual(await Promise.all(sides.map((s) => s.tree())), snapshot);
+        assert.deepEqual(await countTabs(), tabsBefore);
+        for (const s of sides)
+          await s.ui.evaluate(`(async()=>{
+ const b=${s.api}.bookmarks;
+ const parentId=${JSON.stringify(s.folder)};
+ for(let i=0;i<600;i++)await b.create({parentId,title:"Topic "+i,url:${JSON.stringify(site.url)}+"topic/"+i});
+ await b.create({parentId,title:"Duplicate",url:${JSON.stringify(urls[0])}});
+ return true;
+ })()`);
+        const { result, req } = await compare(left, right);
+        assert.equal(result.totals.unresolved, 2);
+        assert.equal(result.totals.destinationUnresolved, 2);
+        assert.equal(result.next, 50);
+        await right.ui.evaluate(
+          `${right.api}.bookmarks.create({parentId:${JSON.stringify(right.folder)},title:"Late",url:${JSON.stringify(site.url + "late")}}).then(()=>true)`,
+        );
+        const page = { ...req, offset: result.next };
+        const all = [...result.items];
+        let offset = result.next;
+        while (offset !== undefined) {
+          assert.equal(offset, all.length);
+          const next = await left.read({ ...req, offset });
+          assert.equal(next.sourceCount, 605);
+          assert.equal(next.destinationCount, 605);
+          assert.ok(next.items.length > 0 && next.items.length <= 50);
+          all.push(...next.items);
+          offset = next.next;
+        }
+        assert.equal(all.length, 608);
+        for (const key of ["from", "to"]) {
+          const ids = all.map((item) => item[key]).filter(Boolean);
+          assert.equal(ids.length, 605);
+          assert.equal(new Set(ids).size, 605);
+        }
+        await right.ui.click("#stop-comparison");
+        await until(
+          () => right.ui.evaluate('!document.querySelector("#migration-review")'),
+          "destination withdrew consent",
+        );
+        assert.equal((await left.invoke(page)).error.code, "stale_ref");
+        const nested = await Promise.all(
+          sides.map((s) =>
+            s.ui.evaluate(`(async()=>{
+ const b=${s.api}.bookmarks;
+ const parentId=${JSON.stringify(s.folder)};
+ const shelf=await b.create({parentId,title:"Shelf"});
+ const twin=await b.create({parentId,title:"Shelf"});
+ const project=await b.create({parentId:shelf.id,title:"Project"});
+ for(const title of ["Notes","Notes","Manuals"]){
+   const folder=await b.create({parentId:project.id,title});
+   await b.create({parentId:folder.id,title:"Chapter",url:${JSON.stringify(urls[0])}});
+ }
+ return {folder:project.id,twin:twin.id};
+ })()`),
+          ),
+        );
+        const scope = { ...start, folders: [{ from: nested[0].folder, to: nested[1].folder }] };
+        const branches = () =>
+          Promise.all(
+            sides.map((s, i) =>
+              s.ui.evaluate(
+                `${s.api}.bookmarks.getSubTree(${JSON.stringify(nested[i].folder)}).then(rows=>JSON.stringify(rows[0]))`,
+              ),
+            ),
+          );
+        const before = await branches();
+        const pair = await compare(left, right, scope);
+        assert.equal(pair.result.totals.matched, 2);
+        assert.equal(pair.result.totals.unresolved, 4);
+        assert.equal(pair.result.totals.destinationUnresolved, 4);
+        assert.deepEqual(await branches(), before);
+        const labels = await Promise.all(
+          sides.map((s) =>
+            s.ui.evaluate('document.querySelector("#migration-review").textContent'),
+          ),
+        );
+        await right.ui.evaluate(
+          `${right.api}.bookmarks.move(${JSON.stringify(nested[1].folder)},{parentId:${JSON.stringify(nested[1].twin)}}).then(()=>true)`,
+        );
+        assert.equal((await left.invoke(pair.req)).error?.code, "stale_ref");
+        for (const [i, label] of labels.entries()) {
+          assert.ok(label.includes("(" + nested[i].folder + ")"));
+          for (const s of sides)
+            assert.ok(label.includes(s.profile.alias + " (" + s.profile.id + ")"));
+        }
+        const revoked = await compare(left, right, scope);
+        await right.ui.toggle("migration", false);
+        await until(
+          () => right.ui.evaluate('!document.querySelector("#migration-review")'),
+          "close the report on permission change",
+        );
+        await right.ui.toggle("migration", true);
+        assert.equal((await left.invoke(revoked.req)).error?.code, "stale_ref");
+        const renamed = await compare(left, right, scope);
+        await cli("profiles", "rename", right.profile.id, "library");
+        assert.equal((await left.invoke(renamed.req)).error?.code, "stale_ref");
+        await cli("profiles", "rename", right.profile.id, right.profile.alias);
+        const kept = { chrome: "compare-" + "A".repeat(26), firefox: "compare-" + "B".repeat(26) };
+        const sample = (s) => site.url + "check-destination-" + s.browser;
+        for (const side of sides) {
+          await call(kept[side.browser], "list_tabs", {}, side.browser);
+          await call("guide-" + side.browser, "navigate", { url: sample(side) }, side.browser);
+        }
+        const sessions = () =>
+          Promise.all(
+            sides.map((s) =>
+              s.ui.evaluate(
+                'chrome.storage.session.get("sessions").then(({sessions})=>JSON.stringify(Object.entries(sessions).map(([name,task])=>[name,task.generation]).sort()))',
+              ),
+            ),
+          );
+        const retained = await sessions();
+        for (const [source, target, pause, from, to] of [
+          [left, right, pauseFirefox, nested[0].folder, nested[1].folder],
+          [right, left, pauseChrome, nested[1].folder, nested[0].folder],
+        ]) {
+          const request = { ...source.pair(target), folders: [{ from, to }] };
+          const pending = await compare(source, target, request);
+          const ui = target.ui;
+          const tab = await ui.evaluate(
+            `chrome.tabs.query({}).then(tabs=>tabs.find(t=>t.url===${JSON.stringify(sample(target))}).id)`,
+          );
+          await ui.click("#inbox-tabs");
+          await ui.click('[data-inbox-tab="' + tab + '"]');
+          await ui.click("#inbox-preview");
+          await ui.visible("#inbox-destination");
+          const choices = await ui.evaluate(
+            'JSON.stringify(Array.from(document.querySelector("#inbox-destination").options,o=>o.value).filter(name=>name.startsWith("compare-")))',
+          );
+          assert.deepEqual(JSON.parse(choices), [kept[target.browser]]);
+          const receiver = kept[target.browser];
+          await ui.evaluate(
+            `(()=>{const select=document.querySelector("#inbox-destination");select.value=${JSON.stringify(receiver)};select.dispatchEvent(new Event("change",{bubbles:true}))})()`,
+          );
+          await ui.click("#inbox-send:enabled");
+          await ui.visible("#inbox-tabs");
+          const { items } = await call(receiver, "inbox", { cmd: "list" });
+          assert.equal(items.length, 1);
+          const item = await call(receiver, "inbox", { cmd: "get", id: items[0].id });
+          assert.equal(item.source, sample(target));
+          await call(receiver, "inbox", { cmd: "ack", id: items[0].id });
+          await pause(true);
+          await browsersAre([source.browser], "comparison target offline");
+          await until(
+            () => source.ui.evaluate('!document.querySelector("#migration-review")'),
+            "retire the report without waiting for another page request",
+          );
+          assert.equal((await source.invoke(pending.req)).error?.code, "stale_ref");
+          await pause(false);
+          await browsersAre(["chrome", "firefox"], "comparison target reconnected");
+          assert.equal((await source.invoke(pending.req)).error?.code, "stale_ref");
+          assert.deepEqual(
+            await sessions(),
+            retained,
+            "the temporary comparison must end on reconnect",
+          );
+          await until(
+            () => target.ui.evaluate('!document.querySelector("#migration-review")'),
+            "retire approval after reconnect",
+          );
+          const fresh = await compare(source, target, request);
+          assert.equal(fresh.result.totals.matched, 2);
+          const pauseSource = source === left ? pauseChrome : pauseFirefox;
+          await pauseSource(true);
+          await browsersAre([target.browser], "comparison source offline");
+          await until(
+            () => target.ui.evaluate('!document.querySelector("#migration-review")'),
+            "retire the destination review on source disconnect",
+          );
+          await pauseSource(false);
+          await browsersAre(["chrome", "firefox"], "comparison source reconnected");
+          assert.equal((await source.invoke(fresh.req)).error?.code, "stale_ref");
+          assert.deepEqual(await sessions(), retained);
+        }
+        for (const side of sides) {
+          await call("guide-" + side.browser, "close_session");
+          await call(kept[side.browser], "close_session");
+        }
+        await left.ui.evaluate(`(async()=>{
+ const b=${left.api}.bookmarks;
+ let parentId=${JSON.stringify(nested[0].folder)};
+ for(let i=0;i<65;i++)parentId=(await b.create({parentId,title:"Level "+i})).id;
+ return true;
+ })()`);
+        const incomplete = await compare(left, right, scope);
+        assert.equal(incomplete.result.coverage, "incomplete");
+        assert.deepEqual(incomplete.result.partial, [true, false]);
+        assert.equal(incomplete.result.totals, null);
+        assert.deepEqual(incomplete.result.items, []);
+        await left.read({ ...incomplete.req, cmd: "cancel" });
+        const shelves = [];
+        for (const side of sides) {
+          await side.ui.toggle("editBookmarks", true);
+          await side.ui.toggle("syncBookmarks", true);
+          shelves.push(
+            await side.ui.evaluate(`(async()=>{
+ const b=${side.api}.bookmarks;
+ const shelf=await b.create({parentId:${JSON.stringify(side.folder)},title:"Guides"});
+ const guide=await b.create({parentId:shelf.id,title:"Guide",url:${JSON.stringify(urls[0])}});
+ return {folder:shelf.id,guide:guide.id};
+ })()`),
+          );
+        }
+        const sync = (args) => call(left.session, "bookmarks", args, left.browser);
+        const proposal = {
+          cmd: "sync_preview",
+          parentId: shelves[0].folder,
+          peerProfile: right.profile.id,
+          peerFolderId: shelves[1].folder,
+        };
+        // The same task can have a pending sync and a read-only comparison.
+        const reviews = async (side) =>
+          JSON.parse(
+            await side.ui.evaluate(`(async()=>{
+ const {sessions, bookmarkReview, migrationReview} = await chrome.storage.session.get(["sessions","bookmarkReview","migrationReview"]);
+ return JSON.stringify({
+   sync: Boolean(bookmarkReview),
+   comparison: Boolean(migrationReview),
+   temporary: Object.values(sessions).filter(task=>task.temporary).length
+ });
+})()`),
+          );
+        const draft = await sync(proposal);
+        const report = await left.read({
+          ...start,
+          folders: [{ from: shelves[0].folder, to: shelves[1].folder }],
+        });
+        const concurrent = await right.invoke({
+          ...right.pair(left),
+          folders: [{ from: shelves[1].folder, to: shelves[0].folder }],
+        });
+        assert.equal(concurrent.error?.code, "busy");
+        assert.deepEqual(await reviews(left), { sync: true, comparison: true, temporary: 0 });
+        assert.deepEqual(await reviews(right), { sync: true, comparison: true, temporary: 2 });
+        await call(left.session, "close_session");
+        for (const side of sides) {
+          assert.deepEqual(await reviews(side), { sync: false, comparison: false, temporary: 0 });
+        }
+        assert.equal(
+          (await left.invoke({ cmd: "page", reportId: report.reportId })).error?.code,
+          "stale_ref",
+        );
+        const prior = await command(
+          left.session,
+          "bookmarks",
+          { cmd: "sync_apply", previewId: draft.previewId },
+          left.browser,
+        );
+        assert.equal(prior.error?.code, "stale_preview");
+        const plan = await sync(proposal);
+        for (const side of sides) {
+          await side.ui.click("#approve-bookmarks");
+          await until(
+            () =>
+              side.ui.evaluate(
+                'chrome.storage.session.get("bookmarkReview").then(r=>r.bookmarkReview?.approved)',
+              ),
+            "confirm matching links",
+          );
+        }
+        const saved = await sync({ cmd: "sync_apply", previewId: plan.previewId });
+        assert.equal(saved.state, "complete");
+        for (const side of sides) {
+          await side.ui.toggle("syncBookmarks", false);
+          await side.ui.toggle("editBookmarks", false);
+        }
+        await right.ui.evaluate(
+          `${right.api}.bookmarks.update(${JSON.stringify(shelves[1].guide)},{url:${JSON.stringify(site.url + "chapter#revision")}}).then(()=>true)`,
+        );
+        const from = shelves[0].folder,
+          to = shelves[1].folder;
+        const selection = { ...start, folders: [{ from, to }] };
+        const plain = await compare(left, right, selection);
+        assert.equal(plain.result.totals.missing, 1);
+        assert.equal(plain.result.totals.destinationOnly, 1);
+        await left.read({ ...plain.req, cmd: "cancel" });
+        const wrong = await left.read({ ...start, pairId: saved.pairId });
+        await left.approve(true);
+        await right.approve(true);
+        assert.equal(
+          (await left.invoke({ cmd: "page", reportId: wrong.reportId })).error?.code,
+          "stale_ref",
+        );
+        const copy = await right.ui.evaluate(
+          `${right.api}.bookmarks.create({parentId:${JSON.stringify(to)},title:"Guide",url:${JSON.stringify(urls[0])}}).then(b=>b.id)`,
+        );
+        const readGuides = () =>
+          Promise.all(
+            sides.map((s, i) =>
+              s.ui.evaluate(
+                `${s.api}.bookmarks.getChildren(${JSON.stringify(shelves[i].folder)}).then(rows=>JSON.stringify(rows.map(n=>[n.id,n.title,n.url,n.index])))`,
+              ),
+            ),
+          );
+        const guidesBefore = await readGuides();
+        const byAddress = await compare(left, right, selection);
+        assert.equal(byAddress.result.items[0].to, copy);
+        await left.read({ ...byAddress.req, cmd: "cancel" });
+        const paired = { ...selection, pairId: saved.pairId };
+        const known = await compare(left, right, paired);
+        assert.deepEqual(known.result.items, [
+          {
+            from: shelves[0].guide,
+            to: shelves[1].guide,
+            state: "different",
+            via: "sync",
+            fields: ["url"],
+          },
+          { to: copy, state: "destinationOnly" },
+        ]);
+        await left.read({ ...known.req, cmd: "cancel" });
+        const back = await compare(right, left, {
+          ...right.pair(left),
+          pairId: saved.pairId,
+          folders: [{ from: to, to: from }],
+        });
+        assert.deepEqual(back.result.items, [
+          {
+            from: shelves[1].guide,
+            to: shelves[0].guide,
+            state: "different",
+            via: "sync",
+            fields: ["url"],
+          },
+          { from: copy, state: "missing" },
+        ]);
+        assert.deepEqual((await right.read(back.req)).items, back.result.items);
+        assert.deepEqual(await readGuides(), guidesBefore);
+        await sync({ cmd: "sync_forget", pairId: saved.pairId });
+        assert.equal((await right.invoke(back.req)).error?.code, "stale_ref");
+        assert.deepEqual(await countTabs(), tabsBefore);
+        const closing = await left.read(start);
+        await call(left.session, "close_session");
+        await until(
+          () => right.ui.evaluate('!document.querySelector("#migration-review")'),
+          "temporary comparison closed",
+        );
+        assert.equal(
+          (await left.invoke({ cmd: "page", reportId: closing.reportId })).error.code,
+          "stale_ref",
+        );
+        for (const s of sides) {
+          await s.ui.toggle("migration", false);
+          if (s.browser === "firefox") await s.ui.toggle("bookmarks", false);
+          if (s === right) await call(s.session, "close_session");
+          await s.ui.close();
+        }
+      },
+    );
+
+    await step(
       "profile aliases survive a daemon restart with the original Chrome offline",
       async () => {
         const profiles = () => cli("profiles", "list");

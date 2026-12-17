@@ -40,7 +40,7 @@ async function ready(): Promise<void> {
   if (!loaded) fail("internal", "session state is not initialized");
   await loaded;
 }
-// The daemon creates a temporary task on the other side of a folder sync.
+// The daemon creates a temporary task for each sync or comparison destination.
 // Its name alone cannot distinguish it from an ordinary user task.
 function temporaryTask(session: Session) {
   return session.temporary && !session.tabs.length && !session.borrowed.length;
