@@ -8,7 +8,7 @@ import {
   type Hello,
   type Request,
 } from "./protocol.js";
-import { pageClient } from "./state.js";
+import { bindGeneration, checkGeneration, sessionGenerations, pageClient } from "./state.js";
 import {
   channelSubprotocol,
   channelVersion,
@@ -34,6 +34,7 @@ import {
 } from "./status.js";
 
 const extensionVersion = manifest.version;
+const workerInfo = { extensionVersion, discovery: 1 };
 
 export type Bridge = {
   hello: () => Promise<Hello>;
@@ -233,6 +234,14 @@ async function closed(opened: boolean): Promise<void> {
 }
 function enqueue(request: Request, connection: WebSocket, execute: Bridge["execute"]): void {
   const name = request.command.session;
+  if (request.generation) {
+    try {
+      checkGeneration(name, request.generation);
+    } catch (error) {
+      respond(connection, request.id, { error: fault(error as Error) });
+      return;
+    }
+  }
   // CDP is multiplexed: Fetch continuations and debugger commands must run
   // while another protocol command awaits a response on the same target.
   // Control commands run outside the session queue and may use 16 slots beyond
@@ -246,7 +255,9 @@ function enqueue(request: Request, connection: WebSocket, execute: Bridge["execu
   const queueName =
     request.command.action === "close_session"
       ? `close:${name}`
-      : control || (request.command.action === "cdp" && pageClient(name))
+      : control ||
+          request.command.action === "capabilities" ||
+          (request.command.action === "cdp" && pageClient(name))
         ? request.id
         : name;
   const queue = queues.get(queueName) ?? { tail: Promise.resolve(), count: 0 };
@@ -281,7 +292,13 @@ function enqueue(request: Request, connection: WebSocket, execute: Bridge["execu
       if (abort.signal.aborted)
         expired(`${String(abort.signal.reason)} before the command started`);
       check();
+      if (request.generation) {
+        await bindGeneration(name, request.generation);
+        check();
+      }
       const result = await execute(request.command, {
+        generation: request.generation,
+        stage: request.stage,
         signal: abort.signal,
         check,
         deadline: request.deadline,
@@ -301,7 +318,7 @@ function enqueue(request: Request, connection: WebSocket, execute: Bridge["execu
 // reports, the connection closes and the next attempt starts over.
 async function greet(connection: WebSocket, hello: Bridge["hello"]): Promise<void> {
   try {
-    emit({ ...(await hello()), extensionVersion }, connection);
+    emit({ ...(await hello()), ...workerInfo }, connection);
   } catch (error) {
     console.error("prepare hello", fault(error as Error).message);
     connection.close(closeInternal, "session state unavailable");
@@ -398,7 +415,15 @@ async function connect(): Promise<void> {
         fingerprint(secured.daemonKey),
       ]);
       channelStatus = { encrypted: true, extensionKey, daemonKey };
-      emit({ ...greeting, extensionVersion }, connection);
+      emit(
+        {
+          ...greeting,
+          ...workerInfo,
+          watch: true,
+          generations: sessionGenerations(greeting.sessions),
+        },
+        connection,
+      );
     };
     // The daemon's sealed hello confirms that it recorded the enrolled key,
     // which pins later connections to omw.v2.

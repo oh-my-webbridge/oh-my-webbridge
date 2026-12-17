@@ -40,6 +40,7 @@ import { forget as forgetNetwork, network, networkDisabled, watchNetworkIdle } f
 import {
   batchStepFailure,
   batchSteps,
+  subcommands,
   buttonArg,
   emulationKeys,
   executeChecked,
@@ -63,6 +64,9 @@ import {
 import { releaseTabs } from "./release-tabs.js";
 import { quadRect } from "./layer.js";
 import { readChunk, readRange, visiblePageText } from "./page-read.js";
+import { extract, invalidateProjection } from "./extract.js";
+import { project, type Projection } from "./project.js";
+import { samplePage, type Sample } from "./watch-page.js";
 import { snapshot } from "./snapshot.js";
 import {
   assertOwner,
@@ -462,21 +466,7 @@ async function run(command: Command, budget: Budget): Promise<object> {
     }
   }
   if (action === "locate") {
-    if (
-      ![
-        "get",
-        "is",
-        "click",
-        "dblclick",
-        "fill",
-        "check",
-        "uncheck",
-        "focus",
-        "hover",
-        "scroll",
-        "key_type",
-      ].includes(args.cmd ?? "get")
-    )
+    if (!subcommands.locate.some((cmd) => cmd === (args.cmd ?? "get")))
       fail("invalid_args", "locate cmd must be an element action");
     const by = args.by ?? "css";
     let selector =
@@ -619,6 +609,7 @@ async function run(command: Command, budget: Budget): Promise<object> {
         budget.check();
         claim(name, s, tabId, false);
         await persist();
+        await budget.tabCreated?.(tabId);
         budget.check();
         // Establish the controller before the background tab can be frozen.
         await attach(tabId);
@@ -829,6 +820,7 @@ async function run(command: Command, budget: Budget): Promise<object> {
     return sendRoot(stream.tabId, "IO.read", { handle: stream.handle, size: 65536 });
   }
   const { tabId, tab } = await tabFor(name, s, args, budget);
+  if (action === "frame" && args.cmd !== "list") invalidateProjection(tabId);
   const extra = await feature(action, tabId, args, budget);
   if (extra !== undefined) {
     if (action === "emulate") {
@@ -878,6 +870,23 @@ async function run(command: Command, budget: Budget): Promise<object> {
         title: tab.title,
         ...(await snapshot(tabId, args, snapshotDefaults)),
       };
+    case "watch":
+      if (budget.stage !== "sample" || !topDocument(tabId) || tab.discarded)
+        fail("needs_review", "select a live main document");
+      return evaluate<Sample>(
+        tabId,
+        `(${samplePage.toString()})(${JSON.stringify(args.selector)},${JSON.stringify(args.ready)})`,
+      );
+    case "extract":
+      if (tab.discarded) fail("stale_cursor", "the tab was discarded");
+      return extract(
+        tabId,
+        args,
+        budget,
+        () => JSON.stringify(selectedScope(tabId) ?? null),
+        (options) =>
+          evaluate<Projection>(tabId, `(${project.toString()})(${JSON.stringify(options)})`),
+      );
     case "read_page": {
       const [offset, size] = readRange(args);
       return evaluate(
