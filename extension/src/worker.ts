@@ -1,5 +1,6 @@
 import { capabilities } from "./capabilities.js";
 import { personalAction } from "./personal.js";
+import { startInbox } from "./inbox.js";
 import { watchBookmarkRecovery } from "./bookmarks.js";
 import { presetEvent, refreshActivePresets } from "./presets.js";
 import { applyFiltersUpdate, currentFiltersSha256 } from "./filters.js";
@@ -177,6 +178,7 @@ watchBookmarkRecovery();
 void initSessions(releaseInherited).catch((error: Error) =>
   console.error("restore sessions", fault(error).message),
 );
+startInbox();
 // Page CDP clients reach their tabs through one daemon connection only.
 startBridge({
   hello,

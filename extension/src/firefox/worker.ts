@@ -1,5 +1,6 @@
 import { capabilities } from "../capabilities.js";
 import { personalAction } from "../personal.js";
+import { startInbox } from "../inbox.js";
 import { watchBookmarkRecovery } from "../bookmarks.js";
 import {
   actionFinished,
@@ -124,6 +125,7 @@ startIndicator();
 startReleaseCheck();
 startActivity(paintFirefox);
 watchBookmarkRecovery();
+startInbox();
 startBridge({
   hello,
   execute: tracked,

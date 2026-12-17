@@ -12,6 +12,7 @@
     "128": "icons/mark-128.png"
   },
   "permissions": [
+    "contextMenus",
     "tabs",
     "debugger",
     "storage",

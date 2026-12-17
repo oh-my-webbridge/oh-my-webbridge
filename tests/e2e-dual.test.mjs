@@ -681,6 +681,105 @@ test(
       await firefox.send("browsingContext.close", { context: fxSettings });
     });
 
+    for (const browser of ["chrome", "firefox"]) {
+      await step(browser + " inbox delivers reviewed items only to the selected task", async () => {
+        const client = "reader-" + browser;
+        const src = "source-" + browser;
+        const other = "other-" + browser;
+        const url = site.url + "?private=handoff-" + browser + "#section";
+        await call(src, "navigate", { url }, browser);
+        const request = (cmd, id) => call(client, "inbox", { cmd, id }, browser);
+        const read = (session, id, cmd = "get") => command(session, "inbox", { cmd, id }, browser);
+        assert.deepEqual((await request("list")).items, []);
+        const isFx = browser === "firefox";
+        const page = isFx
+          ? await firefox.openExtensionPage("app.html#settings")
+          : await context.newPage();
+        if (!isFx) await page.goto(new URL("app.html#settings", worker.url()).href);
+        const evaluate = (expression) =>
+          isFx ? firefox.evaluate(page, expression) : page.evaluate(expression);
+        const visible = (sel) =>
+          until(
+            () => evaluate("!!document.querySelector(" + JSON.stringify(sel) + ")"),
+            browser + " " + sel,
+          );
+        const click = async (sel) => {
+          await visible(sel);
+          if (isFx) await firefox.click(page, sel);
+          else await page.locator(sel).click({ timeout: 5000 });
+        };
+        const id = await evaluate(
+          `chrome.tabs.query({}).then(ts=>ts.find(t=>t.url===${JSON.stringify(url)}).id)`,
+        );
+        const preview = async () => {
+          await click("#inbox-tabs");
+          await click('[data-inbox-tab="' + id + '"]');
+          await click("#inbox-preview");
+          await visible("#inbox-review");
+          assert.equal(
+            await evaluate(
+              'document.querySelector("#inbox-review").textContent.includes("private=")',
+            ),
+            false,
+          );
+          await evaluate(
+            `(()=>{const select=document.querySelector("#inbox-destination");select.value=${JSON.stringify(client)};select.dispatchEvent(new Event("change",{bubbles:true}))})()`,
+          );
+          await visible("#inbox-send:enabled");
+        };
+        const send = async () => {
+          await click("#inbox-send");
+          await visible("#inbox-tabs");
+          return (await request("list")).items.at(-1);
+        };
+        await preview();
+        await click("#inbox-cancel");
+        await visible("#inbox-tabs");
+        assert.deepEqual((await request("list")).items, []);
+        await preview();
+        if (!isFx) await page.locator("#inbox-review").screenshot({ path: "dist/qa/inbox.png" });
+        const item = await send();
+        assert.equal(item.kind, "page");
+        assert.equal(item.origin, new URL(site.url).origin);
+        assert.equal("source" in item, false);
+        assert.equal((await read(other, item.id)).error.code, "item_unavailable");
+        assert.equal((await read(client, item.id, "ack")).error.code, "unread");
+        const content = await request("get", item.id);
+        assert.equal(content.source, site.url);
+        assert.deepEqual(await request("get", item.id), content);
+        assert.equal((await request("status", item.id)).status, "read");
+        const ack = await request("ack", item.id);
+        assert.equal(ack.status, "acknowledged");
+        assert.deepEqual(await request("ack", item.id), ack);
+        assert.equal((await read(client, item.id)).error.code, "item_unavailable");
+        await preview();
+        await click("#inbox-review > label:nth-of-type(2) input");
+        const second = await send();
+        assert.notEqual(second.id, item.id);
+        assert.equal((await request("get", second.id)).source, url);
+        await click('[data-revoke="' + second.id + '"]');
+        await until(
+          async () => (await read(client, second.id)).error?.code === "item_unavailable",
+          "revoked item",
+        );
+        await preview();
+        const stale = await send();
+        await preview();
+        await call(client, "close_session");
+        assert.equal((await read(client, stale.id)).error.code, "item_unavailable");
+        await visible("#inbox-send:disabled");
+        await click("#inbox-cancel");
+        await visible("#inbox-tabs");
+        await preview();
+        await call(src, "navigate", { url: site.url + "?changed" });
+        await visible("#inbox-tabs");
+        assert.deepEqual((await request("list")).items, []);
+        if (isFx) await firefox.send("browsingContext.close", { context: page });
+        else await page.close();
+        for (const name of [src, client, other]) await call(name, "close_session");
+      });
+    }
+
     await step(
       "profile aliases survive a daemon restart with the original Chrome offline",
       async () => {
