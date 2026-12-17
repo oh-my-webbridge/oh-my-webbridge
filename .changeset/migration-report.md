@@ -2,6 +2,6 @@
 "oh-my-webbridge": minor
 ---
 
-# Check a bookmark transfer between browsers
+# Compare bookmark folders after a transfer
 
-Use `migration` with `compare` to select one folder in each paired profile. Approve both folders in Settings, then call `page` with the report ID to see which entries match and where titles or order differ. Stop sharing in either profile to block further reads. ([#138](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/138))
+Approve one folder in each profile to compare the two trees without changing them. The report shows which bookmarks match and where titles or positions differ. An incomplete scan leaves the totals unknown. ([#138](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/138))
