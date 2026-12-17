@@ -742,7 +742,16 @@ test(
           p.name + " dismissed the interrupted sync",
         );
       const ordinary = ["sync-" + "A".repeat(26), "sync-" + "B".repeat(26)];
-      for (const [i, p] of peers.entries()) await call(ordinary[i], "list_tabs", {}, p.name);
+      const pages = new Map();
+      for (const [i, p] of peers.entries()) {
+        const { tabId } = await call(
+          ordinary[i],
+          "navigate",
+          { url: site.url + "?picker=" + p.name },
+          p.name,
+        );
+        pages.set(p, { tabId, name: ordinary[i] });
+      }
       const retained = await sessions();
       const contents = () =>
         Promise.all(
@@ -760,6 +769,21 @@ test(
         };
         for (const offline of [target, source]) {
           const { previewId } = await source.client.read(request);
+          if (offline === target) {
+            const { tabId, name } = pages.get(target);
+            const choices = await target.evaluate(`(async()=>{
+ const review=await chrome.runtime.sendMessage({inbox:"choose",tabs:[${tabId}]});
+ if(review.error)throw new Error(review.error);
+ const {handoff,sessions}=await chrome.storage.session.get(["handoff","sessions"]);
+ const temporary=Object.keys(sessions).filter(key=>sessions[key].temporary);
+ await chrome.runtime.sendMessage({inbox:"dismiss",review:review.id});
+ return JSON.stringify({temporary,options:Object.keys(handoff.choices)});
+})()`);
+            const { temporary, options } = JSON.parse(choices);
+            assert.equal(temporary.length, 1);
+            assert.equal(options.includes(temporary[0]), false);
+            assert.ok(options.includes(name), "the inbox lists the ordinary task during sync");
+          }
           await source.client.approve();
           await target.client.approve();
           const connected = offline === source ? target : source;
@@ -1120,6 +1144,138 @@ test(
       await toggle("firefox", source, false);
     await settings.close();
     await firefox.send("browsingContext.close", { context: fxSettings });
+
+    for (const browser of ["chrome", "firefox"]) {
+      await step(browser + " inbox delivers reviewed items only to the selected task", async () => {
+        const client = "sync-" + (browser === "chrome" ? "A" : "B").repeat(26);
+        const src = "source-" + browser;
+        const other = "other-" + browser;
+        const url = site.url + "?private=handoff-" + browser + "#section";
+        await call(src, "navigate", { url }, browser);
+        const request = (cmd, id) => call(client, "inbox", { cmd, id }, browser);
+        const read = (session, id, cmd = "get") => command(session, "inbox", { cmd, id }, browser);
+        assert.deepEqual((await request("list")).items, []);
+        const isFx = browser === "firefox";
+        const page = isFx
+          ? await firefox.openExtensionPage("app.html#settings")
+          : await context.newPage();
+        if (!isFx) await page.goto(new URL("app.html#settings", worker.url()).href);
+        const evaluate = (expression) =>
+          isFx ? firefox.evaluate(page, expression) : page.evaluate(expression);
+        const visible = (sel) =>
+          until(
+            () => evaluate("!!document.querySelector(" + JSON.stringify(sel) + ")"),
+            browser + " " + sel,
+          );
+        const click = async (sel) => {
+          await visible(sel);
+          if (isFx) await firefox.click(page, sel);
+          else await page.locator(sel).click({ timeout: 5000 });
+        };
+        const id = await evaluate(
+          `chrome.tabs.query({}).then(ts=>ts.find(t=>t.url===${JSON.stringify(url)}).id)`,
+        );
+        const preview = async (selected = [id]) => {
+          await click("#inbox-tabs");
+          for (const tab of selected) await click('[data-inbox-tab="' + tab + '"]');
+          await click("#inbox-preview");
+          await visible("#inbox-review");
+          assert.equal(
+            await evaluate(
+              'document.querySelector("#inbox-review").textContent.includes("private=")',
+            ),
+            false,
+          );
+          await evaluate(
+            `(()=>{const select=document.querySelector("#inbox-destination");select.value=${JSON.stringify(client)};select.dispatchEvent(new Event("change",{bubbles:true}))})()`,
+          );
+          await visible("#inbox-send:enabled");
+        };
+        const send = async () => {
+          await click("#inbox-send");
+          await visible("#inbox-tabs");
+          return (await request("list")).items.at(-1);
+        };
+        await preview();
+        await click("#inbox-cancel");
+        await visible("#inbox-tabs");
+        assert.deepEqual((await request("list")).items, []);
+        await preview();
+        if (!isFx) await page.locator("#inbox-review").screenshot({ path: "dist/qa/inbox.png" });
+        const item = await send();
+        assert.equal(item.kind, "page");
+        assert.equal(item.origin, new URL(site.url).origin);
+        assert.equal("source" in item, false);
+        assert.equal((await read(other, item.id)).error.code, "item_unavailable");
+        assert.equal((await read(client, item.id, "ack")).error.code, "unread");
+        const content = await request("get", item.id);
+        assert.equal(content.source, site.url);
+        assert.deepEqual(await request("get", item.id), content);
+        assert.equal((await request("status", item.id)).status, "read");
+        const ack = await request("ack", item.id);
+        assert.equal(ack.status, "acknowledged");
+        assert.deepEqual(await request("ack", item.id), ack);
+        assert.deepEqual(await request("status", item.id), ack);
+        const afterAck = await request("list");
+        assert.deepEqual(afterAck.items, []);
+        assert.equal(afterAck.total, 0);
+        assert.equal(afterAck.receiptCount, 1);
+        assert.deepEqual(afterAck.receipts, [{ id: item.id, ...ack }]);
+        assert.equal((await read(client, item.id)).error.code, "item_unavailable");
+        await preview();
+        await click("#inbox-review > label:nth-of-type(2) input");
+        const second = await send();
+        assert.notEqual(second.id, item.id);
+        const limited = await call(client, "inbox", { cmd: "list", limit: 1 }, browser);
+        assert.deepEqual(limited.items, [second]);
+        assert.deepEqual(limited.receipts, afterAck.receipts);
+        assert.equal((await request("get", second.id)).source, url);
+        await click('[data-revoke="' + second.id + '"]');
+        await until(
+          async () => (await read(client, second.id)).error?.code === "item_unavailable",
+          "revoked item",
+        );
+        await preview();
+        const stale = await send();
+        await preview();
+        await call(client, "close_session");
+        assert.equal((await read(client, stale.id)).error.code, "item_unavailable");
+        await visible("#inbox-send:disabled");
+        await click("#inbox-cancel");
+        await visible("#inbox-tabs");
+        await preview();
+        await call(src, "navigate", { url: site.url + "?changed" });
+        await visible("#inbox-tabs");
+        assert.deepEqual((await request("list")).items, []);
+        const selected = [];
+        for (let i = 0; i < 10; i++) {
+          const tab = await call(src, "navigate", {
+            url: site.url + "?private=" + i,
+            newTab: true,
+          });
+          selected.push(tab.tabId);
+        }
+        const list = () => call(client, "inbox", { cmd: "list", limit: 50 }, browser);
+        for (const count of [1, 10, 10, 10, 10]) {
+          await preview(selected.slice(0, count));
+          await send();
+        }
+        const before = await list();
+        assert.equal(before.total, 41);
+        assert.equal(before.items.length, 41);
+        assert.equal((await request("list")).items.length, 10);
+        await preview(selected);
+        await click("#inbox-send");
+        await visible('section:has(#inbox-review) > [role="alert"]');
+        assert.deepEqual(await list(), before);
+        await click("#inbox-review > label:first-of-type input");
+        await send();
+        assert.equal((await list()).total, 50);
+        if (isFx) await firefox.send("browsingContext.close", { context: page });
+        else await page.close();
+        for (const name of [src, client, other]) await call(name, "close_session");
+      });
+    }
 
     await step(
       "profile aliases survive a daemon restart with the original Chrome offline",

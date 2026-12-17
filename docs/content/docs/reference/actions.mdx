@@ -85,6 +85,20 @@ Closing the original task or disconnecting either profile cancels a pending sync
 
 If a sync stops during a write, read `sync_status` in the original task. The daemon keeps the receipt for up to 24 hours while it runs. `confirmed` lists the IDs acknowledged by each profile. If `uncertain` is present, its two zero-based positions identify the profile and the edit to check. Inspect the affected folder before starting another sync.
 
+## Send a page to a task
+
+Use **Send to OMW** in the main page’s context menu or choose up to ten tabs in extension settings. Check the destination task and the content before sending. The preview omits URL parameters and fragments by default. The task receives a copy and the source tab stays under its current owner’s control.
+
+```sh
+omw call reading inbox '{"cmd":"list","limit":10}'
+omw call reading inbox '{"cmd":"get","id":"ITEM_ID"}'
+omw call reading inbox '{"cmd":"ack","id":"ITEM_ID"}'
+```
+
+Replace `ITEM_ID` with an ID from `list`. The response separates readable `items` from acknowledged `receipts`. Each list defaults to ten entries and accepts a `limit` of up to 50. Only `get` returns content. After reading, `ack` removes the content and keeps the receipt. Use `status` with the same ID to check it.
+
+Items expire after 30 minutes or when the task ends, whichever comes first. A profile holds up to 50 items including receipts, subject to a 256 KiB limit. If a selection does not fit, the entire selection stays in review. Deselect pages or revoke earlier items, then send again.
+
 ## Navigation and tabs
 
 | Action          | Arguments                                                         | Notes                                                                                                                                                                                                                                                             |

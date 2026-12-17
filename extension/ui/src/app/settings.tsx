@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import type * as React from "react";
 import { PageTitle } from "@/components/rail-page";
 import { Approval, RecoveryList } from "@/app/approval";
+import { Inbox } from "@/app/inbox";
 import { ReleaseNotice } from "@/components/release-notice";
 import { ConnectionLabel } from "@/components/status-label";
 import { Button } from "@/components/ui/button";
@@ -268,6 +269,7 @@ export function Settings(): React.ReactElement {
             </div>
           )}
         </Group>
+        <Inbox />
         <Approval />
         <RecoveryList />
         <Group title={t("searchGroup")}>

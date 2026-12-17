@@ -174,6 +174,7 @@ const selectorOnlyArgs = [...tabTargetArgs, "selector"] as const;
 const zenArgKeys = ["images", "fonts", "css", "javascript"] as const;
 
 export const actionArgKeys: Record<string, readonly string[]> = {
+  inbox: ["cmd", "id", "limit"],
   bookmarks: [
     "cmd",
     "id",
@@ -415,6 +416,7 @@ function integerIn(value: number | undefined, min: number, max: number): value i
   return Number.isInteger(value) && numberIn(value, min, max);
 }
 export const subcommands = {
+  inbox: ["list", "status", "get", "ack"],
   bookmarks: [
     "roots",
     "children",
@@ -718,6 +720,7 @@ export function idleWindow(idle: Args["idle"]): number | undefined {
   return idle;
 }
 export const separateBatchActions = [
+  "inbox",
   "bookmarks",
   "search",
   "search_detail",

@@ -85,6 +85,20 @@ omw call library bookmarks '{"cmd":"sync_preview","parentId":"42","peerProfile":
 
 若寫入中斷，請在原任務中呼叫 `sync_status`。本機服務在執行期間最多保留 24 小時的同步結果。`confirmed` 列出兩端各自確認的書籤 ID。`uncertain` 的兩個數字分別表示要檢查哪一端的哪一項變更，都從 0 開始計算。若有這個欄位，請先核對該端的資料夾，再重新同步。
 
+## 將網頁傳送給任務 [#send-a-page-to-a-task]
+
+在主頁面的右鍵選單選擇 **傳送到 OMW**，或從擴充功能設定選取最多 10 個分頁。傳送前請核對任務名稱與預覽內容。預設會省略網址參數和片段。任務會收到一份副本，原分頁的控制權維持不變。
+
+```sh
+omw call reading inbox '{"cmd":"list","limit":10}'
+omw call reading inbox '{"cmd":"get","id":"ITEM_ID"}'
+omw call reading inbox '{"cmd":"ack","id":"ITEM_ID"}'
+```
+
+將 `ITEM_ID` 換成 `list` 回傳的 ID。可讀取的項目列在 `items`，已確認的回執列在 `receipts`。兩份清單預設各列出 10 筆，`limit` 最多可設為 50。使用 `get` 讀取內容，呼叫 `ack` 移除內容並保留回執。之後可用相同的 ID 呼叫 `status` 查看回執。
+
+項目會在 30 分鐘後或任務結束時到期，以較早者為準。每個設定檔連同回執最多保留 50 筆，合計上限為 256 KiB。若剩餘空間不足，整批項目會留在預覽中。請減少選取的分頁或撤銷先前的項目，再次傳送。
+
 ## 導覽與分頁 [#navigation-and-tabs]
 
 | 動作            | 引數                                                            | 備註                                                                                                                                                                                                      |

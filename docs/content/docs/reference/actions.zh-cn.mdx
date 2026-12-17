@@ -87,6 +87,20 @@ omw call library bookmarks '{"cmd":"sync_preview","parentId":"42","peerProfile":
 
 若写入中断，请在原任务中调用 `sync_status`。本机服务在运行期间最多保留 24 小时的同步结果。`confirmed` 列出两端各自确认的书签 ID。`uncertain` 的两个数字分别表示要检查哪一端的哪一项变更，都从 0 开始计算。若有这个字段，请先核对该端的文件夹，再重新同步。
 
+## 将网页发送给任务 [#send-a-page-to-a-task]
+
+在主页面的右键菜单选择 **发送到 OMW**，或从扩展程序设置选取最多 10 个标签页。发送前请核对任务名称与预览内容。默认会省略网址参数和片段。任务会收到一份副本，原标签页的控制权维持不变。
+
+```sh
+omw call reading inbox '{"cmd":"list","limit":10}'
+omw call reading inbox '{"cmd":"get","id":"ITEM_ID"}'
+omw call reading inbox '{"cmd":"ack","id":"ITEM_ID"}'
+```
+
+将 `ITEM_ID` 换成 `list` 返回的 ID。可读取的项目列在 `items`，已确认的回执列在 `receipts`。两份清单默认各列出 10 笔，`limit` 最多可设为 50。使用 `get` 读取内容，调用 `ack` 移除内容并保留回执。之后可用相同的 ID 调用 `status` 查看回执。
+
+项目会在 30 分钟后或任务结束时到期，以较早者为准。每个个人资料连同回执最多保留 50 笔，合计上限为 256 KiB。若剩余空间不足，整批项目会留在预览中。请减少选取的标签页或撤销先前的项目，再次发送。
+
 ## 导航与标签页 [#navigation-and-tabs]
 
 | 动作            | 参数                                                          | 备注                                                                                                                                                                                                        |

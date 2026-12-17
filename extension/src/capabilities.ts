@@ -24,6 +24,7 @@ export const unavailable: Record<string, string> = {
 };
 
 const required: Record<string, string[]> = {
+  inbox: ["cmd"],
   bookmarks: ["cmd"],
   search: ["sources", "query"],
   search_detail: ["source", "searchRef"],
@@ -112,6 +113,7 @@ const internal = new Set([
   "list_targets",
 ]);
 const sessionActions = new Set([
+  "inbox",
   "navigate",
   "window_new",
   "borrow_tab",
