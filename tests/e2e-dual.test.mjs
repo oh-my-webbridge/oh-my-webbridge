@@ -49,13 +49,19 @@ test(
       );
 
     const profile = join(dir, "chrome");
+    const cli = async (...args) => {
+      const { stdout } = await promisify(execFile)(resolve("dist/omw"), args, {
+        env: { ...process.env, OMW_HOME: join(dir, "home") },
+      });
+      return JSON.parse(stdout);
+    };
     // Headless Chrome cannot confirm the native optional permission prompt.
     // Grant access in a disposable copy. Each OMW source still starts disabled.
     const granted = join(dir, "test-extension");
     await cp(resolve("dist/extension"), granted, { recursive: true });
     const manifestFile = join(granted, "manifest.json");
     const manifest = JSON.parse(await readFile(manifestFile, "utf8"));
-    for (const name of ["history", "readingList"]) {
+    for (const name of ["history", "readingList", "bookmarks"]) {
       assert.ok(manifest.optional_permissions.includes(name));
       manifest.optional_permissions = manifest.optional_permissions.filter((p) => p !== name);
       manifest.permissions.push(name);
@@ -371,7 +377,7 @@ test(
       }
     });
 
-    await step("search limits results to granted sources and the current generation", async () => {
+    const openLibrarySettings = async () => {
       const settings = await context.newPage();
       await settings.goto(new URL("app.html#settings", worker.url()).href);
       const fxSettings = await firefox.openExtensionPage("app.html#settings");
@@ -404,6 +410,11 @@ test(
           );
         }
       };
+      return { settings, fxSettings, toggle };
+    };
+    const { settings, fxSettings, toggle } = await openLibrarySettings();
+    const guide = site.url + "guide";
+    await step("search limits results to granted sources and the current generation", async () => {
       for (const browser of ["chrome", "firefox"]) {
         const args = { query: "orchard", sources: ["tabs", "history", "reading_list"], limit: 1 };
         const session = "finder-" + browser;
@@ -460,7 +471,7 @@ test(
       }
       for (const source of ["history", "reading_list"]) await toggle("chrome", source, true);
       const chapter = site.url + "chapter";
-      const start = new Date(Date.now() - 1000).toISOString();
+      const visitStart = new Date(Date.now() - 1000).toISOString();
       await worker.evaluate(async (url) => {
         await chrome.history.addUrl({ url });
         await chrome.readingList.addEntry({ url, title: "Chapter", hasBeenRead: false });
@@ -473,7 +484,7 @@ test(
       const firstVisit = await call(
         "chapters",
         "search",
-        { query: "chapter", sources: ["history"], start, end },
+        { query: "chapter", sources: ["history"], start: visitStart, end },
         "chrome",
       );
       assert.deepEqual(
@@ -503,7 +514,6 @@ test(
       await call("chapters", "close_session");
       for (const source of ["history", "bookmarks", "suggestions"])
         await toggle("firefox", source, true);
-      const guide = site.url + "guide";
       const saved = site.url + "saved";
       await firefox.evaluate(
         fxSettings,
@@ -568,21 +578,552 @@ test(
       );
       assert.deepEqual((await call("suggest", "bookmark_suggestions", prefs)).items, []);
       await call("suggest", "close_session");
-      for (const source of ["suggestions", "bookmarks", "history"])
-        await toggle("firefox", source, false);
-      await settings.close();
-      await firefox.send("browsingContext.close", { context: fxSettings });
     });
+    const clients = {};
+    await step("bookmark edits check the selected folder and final order", async () => {
+      for (const browser of ["firefox", "chrome"]) {
+        const library = "library-" + browser;
+        const read = (args) => call(library, "bookmarks", args, browser);
+        const invoke = (args) => command(library, "bookmarks", args, browser);
+        if (browser === "chrome") {
+          assert.equal((await invoke({ cmd: "roots" })).error.code, "needs_permission");
+          await toggle(browser, "bookmarks", true);
+        }
+        const { items: roots } = await read({ cmd: "roots" });
+        assert.ok(roots.length);
+        const parentId = roots.find((node) => node.kind === "folder" && !node.managed).id;
+        const proposal = {
+          cmd: "preview",
+          edits: [{ op: "create", parentId, title: "Orchard shelf" }],
+        };
+        assert.equal((await invoke(proposal)).error.code, "needs_permission");
+        await toggle(browser, "editBookmarks", true);
+        const approve = async () => {
+          if (browser === "firefox") {
+            await until(
+              () => firefox.evaluate(fxSettings, '!!document.querySelector("#approve-bookmarks")'),
+              "Firefox bookmark review",
+            );
+            await firefox.click(fxSettings, "#approve-bookmarks");
+            await until(
+              () =>
+                firefox.evaluate(
+                  fxSettings,
+                  'chrome.storage.session.get("bookmarkReview").then(r=>r.bookmarkReview?.approved)',
+                ),
+              "Firefox approval",
+            );
+          } else {
+            await settings.locator("#approve-bookmarks").click({ timeout: 5000 });
+            await until(
+              () =>
+                worker.evaluate(
+                  async () =>
+                    (await chrome.storage.session.get("bookmarkReview")).bookmarkReview?.approved,
+                ),
+              "Chrome approval",
+            );
+          }
+        };
+        const apply = async (edits) => {
+          const { previewId } = await read({ cmd: "preview", edits });
+          const request = { cmd: "apply", previewId };
+          assert.equal((await invoke(request)).error.code, "approval_required");
+          await approve();
+          const receipt = await read(request);
+          assert.equal(receipt.state, "complete", JSON.stringify(receipt));
+          assert.deepEqual(await read(request), receipt);
+          return receipt.confirmed;
+        };
+        const [folder] = await apply(proposal.edits);
+        const [first, second, third, fourth] = await apply(
+          ["first", "second", "third", "fourth"].map((title, index) => ({
+            op: "create",
+            title,
+            url: index < 2 ? guide : site.url + title,
+            parentId: folder,
+          })),
+        );
+        const children = () => read({ cmd: "children", parentId: folder });
+        const order = async () => (await children()).items.map((row) => row.id);
+        assert.deepEqual(await order(), [first, second, third, fourth]);
+        const groups = await read({ cmd: "duplicates", parentId: folder });
+        assert.equal(groups.items.length, 2);
+        assert.equal(groups.items[0].group, groups.items[1].group);
+        const { nextCursor } = await read({ cmd: "children", parentId: folder, limit: 1 });
+        await apply([{ op: "move", id: first, parentId: folder, index: 2 }]);
+        assert.equal(
+          (await invoke({ cmd: "children", parentId: folder, limit: 1, cursor: nextCursor })).error
+            .code,
+          "stale_cursor",
+        );
+        assert.deepEqual(await order(), [second, third, first, fourth]);
+        await apply([
+          { op: "move", id: first, parentId: folder, index: 0 },
+          { op: "move", id: third, parentId: folder, index: 3 },
+        ]);
+        assert.deepEqual(await order(), [first, second, fourth, third]);
+        await apply([{ op: "move", id: third, parentId, index: 0 }]);
+        assert.deepEqual(await order(), [first, second, fourth]);
+        await apply([{ op: "move", id: third, parentId: folder, index: 2 }]);
+        assert.deepEqual(await order(), [first, second, third, fourth]);
+        const { previewId } = await read({ cmd: "preview", edits: [{ op: "remove", id: first }] });
+        await approve();
+        if (browser === "firefox")
+          await firefox.evaluate(
+            fxSettings,
+            `browser.bookmarks.update(${JSON.stringify(first)},{title:"other"})`,
+          );
+        else await worker.evaluate((id) => chrome.bookmarks.update(id, { title: "other" }), first);
+        assert.equal((await invoke({ cmd: "apply", previewId })).error.code, "stale_preview");
+        assert.equal((await children()).items[0].title, "other");
+        await apply([
+          { op: "remove", id: first },
+          { op: "remove", id: second },
+          { op: "remove", id: third },
+          { op: "remove", id: fourth },
+        ]);
+        const [shared] = await apply(
+          ["A", browser === "chrome" ? "B" : "C"].map((title) => ({
+            op: "create",
+            parentId: folder,
+            title,
+            url: site.url + "book-" + title,
+          })),
+        );
+        clients[browser] = { approve, read, invoke, folder, children, shared, apply };
+      }
+    });
+    const { chrome: left, firefox: right } = clients;
+    const peer = await (await daemon.get("/profiles")).json();
+    const peerLabel = (browser) => {
+      const { id, alias } = peer.find((p) => p.browser === browser);
+      return alias + " (" + id + ")";
+    };
+    const start = {
+      cmd: "sync_preview",
+      parentId: left.folder,
+      peerFolderId: right.folder,
+      peerProfile: peer.find((p) => p.browser === "firefox").id,
+    };
+    const peers = [
+      {
+        name: "chrome",
+        api: "chrome",
+        client: left,
+        pause: pauseChrome,
+        evaluate: (expr) => settings.evaluate(expr),
+      },
+      {
+        name: "firefox",
+        api: "browser",
+        client: right,
+        pause: pauseFirefox,
+        evaluate: (expr) => firefox.evaluate(fxSettings, expr),
+      },
+    ];
+    await step("a disconnect or a closed task cancels both bookmark previews", async () => {
+      assert.equal((await left.invoke(start)).error.code, "needs_permission");
+      for (const browser of ["firefox", "chrome"]) await toggle(browser, "syncBookmarks", true);
+      const sessions = () =>
+        Promise.all(
+          peers.map((p) =>
+            p.evaluate(
+              'chrome.storage.session.get("sessions").then(({sessions})=>JSON.stringify(Object.entries(sessions).map(([name,task])=>[name,task.generation]).sort()))',
+            ),
+          ),
+        );
+      const dismissed = (p) =>
+        until(
+          () =>
+            p.evaluate(
+              'chrome.storage.session.get("bookmarkReview").then(({bookmarkReview})=>!bookmarkReview)',
+            ),
+          p.name + " dismissed the interrupted sync",
+        );
+      const ordinary = ["sync-" + "A".repeat(26), "sync-" + "B".repeat(26)];
+      for (const [i, p] of peers.entries()) await call(ordinary[i], "list_tabs", {}, p.name);
+      const retained = await sessions();
+      const contents = () =>
+        Promise.all(
+          peers.map(async ({ client }) =>
+            (await client.children()).items.map(({ id, title, index }) => ({ id, title, index })),
+          ),
+        );
+      const original = await contents();
+      for (const [source, target] of [peers, peers.toReversed()]) {
+        const request = {
+          cmd: "sync_preview",
+          parentId: source.client.folder,
+          peerFolderId: target.client.folder,
+          peerProfile: peer.find((p) => p.browser === target.name).id,
+        };
+        for (const offline of [target, source]) {
+          const { previewId } = await source.client.read(request);
+          await source.client.approve();
+          await target.client.approve();
+          const connected = offline === source ? target : source;
+          await offline.pause(true);
+          await browsersAre([connected.name], "one side of the sync disconnected");
+          if (offline === target) {
+            await until(async () => {
+              const response = await source.client.invoke({ cmd: "sync_cancel", previewId });
+              if (response.error?.code === "busy") return false;
+              assert.equal(response.result?.state, "cancelled", JSON.stringify(response));
+              return true;
+            }, "cancel while the peer is offline");
+          }
+          await dismissed(connected);
+          await offline.pause(false);
+          await browsersAre(["chrome", "firefox"], "both sync profiles reconnected");
+          await dismissed(offline);
+          await until(
+            async () => (await sessions()).every((s, i) => s === retained[i]),
+            "retire only the temporary task",
+          );
+          const stopped = await source.client.read({ cmd: "sync_status", previewId });
+          assert.equal(stopped.state, "cancelled");
+          assert.deepEqual(await source.client.read({ cmd: "sync_apply", previewId }), stopped);
+          assert.deepEqual(await contents(), original);
+        }
+      }
+      for (const name of ordinary) await call(name, "close_session");
+      const closing = await left.read(start);
+      await left.approve();
+      await right.approve();
+      await call("library-chrome", "close_session");
+      await Promise.all(peers.map(dismissed));
+      assert.equal(
+        (await left.invoke({ cmd: "sync_apply", previewId: closing.previewId })).error?.code,
+        "stale_preview",
+      );
+      assert.deepEqual(await contents(), original);
+    });
+    await step("two-way sync applies only the changes approved in both profiles", async () => {
+      const firstSync = await left.read(start);
+      assert.deepEqual(
+        firstSync.sides.map((v) => v.changes.map((c) => c.after.title)),
+        [["C"], ["B"]],
+      );
+      const dispatch = { cmd: "sync_apply", previewId: firstSync.previewId };
+      const reverse = await right.invoke({
+        cmd: "sync_preview",
+        parentId: right.folder,
+        peerFolderId: left.folder,
+        peerProfile: peer.find((p) => p.browser === "chrome").id,
+      });
+      assert.equal(reverse.error.code, "busy");
+      await settings.getByText(peerLabel("firefox"), { exact: true }).waitFor({ timeout: 5000 });
+      await until(
+        () =>
+          firefox.evaluate(
+            fxSettings,
+            `document.querySelector("#approve-bookmarks")?.closest("section")?.textContent.includes(${JSON.stringify(peerLabel("chrome"))})`,
+          ),
+        "Firefox shows the other profile's alias and ID",
+      );
+      await mkdir("dist/qa", { recursive: true });
+      await settings
+        .locator("section")
+        .filter({ has: settings.locator("#approve-bookmarks") })
+        .last()
+        .screenshot({ path: "dist/qa/bookmark-sync.png", timeout: 5000 });
+      const titles = async (c) => (await c.children()).items.map((row) => row.title);
+      await left.approve();
+      assert.equal((await left.invoke(dispatch)).error.code, "approval_required");
+      assert.equal((await left.invoke({ ...dispatch, cmd: "apply" })).error.code, "invalid_args");
+      assert.deepEqual(await titles(left), ["A", "B"]);
+      assert.deepEqual(await titles(right), ["A", "C"]);
+      await right.approve();
+      const outcome = await left.read(dispatch);
+      assert.equal(outcome.state, "complete", JSON.stringify(outcome));
+      assert.deepEqual(await left.read(dispatch), outcome);
+      assert.deepEqual(await left.read({ ...dispatch, cmd: "sync_status" }), outcome);
+      for (const client of [left, right]) assert.deepEqual(await titles(client), ["A", "B", "C"]);
+      const savedPair = { cmd: "sync_preview", pairId: outcome.pairId };
+      const next = await left.read(savedPair);
+      assert.equal(
+        (await left.invoke({ cmd: "sync_forget", pairId: outcome.pairId })).error.code,
+        "busy",
+      );
+      assert.deepEqual(
+        next.sides.map((s) => s.changes),
+        [[], []],
+      );
+      await left.read({ cmd: "sync_cancel", previewId: next.previewId });
+      const beforeRename = await left.read(savedPair);
+      await left.approve();
+      await right.approve();
+      await cli("profiles", "rename", start.peerProfile, "reading");
+      assert.equal(
+        (await left.invoke({ cmd: "sync_apply", previewId: beforeRename.previewId })).error.code,
+        "stale_preview",
+      );
+      const revised = { title: "New chapter", url: site.url + "chapter#opening" };
+      await right.apply([{ op: "update", id: right.shared, ...revised }]);
+      const revision = await left.read(savedPair);
+      assert.deepEqual(
+        revision.sides.map((s) => s.changes.length),
+        [1, 0],
+      );
+      const [change] = revision.sides[0].changes;
+      assert.equal(change.op, "update");
+      assert.equal(change.before.title, "A");
+      assert.equal(change.after.title, revised.title);
+      assert.equal(change.after.url, revised.url);
+      const confirm = { cmd: "sync_apply", previewId: revision.previewId };
+      await left.approve();
+      assert.equal((await left.invoke(confirm)).error.code, "approval_required");
+      assert.deepEqual(await titles(left), ["A", "B", "C"]);
+      await right.approve();
+      assert.equal((await left.read(confirm)).state, "complete");
+      for (const client of [left, right]) {
+        const {
+          items: [item],
+        } = await client.read({ cmd: "get", id: client.shared, fullUrls: true });
+        assert.equal(item.id, client.shared);
+        assert.equal(item.title, revised.title);
+        assert.equal(item.url, revised.url);
+      }
+      await left.apply([{ op: "rename", id: left.shared, title: "Left" }]);
+      await right.apply([{ op: "rename", id: right.shared, title: "Right" }]);
+      const conflict = await left.read(savedPair);
+      assert.equal(conflict.conflicts[0].reason, "different_values");
+      const resolved = await left.read({ ...savedPair, decisions: { [left.shared]: "first" } });
+      assert.deepEqual(
+        resolved.sides.map((s) => s.changes.length),
+        [0, 1],
+      );
+      await left.approve();
+      await right.approve();
+      await worker.evaluate((id) => chrome.bookmarks.update(id, { title: "Late" }), left.shared);
+      assert.equal(
+        (await left.invoke({ cmd: "sync_apply", previewId: resolved.previewId })).error.code,
+        "stale_preview",
+      );
+      assert.deepEqual(await titles(right), ["Right", "B", "C"]);
+      await left.read({ cmd: "sync_forget", pairId: outcome.pairId });
+    });
+    await step(
+      "sync checks the chosen folder in a library with thousands of other bookmarks",
+      async () => {
+        const folders = await Promise.all(
+          peers.map((p) =>
+            p.evaluate(`(async()=>{
+ const b=${p.api}.bookmarks;
+ const parentId=${JSON.stringify(p.client.folder)};
+ const shelf=await b.create({parentId,title:"Shelf"});
+ const other=await b.create({parentId,title:"Shelf"});
+ const folder=await b.create({parentId:shelf.id,title:"Guides"});
+ await b.create({parentId:folder.id,title:${JSON.stringify(p.name)},url:${JSON.stringify(site.url + "guide/" + p.name)}});
+ const archive=await b.create({parentId,title:"Archive"});
+ for(let n=0;n<2001;n++)await b.create({parentId:archive.id,title:"Entry "+n,url:${JSON.stringify(site.url)}+"archive/"+n});
+ return {folder:folder.id,other:other.id,archive:archive.id};
+})()`),
+          ),
+        );
+        const pair = {
+          cmd: "sync_preview",
+          parentId: folders[0].folder,
+          peerProfile: start.peerProfile,
+          peerFolderId: folders[1].folder,
+        };
+        for (const [i, p] of peers.entries()) {
+          const direct = await p.client.invoke({
+            cmd: "sync_preview",
+            parentId: folders[i].archive,
+            peerProfile: peer.find((row) => row.browser !== p.name).id,
+            peerFolderId: folders[1 - i].folder,
+          });
+          assert.equal(direct.error?.code, "result_too_large", JSON.stringify(direct.error));
+        }
+        const approve = async () => {
+          const { previewId, sides } = await left.read(pair);
+          assert.deepEqual(
+            sides.map((s) => s.changes.length),
+            [1, 1],
+          );
+          for (const [i, p] of peers.entries()) {
+            const label = "Shelf / Guides (" + folders[i].folder + ")";
+            await until(
+              () =>
+                p.evaluate(
+                  `document.querySelector("#approve-bookmarks")?.closest("section")?.textContent.includes(${JSON.stringify(label)})`,
+                ),
+              p.name + " shows the folder path and ID",
+            );
+          }
+          await left.approve();
+          await right.approve();
+          return { cmd: "sync_apply", previewId };
+        };
+        for (const [i, p] of peers.entries()) {
+          const stale = await approve();
+          await p.evaluate(
+            `${p.api}.bookmarks.move(${JSON.stringify(folders[i].folder)},{parentId:${JSON.stringify(folders[i].other)}}).then(()=>true)`,
+          );
+          assert.equal((await left.invoke(stale)).error?.code, "stale_preview");
+        }
+        const confirmed = await approve();
+        for (const [i, p] of peers.entries()) {
+          await p.evaluate(
+            `${p.api}.bookmarks.create({parentId:${JSON.stringify(folders[i].archive)},title:"New note",url:${JSON.stringify(site.url + "late")}}).then(()=>true)`,
+          );
+        }
+        const synced = await left.read(confirmed);
+        assert.equal(synced.state, "complete", JSON.stringify(synced));
+        for (const [i, p] of peers.entries()) {
+          const { items } = await p.client.read({ cmd: "children", parentId: folders[i].folder });
+          assert.deepEqual(
+            items.map((row) => row.title),
+            ["chrome", "firefox"],
+          );
+          assert.equal(
+            await p.evaluate(
+              `${p.api}.bookmarks.getChildren(${JSON.stringify(folders[i].archive)}).then(rows=>rows.length)`,
+            ),
+            2002,
+          );
+        }
+        await left.read({ cmd: "sync_forget", pairId: synced.pairId });
+        // Each archive now fits on its own. Combining the two would add one link to each.
+        for (const [i, p] of peers.entries()) {
+          const { archive, other } = folders[i];
+          assert.equal(
+            await p.evaluate(`(async()=>{
+ const b=${p.api}.bookmarks;
+ const items=await b.getChildren(${JSON.stringify(archive)});
+ for(const index of [2001,2000-${i}]) await b.move(items[index].id,{parentId:${JSON.stringify(other)}});
+ return (await b.getChildren(${JSON.stringify(archive)})).length;
+})()`),
+            2000,
+          );
+        }
+        // Clear recovery records while the workers check the proposed folder sizes.
+        const clearRecovery = (p) =>
+          p.evaluate(`(async()=>{
+ const storage=${p.api}.storage;
+ const {bookmarkRecovery}=await storage.local.get("bookmarkRecovery");
+ for(const record of bookmarkRecovery) {
+   await storage.session.set({discardRecovery:record.id});
+   await storage.session.remove("discardRecovery");
+ }
+ return bookmarkRecovery.length;
+})()`);
+        const [leftCount, rightCount, overflow] = await Promise.all([
+          clearRecovery(peers[0]),
+          clearRecovery(peers[1]),
+          left.invoke({
+            ...pair,
+            parentId: folders[0].archive,
+            peerFolderId: folders[1].archive,
+          }),
+        ]);
+        assert.ok(leftCount > 0 && rightCount > 0);
+        assert.equal(overflow.error?.code, "result_too_large", JSON.stringify(overflow.error));
+        assert.match(overflow.error.message, /2000 direct entries/u);
+      },
+    );
+    for (const [source, target] of [peers, peers.toReversed()]) {
+      await step(
+        "sync retains the receipt when " + target.name + " disconnects during a write",
+        async () => {
+          const pair = [source, target];
+          const folderIds = await Promise.all(
+            pair.map((p, i) =>
+              p.evaluate(`(async()=>{
+ const b=${p.api}.bookmarks;
+ const folder=await b.create({parentId:${JSON.stringify(p.client.folder)},title:"Reading queue"});
+ const source=${i === 0};
+ for(let n=0;n<(source ? 8 : 1);n++) {
+   await b.create({parentId:folder.id,title:source ? "Chapter "+n : "Appendix",url:${JSON.stringify(site.url + p.name + "/read/")}+n});
+ }
+ return folder.id;
+})()`),
+            ),
+          );
+          const rows = () =>
+            Promise.all(
+              pair.map((p, i) =>
+                p.evaluate(
+                  `${p.api}.bookmarks.getChildren(${JSON.stringify(folderIds[i])}).then(rows=>JSON.stringify(rows.map(b=>[b.id,b.title,b.url])))`,
+                ),
+              ),
+            );
+          const { previewId, sides } = await source.client.read({
+            cmd: "sync_preview",
+            parentId: folderIds[0],
+            peerFolderId: folderIds[1],
+            peerProfile: peer.find((p) => p.browser === target.name).id,
+          });
+          assert.deepEqual(
+            sides.map((s) => s.changes.length),
+            [1, 8],
+          );
+          await source.client.approve();
+          await target.client.approve();
+          // Disconnect on the first real create in the destination folder.
+          await target.evaluate(`(()=>{
+ const events=${target.api}.bookmarks.onCreated;
+ const pause=(_id,bookmark)=>{
+   if(bookmark.parentId!==${JSON.stringify(folderIds[1])})return;
+   events.removeListener(pause);
+   void chrome.storage.local.set({paused:true});
+ };
+ events.addListener(pause);
+ return true;
+})()`);
+          const apply = { cmd: "sync_apply", previewId };
+          const stopped = await source.client.read(apply);
+          assert.equal(stopped.state, "stopped", JSON.stringify(stopped));
+          await browsersAre([source.name], "destination disconnected during a write");
+          await target.pause(false);
+          await browsersAre(["chrome", "firefox"], "destination reconnected after a write");
+          const after = await rows();
+          const [first, second] = after.map((row) => JSON.parse(row));
+          assert.equal(first.length, 9);
+          assert.equal(first.at(-1)[1], "Appendix");
+          assert.deepEqual(stopped.confirmed[0], [first.at(-1)[0]]);
+          const chapters = second.filter(([, title]) => title.startsWith("Chapter "));
+          assert.ok(chapters.length > 0 && chapters.length < 8);
+          const localIDs = chapters.map(([id]) => id);
+          await until(
+            async () =>
+              (await target.evaluate(`chrome.storage.local.get("bookmarkReceipts").then(({bookmarkReceipts})=>{
+ const receipt=bookmarkReceipts.find(r=>r.id===${JSON.stringify(previewId)});
+ return receipt?.uncertain===undefined && JSON.stringify(receipt?.confirmed);
+})`)) === JSON.stringify(localIDs),
+            target.name + " read back the links it wrote before disconnecting",
+          );
+          const acknowledged = stopped.confirmed[1] ?? [];
+          assert.deepEqual(
+            acknowledged,
+            chapters.slice(0, acknowledged.length).map(([id]) => id),
+          );
+          if (stopped.uncertain) assert.deepEqual(stopped.uncertain, [1, acknowledged.length]);
+          if (chapters.length !== acknowledged.length) {
+            assert.equal(chapters.length, acknowledged.length + 1);
+            assert.ok(stopped.uncertain);
+          }
+          assert.deepEqual(await source.client.read({ cmd: "sync_status", previewId }), stopped);
+          assert.deepEqual(await source.client.read(apply), stopped);
+          assert.deepEqual(await rows(), after);
+        },
+      );
+    }
+    for (const browser of ["firefox", "chrome"]) {
+      await toggle(browser, "syncBookmarks", false);
+      await toggle(browser, "editBookmarks", false);
+      await call("library-" + browser, "close_session");
+    }
+    for (const source of ["suggestions", "bookmarks", "history"])
+      await toggle("firefox", source, false);
+    await settings.close();
+    await firefox.send("browsingContext.close", { context: fxSettings });
 
     await step(
       "profile aliases survive a daemon restart with the original Chrome offline",
       async () => {
-        const cli = async (...args) => {
-          const { stdout } = await promisify(execFile)(resolve("dist/omw"), args, {
-            env: { ...process.env, OMW_HOME: join(dir, "home") },
-          });
-          return JSON.parse(stdout);
-        };
         const profiles = () => cli("profiles", "list");
         const first = (await profiles()).find((p) => p.browser === "chrome");
         assert.ok(first.connected);

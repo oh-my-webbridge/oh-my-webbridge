@@ -9,6 +9,7 @@ import { ChevronRightIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type * as React from "react";
 import { PageTitle } from "@/components/rail-page";
+import { Approval, RecoveryList } from "@/app/approval";
 import { ReleaseNotice } from "@/components/release-notice";
 import { ConnectionLabel } from "@/components/status-label";
 import { Button } from "@/components/ui/button";
@@ -267,6 +268,8 @@ export function Settings(): React.ReactElement {
             </div>
           )}
         </Group>
+        <Approval />
+        <RecoveryList />
         <Group title={t("searchGroup")}>
           {sources.map((source) =>
             isFirefox && source === "reading_list" ? null : (
@@ -274,6 +277,8 @@ export function Settings(): React.ReactElement {
             ),
           )}
           <AccessRow grant="suggestions" />
+          <AccessRow grant="editBookmarks" />
+          <AccessRow grant="syncBookmarks" />
         </Group>
         <Group title={t("groupPages")}>
           <Row description={t("activityDescription")} htmlFor="activity" label={t("activityLabel")}>

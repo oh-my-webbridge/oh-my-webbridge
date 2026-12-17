@@ -24,6 +24,7 @@ export const unavailable: Record<string, string> = {
 };
 
 const required: Record<string, string[]> = {
+  bookmarks: ["cmd"],
   search: ["sources", "query"],
   search_detail: ["source", "searchRef"],
   evaluate: ["code"],
@@ -57,6 +58,7 @@ const numbers = new Set([
   "scale",
 ]);
 const integers = new Set([
+  "depth",
   "days",
   "minDays",
   "limit",
@@ -76,6 +78,9 @@ const integers = new Set([
   "timeoutMs",
 ]);
 const booleans = new Set([
+  "foldersOnly",
+  "paths",
+  "fullUrls",
   "environment",
   "newTab",
   "active",
@@ -92,9 +97,9 @@ const booleans = new Set([
 function property(key: string, commands?: string[]) {
   if (key === "cmd" && commands) return { enum: commands };
   if (key === "idle") return { type: ["boolean", "number"] };
-  if (["steps", "keep", "close", "files", "sources", "excludeHosts"].includes(key))
+  if (["steps", "keep", "close", "files", "sources", "excludeHosts", "edits"].includes(key))
     return { type: "array" };
-  if (["data", "params", "zen"].includes(key)) return { type: "object" };
+  if (["data", "params", "zen", "decisions"].includes(key)) return { type: "object" };
   if (numbers.has(key)) return { type: "number" };
   if (integers.has(key)) return { type: "integer" };
   return { type: booleans.has(key) ? "boolean" : "string" };
@@ -146,6 +151,9 @@ export async function capabilities(browser: Browser, args: Args = {}) {
           })),
         )
       : [];
+  const bookmarkAccess = !action || action === "bookmarks" ? await access("bookmarks") : "disabled";
+  const editing = bookmarkAccess === "available" ? await access("editBookmarks") : bookmarkAccess;
+  const sync = editing === "available" ? await access("syncBookmarks") : editing;
   const suggestions =
     !action || action === "bookmark_suggestions" ? await access("suggestions") : "disabled";
   const files =
@@ -161,6 +169,7 @@ export async function capabilities(browser: Browser, args: Args = {}) {
       ? await chrome.permissions.contains({ origins: ["<all_urls>"] })
       : true;
   function state(name: string) {
+    if (name === "bookmarks") return bookmarkAccess;
     if (name === "search" || name === "search_detail") {
       if (search.some((row) => row.state === "available")) return "available";
       return search.some((row) => row.state === "needs_permission")
@@ -218,24 +227,27 @@ export async function capabilities(browser: Browser, args: Args = {}) {
   );
   const fields = firefox && action === "emulate" ? ["data"] : required[action];
   const permissions =
-    !firefox && action === "upload"
-      ? ["file_access"]
-      : firefox && action === "evaluate"
-        ? ["userScripts"]
-        : firefox && siteAccess.has(action)
-          ? ["<all_urls>"]
-          : [];
+    action === "bookmarks"
+      ? ["bookmarks"]
+      : !firefox && action === "upload"
+        ? ["file_access"]
+        : firefox && action === "evaluate"
+          ? ["userScripts"]
+          : firefox && siteAccess.has(action)
+            ? ["<all_urls>"]
+            : [];
   return bounded(
     {
       ...info,
       ...(search.length ? { sources: search } : {}),
-      scope: search.length
-        ? "profile"
-        : sessionActions.has(action)
-          ? "session"
-          : action === "close_tab"
-            ? "owned_tab"
-            : "held_tab",
+      scope:
+        search.length || action === "bookmarks"
+          ? "profile"
+          : sessionActions.has(action)
+            ? "session"
+            : action === "close_tab"
+              ? "owned_tab"
+              : "held_tab",
       batch: !separateBatchActions.includes(action),
       permissions,
       argumentPermissions:
@@ -246,7 +258,14 @@ export async function capabilities(browser: Browser, args: Args = {}) {
         const needsSites = firefox && action === "network" && cmd === "start";
         return {
           cmd,
-          state: needsSites && !sites ? "needs_permission" : info.state,
+          state:
+            action === "bookmarks" && ["sync_preview", "sync_apply"].includes(cmd)
+              ? sync
+              : action === "bookmarks" && ["apply", "preview"].includes(cmd)
+                ? editing
+                : needsSites && !sites
+                  ? "needs_permission"
+                  : info.state,
           permissions: needsSites ? ["<all_urls>"] : permissions,
         };
       }),

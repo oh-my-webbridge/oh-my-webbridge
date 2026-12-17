@@ -65,6 +65,28 @@ omw call reading bookmark_suggestions '{"days":7,"minDays":3}'
 
 相同網址會合併為一筆結果。縮短的網址會省略 `?` 或 `#` 起的內容。呼叫 `search_detail` 時，傳入該筆記錄的 `source`，並將 `id` 填入 `searchRef`，即可重新核對記錄。書籤建議需要歷史記錄與書籤的存取權。計算造訪天數時以當地日期為準，略過今天和已收藏的網址。
 
+## 檢閲書籤變更 [#review-bookmark-changes]
+
+先在擴充功能設定中開啓書籤存取權。編輯與雙向同步各有獨立的開關。請將範例中的資料夾 ID 和設定檔別名 `research` 換成實際的值。
+
+```sh
+omw call library bookmarks '{"cmd":"roots"}'
+omw call library bookmarks '{"cmd":"children","parentId":"42"}'
+omw call library bookmarks '{"cmd":"sync_preview","parentId":"42","peerProfile":"research","peerFolderId":"f3"}'
+```
+
+在單一設定檔中編輯書籤時，請傳入 `cmd: "preview"` 和 `edits` 陣列，每次最多 25 項。移動書籤時，先從原位置移出該書籤，再從 0 開始計算新位置。`update` 需要書籤 ID 和網址，也可一併更改標題。在擴充功能中核對變更前後的內容並確認，兩分鐘內傳入 `cmd: "apply"` 和這次的 `previewId`。
+
+雙向同步時，請在兩端的書籤根目錄下各選一個資料夾。同步只處理直接存放在所選資料夾內的 HTTP(S) 連結，每端最多變更 25 項。請分別確認兩份清單，即使其中一份是空的也要確認。接着在原工作階段傳入 `cmd: "sync_apply"` 和 `previewId`。若未收到回覆，可用相同的 ID 呼叫 `sync_status`。同步成功後，將 `pairId` 傳給 `sync_preview`，即可比對兩端自上次同步以來的變更。
+
+每份預覽都會顯示另一端的設定檔別名和 ID。若在同步前變更任一別名，請重新預覽並核對兩端的名稱。
+
+同步時，OMW 會核對兩端所選資料夾的路徑，以及直接存放在其中的項目。每端最多 2,000 項，包含子資料夾和略過的連結。移動所選資料夾或變更其中的項目後，請重新預覽。其他資料夾內的書籤不計入上限。單獨呼叫 `preview` 編輯書籤時，OMW 會檢查整棵書籤樹，最多 2,000 項。每次檢查的資料量上限為 2 MiB。
+
+關閉原任務或任一端中斷連線時，本機服務會取消尚未開始的同步。兩端都連線後，請重新預覽並分別確認。
+
+若寫入中斷，請在原任務中呼叫 `sync_status`。本機服務在執行期間最多保留 24 小時的同步結果。`confirmed` 列出兩端各自確認的書籤 ID。`uncertain` 的兩個數字分別表示要檢查哪一端的哪一項變更，都從 0 開始計算。若有這個欄位，請先核對該端的資料夾，再重新同步。
+
 ## 導覽與分頁 [#navigation-and-tabs]
 
 | 動作            | 引數                                                            | 備註                                                                                                                                                                                                      |

@@ -65,6 +65,28 @@ omw call reading bookmark_suggestions '{"days":7,"minDays":3}'
 
 相同网址会合并为一笔结果。缩短的网址会省略 `?` 或 `#` 起的内容。调用 `search_detail` 时，传入该笔记录的 `source`，并将 `id` 填入 `searchRef`，即可重新核对记录。书签建议需要历史记录与书签的访问权。计算造访天数时以当地日期为准，略过今天和已收藏的网址。
 
+## 检阅书签变更 [#review-bookmark-changes]
+
+先在扩展程序设置中打开书签访问权。编辑与双向同步各有独立的开关。请将示例中的文件夹 ID 和个人资料别名 `research` 换成实际的值。
+
+```sh
+omw call library bookmarks '{"cmd":"roots"}'
+omw call library bookmarks '{"cmd":"children","parentId":"42"}'
+omw call library bookmarks '{"cmd":"sync_preview","parentId":"42","peerProfile":"research","peerFolderId":"f3"}'
+```
+
+在单一个人资料中编辑书签时，请传入 `cmd: "preview"` 和 `edits` 数组，每次最多 25 项。移动书签时，先从原位置移出该书签，再从 0 开始计算新位置。`update` 需要书签 ID 和网址，也可一并更改标题。在扩展程序中核对变更前后的内容并确认，两分钟内传入 `cmd: "apply"` 和这次的 `previewId`。
+
+双向同步时，请在两端的书签根目录下各选一个文件夹。同步只处理直接存放在所选文件夹内的 HTTP(S) 链接，每端最多变更 25 项。请分别确认两份清单，即使其中一份是空的也要确认。接着在原会话传入 `cmd: "sync_apply"` 和 `previewId`。若未收到回复，可用相同的 ID 调用 `sync_status`。同步成功后，将 `pairId` 传给 `sync_preview`，即可比对两端自上次同步以来的变更。
+
+每份预览都会显示另一端的个人资料别名和 ID。若在同步前变更任一别名，请重新预览并核对两端的名称。
+
+同步时，OMW 会核对两端所选文件夹的路径，以及直接存放在其中的项目。每端最多 2,000 项，包含子文件夹和略过的链接。移动所选文件夹或变更其中的项目后，请重新预览。其他文件夹内的书签不计入上限。单独调用 `preview` 编辑书签时，OMW 会检查整棵书签树，最多 2,000 项。每次检查的数据量上限为 2 MiB。
+
+关闭原任务或任一端中断连接时，本机服务会取消尚未开始的同步。两端都连接后，请重新预览并分别确认。
+
+若写入中断，请在原任务中调用 `sync_status`。本机服务在运行期间最多保留 24 小时的同步结果。`confirmed` 列出两端各自确认的书签 ID。`uncertain` 的两个数字分别表示要检查哪一端的哪一项变更，都从 0 开始计算。若有这个字段，请先核对该端的文件夹，再重新同步。
+
 ## 导航与标签页 [#navigation-and-tabs]
 
 | 动作            | 参数                                                          | 备注                                                                                                                                                                                                        |

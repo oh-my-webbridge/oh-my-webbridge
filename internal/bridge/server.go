@@ -51,6 +51,7 @@ type Server struct {
 	artifacts     chan struct{}
 	uploads       uploadBudget
 	pairing       pairing
+	bookmarks     bookmarkJobs
 	// Channel holds the keys of encrypted extension connections. Without
 	// it the daemon accepts only unencrypted (omw.v1) connections.
 	Channel *ChannelKeys
@@ -463,7 +464,12 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 		if len(result) > discoveryLimit {
 			err = &Fault{"result_too_large", "capability response exceeds the query limit"}
 		}
+	} else if cmd.Action == "bookmarks" {
+		result, err = s.bookmarkCommand(ctx, cmd)
 	} else {
+		if cmd.Action == "close_session" && cmd.expected != "" {
+			s.endBookmarkPreviews(cmd)
+		}
 		result, err = s.Hub.CallResolved(ctx, target, cmd)
 	}
 	if err == nil && artifact {

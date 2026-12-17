@@ -293,11 +293,14 @@ function enqueue(request: Request, connection: WebSocket, execute: Bridge["execu
         expired(`${String(abort.signal.reason)} before the command started`);
       check();
       if (request.generation) {
-        await bindGeneration(name, request.generation);
+        const temporary =
+          request.command.action === "bookmarks" && request.stage === "sync_destination";
+        await bindGeneration(name, request.generation, temporary);
         check();
       }
       const result = await execute(request.command, {
         generation: request.generation,
+        stage: request.stage,
         signal: abort.signal,
         check,
         deadline: request.deadline,
