@@ -187,6 +187,22 @@ omw call manuals local_bookmarks '{"cmd":"apply","inspectionId":"REVIEW_ID","boo
 
 每份个人资料一次只能检查一个文件夹。`prepare` 成功后，前一次检查就会失效。变更访问设置或浏览器权限时，扩展程序会取消这次检查。请核对权限，重新调用 `prepare`。
 
+## 比对两份个人资料的书签文件夹 [#compare-bookmark-folders]
+
+在两份个人资料中打开书签读取和比对权限。将 `c4` 和 `f9` 换成来源和目的地文件夹的 ID。运行 `compare` 后，在两端的扩展程序中核对个人资料别名、ID 和书签文件夹路径。两端都同意后，即可读取报告。
+
+```sh
+omw call --profile desk move migration '{"cmd":"compare","source":"desk","destination":"travel","categories":["bookmarks"],"folders":[{"from":"c4","to":"f9"}]}'
+omw call --profile desk move migration '{"cmd":"page","reportId":"REPORT_ID"}'
+omw call --profile desk move migration '{"cmd":"cancel","reportId":"REPORT_ID"}'
+```
+
+两端的扩展程序各向浏览器取得两次完整的文件夹树。每次最多取出 64 层、5,000 笔书签和文件夹来比对。每端送到本机 OMW 的数据上限为 8 MiB。收到 `result_too_large` 时，请改选较小的文件夹。
+
+若 `coverage` 是 `incomplete`，请查看 `partial` 和 `unstable`。此时无法得知各类差异的总数。同一层有多个同名文件夹时，其中的书签也可能无法配对。
+
+每页最多 50 笔、64 KiB。将 `next` 的值填入下一次请求的 `offset`，直到响应中没有 `next`。各页都采用首次比对的结果。要查看后来的编辑，请重新比对。报告会在五分钟后到期，也可以调用 `cancel` 提早删除。
+
 ## 导航与标签页 [#navigation-and-tabs]
 
 | 动作            | 参数                                                          | 备注                                                                                                                                                                                                        |

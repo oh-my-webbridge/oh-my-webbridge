@@ -52,16 +52,25 @@ For the four-entry example, two articles match. The third has a different title 
   "coverage": "complete",
   "sourceCount": 4,
   "destinationCount": 4,
-  "matched": 2,
-  "different": 1,
-  "missing": 0,
-  "incompatible": 1,
-  "unresolved": 0,
-  "destinationOnly": 1
+  "totals": {
+    "matched": 2,
+    "different": 1,
+    "missing": 0,
+    "incompatible": 1,
+    "unresolved": 0,
+    "destinationOnly": 1,
+    "destinationUnresolved": 0
+  }
 }
 ```
 
 A user can take selected differences to a separate bookmark preview or [workspace copy and restore](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/132). Resolve the selection again by profile and revision. The receiving operation builds its own plan and asks for approval. A report ID cannot authorize writes or navigation. Reread both sides after the operation. If the source changed in the meantime, show which records changed and retire the old comparison. Keep the destination's personal note in the new report.
+
+## Identify the approved folder
+
+Two sibling folders can both be called Shelf. Moving Project from one to the other leaves the same names in the path. Show both profile IDs and the local folder ID during approval. Before returning a page, recheck each profile alias and the names and IDs along each approved path. A move to the other Shelf requires a new comparison. An edit inside Project leaves the existing pages frozen.
+
+[Chromium](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/chrome/browser/extensions/api/bookmarks/bookmarks_api.cc#L453-L471) resolves the requested subtree by node ID. Its [bookmark helper](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/chrome/browser/extensions/bookmarks/bookmarks_helpers.cc#L76-L90) returns the parent ID and the position exposed to extensions. [Firefox](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/browser/components/extensions/parent/ext-bookmarks.js#L45-L68) maps Places GUIDs to extension IDs and parent IDs. [Places](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/toolkit/components/places/PlacesUtils.sys.mjs#L1830-L1845) orders descendants by level, parent and position. Use IDs within each profile. Across profiles, match unique names or addresses under an already matched parent. Count ambiguous branches on both sides before reporting any destination-only records.
 
 ## Acceptance cases
 

@@ -185,6 +185,22 @@ omw call manuals local_bookmarks '{"cmd":"apply","inspectionId":"REVIEW_ID","boo
 
 每份設定檔一次只能檢查一個資料夾。`prepare` 成功後，前一次檢查就會失效。變更存取設定或瀏覽器權限時，擴充功能會取消這次檢查。請核對權限，重新呼叫 `prepare`。
 
+## 比對兩份設定檔的書籤資料夾 [#compare-bookmark-folders]
+
+在兩份設定檔中開啟書籤讀取和比對權限。將 `c4` 和 `f9` 換成來源和目的地資料夾的 ID。執行 `compare` 後，在兩端的擴充功能中核對設定檔別名、ID 和書籤資料夾路徑。兩端都同意後，即可讀取報告。
+
+```sh
+omw call --profile desk move migration '{"cmd":"compare","source":"desk","destination":"travel","categories":["bookmarks"],"folders":[{"from":"c4","to":"f9"}]}'
+omw call --profile desk move migration '{"cmd":"page","reportId":"REPORT_ID"}'
+omw call --profile desk move migration '{"cmd":"cancel","reportId":"REPORT_ID"}'
+```
+
+兩端的擴充功能各向瀏覽器取得兩次完整的資料夾樹。每次最多取出 64 層、5,000 筆書籤和資料夾來比對。每端送到本機 OMW 的資料上限為 8 MiB。收到 `result_too_large` 時，請改選較小的資料夾。
+
+若 `coverage` 是 `incomplete`，請查看 `partial` 和 `unstable`。此時無法得知各類差異的總數。同一層有多個同名資料夾時，其中的書籤也可能無法配對。
+
+每頁最多 50 筆、64 KiB。將 `next` 的值填入下一次請求的 `offset`，直到回應中沒有 `next`。各頁都採用首次比對的結果。要查看後來的編輯，請重新比對。報告會在五分鐘後到期，也可以呼叫 `cancel` 提早刪除。
+
 ## 導覽與分頁 [#navigation-and-tabs]
 
 | 動作            | 引數                                                            | 備註                                                                                                                                                                                                      |

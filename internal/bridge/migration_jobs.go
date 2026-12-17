@@ -40,7 +40,12 @@ func (j *reportJob) call(ctx context.Context, s *Server, i int, stage string) (j
 	}
 	cmd := j.sides[i]
 	cmd.stage = stage
-	args, err := json.Marshal(map[string]any{"cmd": "compare", "reportId": j.id, "source": j.aliases[0], "destination": j.aliases[1], "folders": []map[string]string{{"from": j.folders[0], "to": j.folders[1]}}})
+	args, err := json.Marshal(map[string]any{
+		"cmd": "compare", "reportId": j.id,
+		"source":      j.aliases[0] + " (" + j.sides[0].target.id + ")",
+		"destination": j.aliases[1] + " (" + j.sides[1].target.id + ")",
+		"folders":     []map[string]string{{"from": j.folders[0], "to": j.folders[1]}},
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +167,8 @@ func (s *Server) migration(ctx context.Context, cmd Command) (json.RawMessage, e
 				return err
 			}
 		}
-		if !time.Now().Before(j.expires) {
+		profiles := [2]string{j.sides[0].target.id, j.sides[1].target.id}
+		if !time.Now().Before(j.expires) || s.Hub.bookmarkAliases(profiles) != j.aliases {
 			j.close(s)
 			return stale
 		}

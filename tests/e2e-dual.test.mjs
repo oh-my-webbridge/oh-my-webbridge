@@ -1733,8 +1733,12 @@ test(
         ];
         const tabsBefore = await countTabs();
         const snapshot = await Promise.all(sides.map((s) => s.tree()));
-        const compare = async (a, b) => {
-          const { reportId } = await a.read(a.pair(b));
+        const compare = async (a, b, selection = a.pair(b)) => {
+          const { reportId } = await a.read(selection);
+          if (selection === start)
+            await left.ui.page
+              .locator("#migration-review")
+              .screenshot({ path: "dist/qa/migration-folders.png" });
           const req = { cmd: "page", reportId };
           await a.approve();
           assert.equal((await a.invoke(req)).error.code, "approval_required");
@@ -1744,7 +1748,7 @@ test(
           assert.equal(JSON.stringify(result).includes(site.url), false);
           return { result, req };
         };
-        const forward = await compare(left, right);
+        const forward = await compare(left, right, start);
         assert.equal(forward.result.coverage, "complete");
         assert.deepEqual(forward.result.totals, {
           matched: 2,
@@ -1767,7 +1771,7 @@ test(
           await s.ui.evaluate(`(async()=>{
  const b=${s.api}.bookmarks;
  const parentId=${JSON.stringify(s.folder)};
- for(let i=0;i<48;i++)await b.create({parentId,title:"Topic "+i,url:${JSON.stringify(site.url)}+"topic/"+i});
+ for(let i=0;i<600;i++)await b.create({parentId,title:"Topic "+i,url:${JSON.stringify(site.url)}+"topic/"+i});
  await b.create({parentId,title:"Duplicate",url:${JSON.stringify(urls[0])}});
  return true;
  })()`);
@@ -1779,15 +1783,99 @@ test(
           `${right.api}.bookmarks.create({parentId:${JSON.stringify(right.folder)},title:"Late",url:${JSON.stringify(site.url + "late")}}).then(()=>true)`,
         );
         const page = { ...req, offset: result.next };
-        const next = await left.read(page);
-        assert.equal(next.destinationCount, 53);
-        assert.equal(next.items.length, 6);
+        const all = [...result.items];
+        let offset = result.next;
+        while (offset !== undefined) {
+          assert.equal(offset, all.length);
+          const next = await left.read({ ...req, offset });
+          assert.equal(next.sourceCount, 605);
+          assert.equal(next.destinationCount, 605);
+          assert.ok(next.items.length > 0 && next.items.length <= 50);
+          all.push(...next.items);
+          offset = next.next;
+        }
+        assert.equal(all.length, 608);
+        for (const key of ["from", "to"]) {
+          const ids = all.map((item) => item[key]).filter(Boolean);
+          assert.equal(ids.length, 605);
+          assert.equal(new Set(ids).size, 605);
+        }
         await right.ui.click("#stop-comparison");
         await until(
           () => right.ui.evaluate('!document.querySelector("#migration-review")'),
           "destination withdrew consent",
         );
         assert.equal((await left.invoke(page)).error.code, "stale_ref");
+        const nested = await Promise.all(
+          sides.map((s) =>
+            s.ui.evaluate(`(async()=>{
+ const b=${s.api}.bookmarks;
+ const parentId=${JSON.stringify(s.folder)};
+ const shelf=await b.create({parentId,title:"Shelf"});
+ const twin=await b.create({parentId,title:"Shelf"});
+ const project=await b.create({parentId:shelf.id,title:"Project"});
+ for(const title of ["Notes","Notes","Manuals"]){
+   const folder=await b.create({parentId:project.id,title});
+   await b.create({parentId:folder.id,title:"Chapter",url:${JSON.stringify(urls[0])}});
+ }
+ return {folder:project.id,twin:twin.id};
+ })()`),
+          ),
+        );
+        const scope = { ...start, folders: [{ from: nested[0].folder, to: nested[1].folder }] };
+        const branches = () =>
+          Promise.all(
+            sides.map((s, i) =>
+              s.ui.evaluate(
+                `${s.api}.bookmarks.getSubTree(${JSON.stringify(nested[i].folder)}).then(rows=>JSON.stringify(rows[0]))`,
+              ),
+            ),
+          );
+        const before = await branches();
+        const pair = await compare(left, right, scope);
+        assert.equal(pair.result.totals.matched, 2);
+        assert.equal(pair.result.totals.unresolved, 4);
+        assert.equal(pair.result.totals.destinationUnresolved, 4);
+        assert.deepEqual(await branches(), before);
+        const labels = await Promise.all(
+          sides.map((s) =>
+            s.ui.evaluate('document.querySelector("#migration-review").textContent'),
+          ),
+        );
+        await right.ui.evaluate(
+          `${right.api}.bookmarks.move(${JSON.stringify(nested[1].folder)},{parentId:${JSON.stringify(nested[1].twin)}}).then(()=>true)`,
+        );
+        assert.equal((await left.invoke(pair.req)).error?.code, "stale_ref");
+        for (const [i, label] of labels.entries()) {
+          assert.ok(label.includes("(" + nested[i].folder + ")"));
+          for (const s of sides)
+            assert.ok(label.includes(s.profile.alias + " (" + s.profile.id + ")"));
+        }
+        const revoked = await compare(left, right, scope);
+        await right.ui.toggle("migration", false);
+        await until(
+          () => right.ui.evaluate('!document.querySelector("#migration-review")'),
+          "close the report on permission change",
+        );
+        await right.ui.toggle("migration", true);
+        assert.equal((await left.invoke(revoked.req)).error?.code, "stale_ref");
+        const renamed = await compare(left, right, scope);
+        await cli("profiles", "rename", right.profile.id, "library");
+        assert.equal((await left.invoke(renamed.req)).error?.code, "stale_ref");
+        await cli("profiles", "rename", right.profile.id, right.profile.alias);
+        await left.ui.evaluate(`(async()=>{
+ const b=${left.api}.bookmarks;
+ let parentId=${JSON.stringify(nested[0].folder)};
+ for(let i=0;i<65;i++)parentId=(await b.create({parentId,title:"Level "+i})).id;
+ return true;
+ })()`);
+        const incomplete = await compare(left, right, scope);
+        assert.equal(incomplete.result.coverage, "incomplete");
+        assert.deepEqual(incomplete.result.partial, [true, false]);
+        assert.equal(incomplete.result.totals, null);
+        assert.deepEqual(incomplete.result.items, []);
+        await left.read({ ...incomplete.req, cmd: "cancel" });
+        assert.deepEqual(await countTabs(), tabsBefore);
         const closing = await left.read(start);
         await call(left.session, "close_session");
         await until(
