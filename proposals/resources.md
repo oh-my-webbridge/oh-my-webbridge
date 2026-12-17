@@ -17,8 +17,16 @@ When a browser feels slow, users first need to know which task tabs are playing 
 Read the session's live tab set using the [existing ownership rules](../docs/content/docs/sessions.mdx). Identify borrowed rows and restrict controls to owned tabs. Include an observation time. A missing field has state `unknown` or `unsupported`. In particular, an unknown audio state cannot count as silent.
 
 - Group duplicates by exact address within the session. Preserve distinct fragments and query strings. Display the title and origin by default. Leave every copy open.
-- Let callers filter by inactivity when a timestamp exists. An idle tab can still be uploading a file or holding a draft.
+- Let callers choose a cutoff for the last recorded access. A tab can still be uploading a file or holding a draft.
 - Keep personal tab lookup in a separately authorized search. A search match cannot serve as a tab control request.
+
+## Filter by last access
+
+To see which background tabs you last visited before a given time, run `omw call reading tabs '{"cmd":"inspect","lastAccessedBefore":1767225600000}'`. The cutoff is a positive Unix timestamp in milliseconds. Keep tabs whose `lastAccessed` is earlier than the cutoff. Skip the selected tab in each window. Count background tabs with a missing or invalid timestamp in `unknownLastAccessed`. Form duplicate groups from the remaining rows, even if `fields` omits the timestamp.
+
+[Chromium](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/chrome/browser/extensions/extension_tab_util.cc#L365-L371) reads the last active time of the tab’s web contents. Its [visibility handler](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/content/browser/web_contents/web_contents_impl.cc#L5419-L5425) updates that time when the contents become visible and the change counts as activity. [Firefox](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/browser/components/extensions/parent/ext-browser.js#L867-L869) reads the native tab’s access time. A [tab switch](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/browser/components/tabbrowser/Tabbrowser.sys.mjs#L2074-L2077) updates both the new and the previous tab. The [selected tab](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/browser/components/tabbrowser/content/tab.mjs#L479-L481) [reports the current time](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/browser/components/tabbrowser/content/tab.mjs#L369-L371).
+
+Use the results for inspection. The timestamp cannot tell whether a tab has unsaved work. Mute requests still require a list of tab IDs and a separate review.
 
 ## Preview and apply controls
 

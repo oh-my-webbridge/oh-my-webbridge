@@ -137,6 +137,8 @@ omw call reading tabs '{"cmd":"apply","previewId":"PREVIEW_ID"}'
 
 `transfer` 显示下载记录中的来源，`finalOrigin` 显示重新导向后的来源，`referrer` 显示引荐页的来源。各栏只列出通信协议、主机与连接端口。浏览器未提供的字段会返回 `null`。取得浏览记录权限后，将 `includeHistory` 设为 `true` 可查找下载前十分钟内可能相关的页面，最多列出三笔。下载后再次造访同一页面，仍可查到先前的造访记录。
 
+要找出上次造访时间早于指定时间的背景标签页，请运行 `omw call reading tabs '{"cmd":"inspect","lastAccessedBefore":1767225600000}'`。请填入大于零的 Unix 时间戳记，单位为毫秒。结果会略过各窗口目前选取的标签页。`unknownLastAccessed` 会列出因时间缺漏或无效而略过的背景标签页数量。重复网址只计入符合条件的标签页。
+
 要将标签页静音，请从 `inspect` 的结果选取任务标签页 ID。在设置中确认预览后，调用 `apply` 并逐一检查结果。若要解除静音，请使用 `muted: false` 重新预览并确认。
 
 ## 导航与标签页 [#navigation-and-tabs]

@@ -137,6 +137,8 @@ omw call reading tabs '{"cmd":"apply","previewId":"PREVIEW_ID"}'
 
 `transfer` 顯示下載記錄中的來源，`finalOrigin` 顯示重新導向後的來源，`referrer` 顯示引薦頁的來源。各欄只列出通訊協定、主機與連接埠。瀏覽器未提供的欄位會回傳 `null`。取得瀏覽記錄權限後，將 `includeHistory` 設為 `true` 可查詢下載前十分鐘內可能相關的頁面，最多列出三筆。下載後再次造訪同一頁面，仍可查到先前的造訪記錄。
 
+要找出上次造訪時間早於指定時間的背景分頁，請執行 `omw call reading tabs '{"cmd":"inspect","lastAccessedBefore":1767225600000}'`。請填入大於零的 Unix 時間戳記，單位為毫秒。結果會略過各視窗目前選取的分頁。`unknownLastAccessed` 會列出因時間缺漏或無效而略過的背景分頁數量。重複網址只計入符合條件的分頁。
+
 要將分頁靜音，請從 `inspect` 的結果選取任務分頁 ID。在設定中確認預覽後，呼叫 `apply` 並逐一檢查結果。若要解除靜音，請使用 `muted: false` 重新預覽並確認。
 
 ## 導覽與分頁 [#navigation-and-tabs]

@@ -68,16 +68,28 @@ function risk(session: Session, tab: chrome.tabs.Tab, muted: boolean) {
   return undefined;
 }
 const fields = ["audible", "discarded", "lastAccessed", "pinned", "muted", "active"];
-function inspect(args: Args, tabs: chrome.tabs.Tab[], session: Session) {
+export function inspectTaskTabs(args: Args, tabs: chrome.tabs.Tab[], session: Session) {
   const keys = args.fields ?? fields;
   if (!Array.isArray(keys) || keys.length > fields.length || keys.some((k) => !fields.includes(k)))
     fail("invalid_args", "select tab status fields");
   const observedAt = Date.now();
+  const before = args.lastAccessedBefore;
+  if (before !== undefined && (!Number.isFinite(before) || before <= 0))
+    fail("invalid_args", "provide lastAccessedBefore in milliseconds since the Unix epoch");
+  let unknownLastAccessed = 0;
   const groups = new Map<string, number[]>();
   const items = [];
   for (const t of tabs) {
     const page = destination(t.url);
     if (!t.id || t.incognito || !page) continue;
+    if (before !== undefined) {
+      if (t.active !== false) continue;
+      if (t.lastAccessed === undefined || !Number.isFinite(t.lastAccessed) || t.lastAccessed <= 0) {
+        unknownLastAccessed++;
+        continue;
+      }
+      if (t.lastAccessed >= before) continue;
+    }
     const group = groups.get(page.href) ?? [];
     group.push(t.id);
     groups.set(page.href, group);
@@ -97,7 +109,12 @@ function inspect(args: Args, tabs: chrome.tabs.Tab[], session: Session) {
       ...Object.fromEntries(keys.map((k) => [k, values[k] ?? "unknown"])),
     });
   }
-  return { observedAt, items, duplicates: [...groups.values()].filter((ids) => ids.length > 1) };
+  return {
+    observedAt,
+    items,
+    duplicates: [...groups.values()].filter((ids) => ids.length > 1),
+    ...(before === undefined ? {} : { unknownLastAccessed }),
+  };
 }
 
 async function apply(args: Args, session: Session, generation: string, budget: Budget) {
@@ -164,6 +181,8 @@ async function apply(args: Args, session: Session, generation: string, budget: B
 export async function taskTabs(args: Args, generation: string, budget: Budget, name: string) {
   const epoch = accessEpoch();
   await requireGrant();
+  if (args.cmd !== "inspect" && args.lastAccessedBefore !== undefined)
+    fail("invalid_args", "lastAccessedBefore is only available for inspect");
   observe();
   if (locked) fail("busy", "a tab review is in progress");
   locked = true;
@@ -175,7 +194,7 @@ export async function taskTabs(args: Args, generation: string, budget: Budget, n
     );
     budget.check();
     if (epoch !== accessEpoch()) fail("needs_permission", "tab access changed");
-    if (args.cmd === "inspect") return inspect(args, tabs, session);
+    if (args.cmd === "inspect") return inspectTaskTabs(args, tabs, session);
     if (
       args.cmd !== "preview" ||
       args.operation !== "mute" ||

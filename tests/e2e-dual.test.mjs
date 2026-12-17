@@ -1520,6 +1520,61 @@ test(
         const rows = await inspect();
         assert.deepEqual(rows.duplicates, [[ids[0], ids[2]]]);
         assert.equal(JSON.stringify(rows).includes("?v="), false);
+        assert.equal(Object.hasOwn(rows, "unknownLastAccessed"), false);
+        const api = browser === "firefox" ? "browser" : "chrome";
+        const originalTab = await ui.evaluate(
+          api + ".tabs.query({active:true,currentWindow:true}).then(([tab])=>tab.id)",
+        );
+        const activate = (id) =>
+          ui.evaluate(api + ".tabs.update(" + id + ",{active:true}).then(tab=>tab.id)");
+        for (const id of ids) await activate(id);
+        await activate(originalTab);
+        const baseline = await inspect();
+        assert.ok(
+          baseline.items.every((t) => !t.active && t.lastAccessed > 0),
+          JSON.stringify(baseline),
+        );
+        const inspectedBefore = (lastAccessedBefore) =>
+          tabs({ cmd: "inspect", fields: ["active"], lastAccessedBefore });
+        const oldest = Math.min(...baseline.items.map((t) => t.lastAccessed));
+        assert.deepEqual((await inspectedBefore(oldest)).items, []);
+        const cutoff = baseline.observedAt + 60000;
+        const filtered = await inspectedBefore(cutoff);
+        assert.equal(filtered.unknownLastAccessed, 0);
+        assert.deepEqual(
+          filtered.items.map((t) => t.tabId),
+          ids,
+        );
+        assert.deepEqual(filtered.duplicates, rows.duplicates);
+        assert.ok(filtered.items.every((t) => !Object.hasOwn(t, "lastAccessed")));
+        await activate(ids[0]);
+        const inactive = await inspectedBefore(cutoff);
+        assert.deepEqual(
+          inactive.items.map((t) => t.tabId),
+          ids.slice(1),
+        );
+        assert.deepEqual(inactive.duplicates, []);
+        assert.equal((await inspect()).items.find((t) => t.tabId === ids[0]).active, true);
+        await activate(originalTab);
+        for (const value of [-1, 0, "yesterday", null])
+          await refuse("tabs", { cmd: "inspect", lastAccessedBefore: value }, "invalid_args");
+        await refuse(
+          "tabs",
+          {
+            cmd: "preview",
+            operation: "mute",
+            tabIds: [ids[2]],
+            muted: true,
+            lastAccessedBefore: cutoff,
+          },
+          "invalid_args",
+        );
+        const schema = await daemon.command({
+          browser,
+          action: "capabilities",
+          args: { action: "tabs" },
+        });
+        assert.equal(schema.result.args.properties.lastAccessedBefore.type, "number");
         const preview = (muted) =>
           tabs({ cmd: "preview", operation: "mute", tabIds: [ids[2]], muted });
         const approve = async () => {
@@ -1534,6 +1589,7 @@ test(
         const change = { cmd: "apply", previewId: first.previewId };
         await refuse("tabs", change, "approval_required");
         await approve();
+        await refuse("tabs", { ...change, lastAccessedBefore: cutoff }, "invalid_args");
         await read("navigate", { url: site.url + "?changed" });
         assert.equal((await tabs(change)).results[0].state, "skipped");
         for (const muted of [true, false]) {
