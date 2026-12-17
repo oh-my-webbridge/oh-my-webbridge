@@ -11,7 +11,7 @@ import { readReleaseCheck, type ReleaseCheck } from "@ext/releases.ts";
 import { useEffect, useState } from "react";
 
 // Re-reads a value whenever one of the storage keys it depends on changes.
-function useStored<T>(
+export function useStored<T>(
   read: () => Promise<T>,
   keys: string[],
   area: "local" | "session",
