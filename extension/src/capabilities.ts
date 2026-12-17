@@ -1,6 +1,8 @@
 import { access, sources, permissions as sourcePermissions } from "./access.js";
 import {
   actionArgKeys,
+  diagnosticChecks,
+  diagnosticStyles,
   recordTypes,
   subcommands,
   separateBatchActions,
@@ -25,6 +27,7 @@ export const unavailable: Record<string, string> = {
 };
 
 const required: Record<string, string[]> = {
+  diagnose: ["selector"],
   watch: ["cmd"],
   tabs: ["cmd"],
   downloads: ["cmd"],
@@ -109,6 +112,11 @@ const booleans = new Set([
   "compact",
 ]);
 function property(key: string, commands?: string[]) {
+  if (key === "checks" || key === "properties")
+    return {
+      type: "array",
+      items: { enum: key === "checks" ? diagnosticChecks : diagnosticStyles },
+    };
   if (key === "revision" && commands?.includes("events")) return { type: "integer" };
   if (key === "type") return { enum: recordTypes };
   if (key === "fields") return { type: "array", items: { type: "string" } };

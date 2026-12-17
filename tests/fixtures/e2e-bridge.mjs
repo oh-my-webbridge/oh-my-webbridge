@@ -136,6 +136,30 @@ export async function startSite() {
       res.end(body);
     };
     if (path === "/") return html(formPage);
+    if (path === "/layouts")
+      return html(
+        '<!doctype html><iframe id="wide" width="760" height="180" src="/layout"></iframe><iframe id="narrow" width="360" height="180" src="/layout"></iframe><iframe id="other" width="760" height="180" src="/layout"></iframe>',
+      );
+    if (path === "/layout")
+      return html(
+        `<!doctype html><html lang="en"><style>
+        section{width:200px;height:48px;overflow:hidden;position:relative}
+        button{display:inline-block;width:100px;height:36px}
+        i{position:absolute;inset:0;opacity:0}
+        @media(max-width:500px){button{margin-left:240px}}
+        #shell,#glass{position:fixed;right:12px;top:6px;width:90px;height:25px}
+        #shell{content-visibility:hidden;background:gray}
+        #glass{pointer-events:none}
+        #scaled{position:fixed;left:242px;top:80px;transform:scale(.5,.75);transform-origin:top left}
+        @media(max-width:500px){#scaled{transform:none;scale:.5 .75}}
+        #mask{overflow:hidden;width:60px;height:24px;border:2px solid}
+        #coupon{width:120px;height:48px}
+        </style><h1>Order A</h1>
+        <section><button id="buy">Pay</button><i></i></section><input>
+        <div id="shell"><span id="inside">Order C</span></div><div id="glass"></div>
+        <div id="scaled"><div id="mask"><div id="coupon">Offer</div></div></div>
+        <script>if(frameElement.id==="other")document.querySelector("h1").textContent="Order B"</script></html>`,
+      );
     if (path === "/notices") {
       const send = () =>
         html(

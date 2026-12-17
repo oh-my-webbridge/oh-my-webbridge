@@ -2,6 +2,9 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 export type JsonObject = { [key: string]: Json };
 
 export type Args = {
+  marker?: string;
+  checks?: string[];
+  properties?: string[];
   ready?: string;
   intervalMinutes?: number;
   retention?: number;
@@ -189,6 +192,7 @@ const selectorOnlyArgs = [...tabTargetArgs, "selector"] as const;
 const zenArgKeys = ["images", "fonts", "css", "javascript"] as const;
 
 export const actionArgKeys: Record<string, readonly string[]> = {
+  diagnose: ["selector", "checks", "properties", "marker"],
   watch: [
     "cmd",
     "id",
@@ -804,6 +808,49 @@ export function validateExtraction(args: Args) {
   if (args.limit !== undefined && !integerIn(args.limit, 1, 100))
     fail("invalid_args", "limit must be 1–100");
 }
+export const diagnosticChecks = ["layout", "styles", "accessibility", "fonts", "performance"];
+export const diagnosticStyles = [
+  "display",
+  "visibility",
+  "overflow",
+  "overflow-x",
+  "overflow-y",
+  "opacity",
+  "pointer-events",
+  "position",
+  "z-index",
+  "font-size",
+  "line-height",
+  "white-space",
+  "width",
+  "height",
+];
+export function validateDiagnostic(args: Args) {
+  if (Object.keys(args).some((key) => !actionArgKeys.diagnose!.includes(key)))
+    fail("invalid_args", "unexpected diagnostic option");
+  if (typeof args.selector !== "string" || !args.selector.trim() || args.selector.length > 2048)
+    fail("invalid_args", "select one element");
+  if (
+    args.marker !== undefined &&
+    (typeof args.marker !== "string" || !args.marker.trim() || args.marker.length > 2048)
+  )
+    fail("invalid_args", "select a page marker");
+  for (const [chosen, allowed] of [
+    [args.checks, diagnosticChecks],
+    [args.properties, diagnosticStyles],
+  ] as const) {
+    if (
+      chosen !== undefined &&
+      (!Array.isArray(chosen) ||
+        !chosen.length ||
+        chosen.length > allowed.length ||
+        chosen.some((k) => !allowed.includes(k)))
+    )
+      fail("invalid_args", "select supported checks and computed properties");
+  }
+  if (args.properties && args.checks && !args.checks.includes("styles"))
+    fail("invalid_args", "properties require styles");
+}
 export const separateBatchActions = [
   "watch",
   "tabs",
@@ -852,6 +899,9 @@ export function batchSteps(
       fail("invalid_args", `${field}: run ${step.action} as a separate call`);
     try {
       switch (step.action) {
+        case "diagnose":
+          validateDiagnostic(args);
+          break;
         case "extract":
           validateExtraction(args);
           break;

@@ -1,4 +1,5 @@
 import { unavailable } from "../capabilities.js";
+import { diagnostic } from "../diagnostic.js";
 import { extract, invalidateProjection } from "../extract.js";
 import type { Projection } from "../project.js";
 import { releaseTabs } from "../release-tabs.js";
@@ -500,6 +501,17 @@ async function act(command: Command, budget: Budget): Promise<object> {
     return { success: true, closed: owned.length };
   }
   const tabId = await tabFor(name, s, args);
+  if (action === "diagnose") {
+    if ((await chrome.tabs.get(tabId)).discarded) fail("stale_document", "the tab was discarded");
+    return diagnostic(
+      name,
+      tabId,
+      args,
+      budget,
+      () => JSON.stringify(scopeOf(tabId) ?? null),
+      async (options) => record(await callPage(tabId, "diagnose", pageArgs(options)), "diagnose"),
+    );
+  }
   if (action === "watch") {
     if (budget.stage !== "sample" || scopeOf(tabId) || (await chrome.tabs.get(tabId)).discarded)
       fail("needs_review", "select a live main document");

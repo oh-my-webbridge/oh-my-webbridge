@@ -179,6 +179,20 @@ omw call reading watch '{"cmd":"pause","id":"WATCH_ID"}'
 
 每份个人资料最多可保存十个追踪项目。每个项目有效七天，检查间隔至少 15 分钟。调用 `list` 可查看暂停原因。若 `cleanupPending` 为 `true`，请等暂时打开的标签页关闭后再调用 `resume`。变更目标或失去权限后需要重新确认。调用 `remove` 可删除追踪项目与记录。
 
+## 检查元素是否被裁切或遮住 [#inspect-a-clipped-or-covered-element]
+
+选取框架后，用 CSS 选择器指定其中一个元素。若要比对两次结果，请用 `marker` 指定能辨识该笔记录的可见元素，例如订单标题。
+
+```sh
+omw call layout diagnose '{"selector":"#buy","marker":"h1","checks":["layout","styles","accessibility"]}'
+```
+
+`viewportFraction` 表示元素的外框有多少位于框架的可见范围内。`visibleFraction` 另计入元素的可见状态与上层元素的裁切范围。`clippedBy` 列出造成裁切的上层元素。`samples` 会列出各采样点命中的元素标签。若 `within` 为 `false`，该点就没有命中目标或其子元素。透明的遮罩也可能接收到点击。
+
+目标或上层元素使用 `transform`、`translate`、`rotate` 或 `scale` 时，`transformed` 会是 `true`。若 HTML 容器经过缩放，OMW 会先依照水平与垂直方向的缩放比例调整裁切边界，再检查各采样点。若内容经过旋转或倾斜，以矩形外框计算的比例可能高于实际可见比例。
+
+SDK 的 `compareDiagnostics` 会核对页面网址、两个选择器、标记文字与语系。若标记被隐藏，会返回 `marker_missing`。响应只包含识别数据的哈希值，省略标记文字。
+
 ## 导航与标签页 [#navigation-and-tabs]
 
 | 动作            | 参数                                                          | 备注                                                                                                                                                                                                        |
