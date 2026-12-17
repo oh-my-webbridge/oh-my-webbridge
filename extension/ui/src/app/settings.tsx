@@ -11,6 +11,7 @@ import type * as React from "react";
 import { PageTitle } from "@/components/rail-page";
 import { Approval, RecoveryList } from "@/app/approval";
 import { Inbox } from "@/app/inbox";
+import { WorkspacePanel } from "@/app/workspace";
 import { ReleaseNotice } from "@/components/release-notice";
 import { ConnectionLabel } from "@/components/status-label";
 import { Button } from "@/components/ui/button";
@@ -270,6 +271,7 @@ export function Settings(): React.ReactElement {
           )}
         </Group>
         <Inbox />
+        <WorkspacePanel />
         <Approval />
         <RecoveryList />
         <Group title={t("searchGroup")}>
@@ -281,6 +283,7 @@ export function Settings(): React.ReactElement {
           <AccessRow grant="suggestions" />
           <AccessRow grant="editBookmarks" />
           <AccessRow grant="syncBookmarks" />
+          <AccessRow grant="workspaces" />
         </Group>
         <Group title={t("groupPages")}>
           <Row description={t("activityDescription")} htmlFor="activity" label={t("activityLabel")}>

@@ -248,6 +248,7 @@ async function open(
   budget.check();
   claim(name, s, tabId, false);
   await persist();
+  await budget.tabCreated?.(tabId);
   budget.check();
   await configurePreset(tabId, config);
   if (s.settings?.data) setExtraHeaders(tabId, headerEntries(s.settings.data));

@@ -606,6 +606,7 @@ async function run(command: Command, budget: Budget): Promise<object> {
         budget.check();
         claim(name, s, tabId, false);
         await persist();
+        await budget.tabCreated?.(tabId);
         budget.check();
         // Establish the controller before the background tab can be frozen.
         await attach(tabId);

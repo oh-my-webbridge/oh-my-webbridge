@@ -1145,6 +1145,35 @@ test(
     await settings.close();
     await firefox.send("browsingContext.close", { context: fxSettings });
 
+    const openSettings = async (browser) => {
+      const isFx = browser === "firefox";
+      const page = isFx
+        ? await firefox.openExtensionPage("app.html#settings")
+        : await context.newPage();
+      if (!isFx) await page.goto(new URL("app.html#settings", worker.url()).href);
+      const evaluate = (expression) =>
+        isFx ? firefox.evaluate(page, expression) : page.evaluate(expression);
+      const visible = (sel) =>
+        until(
+          () => evaluate("!!document.querySelector(" + JSON.stringify(sel) + ")"),
+          browser + " " + sel,
+        );
+      const click = async (sel) => {
+        await visible(sel);
+        if (isFx) await firefox.click(page, sel);
+        else await page.locator(sel).click({ timeout: 5000 });
+      };
+      const toggle = async (key, enabled) => {
+        const selector = '[role="switch"][data-access="' + key + '"]';
+        await visible(selector + '[aria-checked="' + !enabled + '"]');
+        await click(selector);
+        await visible(selector + '[aria-checked="' + enabled + '"]');
+      };
+      const close = () =>
+        isFx ? firefox.send("browsingContext.close", { context: page }) : page.close();
+      return { page, evaluate, visible, click, toggle, close };
+    };
+
     for (const browser of ["chrome", "firefox"]) {
       await step(browser + " inbox delivers reviewed items only to the selected task", async () => {
         const client = "sync-" + (browser === "chrome" ? "A" : "B").repeat(26);
@@ -1156,22 +1185,7 @@ test(
         const read = (session, id, cmd = "get") => command(session, "inbox", { cmd, id }, browser);
         assert.deepEqual((await request("list")).items, []);
         const isFx = browser === "firefox";
-        const page = isFx
-          ? await firefox.openExtensionPage("app.html#settings")
-          : await context.newPage();
-        if (!isFx) await page.goto(new URL("app.html#settings", worker.url()).href);
-        const evaluate = (expression) =>
-          isFx ? firefox.evaluate(page, expression) : page.evaluate(expression);
-        const visible = (sel) =>
-          until(
-            () => evaluate("!!document.querySelector(" + JSON.stringify(sel) + ")"),
-            browser + " " + sel,
-          );
-        const click = async (sel) => {
-          await visible(sel);
-          if (isFx) await firefox.click(page, sel);
-          else await page.locator(sel).click({ timeout: 5000 });
-        };
+        const { page, evaluate, visible, click, close } = await openSettings(browser);
         const id = await evaluate(
           `chrome.tabs.query({}).then(ts=>ts.find(t=>t.url===${JSON.stringify(url)}).id)`,
         );
@@ -1271,9 +1285,229 @@ test(
         await click("#inbox-review > label:first-of-type input");
         await send();
         assert.equal((await list()).total, 50);
-        if (isFx) await firefox.send("browsingContext.close", { context: page });
-        else await page.close();
+        await close();
         for (const name of [src, client, other]) await call(name, "close_session");
+      });
+    }
+
+    for (const browser of ["chrome", "firefox"]) {
+      await step(browser + " restores one new tab per approved workspace position", async () => {
+        const source = "friday-" + browser;
+        const target = "monday-" + browser;
+        const send = (s, args) => call(s, "workspace", args, browser);
+        const denied = async (s, args, code) => {
+          const reply = await command(s, "workspace", args, browser);
+          assert.equal(reply.error?.code, code, JSON.stringify(reply));
+        };
+        const ui = await openSettings(browser);
+        const approve = async () => {
+          await ui.click("#approve-workspace");
+          await ui.visible("#workspace-review [role=status]");
+        };
+        await denied(source, { cmd: "list" }, "needs_permission");
+        await ui.toggle("workspaces", true);
+        const urls = ["a", "b", "a"].map((value) => site.url + "?test=" + value);
+        const tabIds = [];
+        for (const url of urls) {
+          const { tabId } = await call(source, "navigate", { newTab: true, url }, browser);
+          tabIds.push(tabId);
+        }
+        const capture = { cmd: "preview", name: "Field notes", tabIds };
+        await denied(target, capture, "invalid_args");
+        const stale = await send(source, capture);
+        await approve();
+        await call(source, "navigate", { url: site.url + "?new" });
+        await denied(source, { cmd: "save", previewId: stale.previewId }, "stale_preview");
+        await call(source, "navigate", { url: urls[2] });
+        const preview = await send(source, capture);
+        const save = { cmd: "save", previewId: preview.previewId };
+        await denied(source, save, "approval_required");
+        assert.equal(JSON.stringify(preview).includes("?test"), false);
+        await approve();
+        const saved = await send(source, save);
+        const { id, revision } = saved;
+        assert.equal(saved.count, 3);
+        assert.deepEqual((await send(target, { cmd: "list" })).items, [saved]);
+        const plan = { cmd: "plan", id, revision };
+        await denied(source, plan, "session_not_empty");
+        await denied(target, { ...plan, revision: revision + 1 }, "stale_revision");
+        const cancelled = await send(target, plan);
+        await ui.click("#cancel-workspace");
+        await ui.visible("body:not(:has(#workspace-review))");
+        await denied(target, { cmd: "restore", planId: cancelled.planId }, "stale_preview");
+        assert.equal((await call(target, "list_tabs")).tabs.length, 0);
+        const { planId } = await send(target, plan);
+        const restore = { cmd: "restore", planId };
+        await denied(target, restore, "approval_required");
+        await ui.visible("#approve-workspace");
+        if (browser === "chrome")
+          await ui.page.locator("#workspace-review").screenshot({ path: "dist/qa/workspace.png" });
+        await approve();
+        const activeTab = () =>
+          ui.evaluate("chrome.tabs.query({active:true,currentWindow:true}).then(([tab])=>tab.id)");
+        const originalActive = await activeTab();
+        assert.equal((await send(target, restore)).accepted, true);
+        assert.equal((await send(target, restore)).accepted, undefined);
+        const status = () => send(target, { cmd: "status", planId });
+        await until(
+          async () => (await status()).state !== "opening",
+          "finish workspace restore",
+          40000,
+        );
+        const receipt = await status();
+        assert.equal(receipt.state, "complete", JSON.stringify(receipt));
+        assert.equal(new Set(receipt.opened).size, 3);
+        assert.deepEqual(receipt.ordinals, [0, 1, 2]);
+        assert.equal(await activeTab(), originalActive);
+        assert.deepEqual(receipt.created, receipt.opened);
+        assert.deepEqual(await send(target, restore), receipt);
+        const reopened = (await call(target, "list_tabs")).tabs;
+        assert.deepEqual(
+          reopened.map((t) => t.tabId),
+          receipt.opened,
+        );
+        assert.deepEqual(
+          reopened.map((t) => t.url),
+          urls,
+        );
+        await call(target, "close_session");
+        const last = await send(target, plan);
+        await ui.click("#workspace-review li:nth-child(1) input");
+        await ui.click("#workspace-review li:nth-child(2) input");
+        await approve();
+        const single = { cmd: "restore", planId: last.planId };
+        const before = await activeTab();
+        const accepted = await send(target, single);
+        assert.equal(accepted.count, 1);
+        assert.deepEqual(accepted.ordinals, [2]);
+        const done = await until(
+          async () => {
+            const progress = await send(target, { ...single, cmd: "status" });
+            return progress.state !== "opening" && progress;
+          },
+          "restore the last copy",
+          40000,
+        );
+        assert.equal(done.state, "complete", JSON.stringify(done));
+        assert.deepEqual(done.ordinals, [2]);
+        assert.deepEqual(await send(target, single), done);
+        assert.equal(await activeTab(), before);
+        const copy = (await call(target, "list_tabs")).tabs;
+        assert.equal(copy.length, 1);
+        assert.equal(copy[0].url, urls[2]);
+        assert.deepEqual(done.opened, [copy[0].tabId]);
+        await call(target, "close_session");
+        const interrupted = await send(target, plan);
+        await approve();
+        const resumePlan = { ...plan, planId: interrupted.planId };
+        const originalRestore = { cmd: "restore", planId: interrupted.planId };
+        // Disconnect when the browser has recorded the second tab, before the third request.
+        await ui.evaluate(`(()=>{
+ const changes=chrome.storage.onChanged;
+ const pause=(delta,area)=>{
+   if(area!=="session")return;
+   const hit=Object.values(delta).some(({newValue})=>{
+     const row=newValue?.receipt;
+     return row?.planId===${JSON.stringify(interrupted.planId)} && row.created.length===2;
+   });
+   if(!hit)return;
+   changes.removeListener(pause);
+   void chrome.storage.local.set({paused:true});
+ };
+ changes.addListener(pause);
+ return true;
+})()`);
+        await send(target, originalRestore);
+        await browsersAre(
+          [browser === "chrome" ? "firefox" : "chrome"],
+          "interrupt the second open",
+        );
+        await (browser === "chrome" ? pauseChrome : pauseFirefox)(false);
+        await browsersAre(["chrome", "firefox"], "reconnect after an interrupted open");
+        const interruptedStatus = { cmd: "status", planId: interrupted.planId };
+        const stopped = await send(target, interruptedStatus);
+        assert.ok(["stopped", "outcome_unknown"].includes(stopped.state), JSON.stringify(stopped));
+        assert.equal(stopped.created.length, 2);
+        assert.equal(stopped.next + Number(stopped.uncertain !== undefined), 2);
+        assert.deepEqual(await send(target, originalRestore), stopped);
+        const owned = async () => (await call(target, "list_tabs")).tabs.map((t) => t.tabId);
+        const kept = await owned();
+        assert.equal(kept[0], stopped.opened[0]);
+        assert.ok(kept.every((id) => stopped.created.includes(id)));
+        await denied(target, plan, "session_not_empty");
+        const revokedPlan = await send(target, resumePlan);
+        await ui.click("#workspace-checked-tabs");
+        await approve();
+        await ui.toggle("workspaces", false);
+        await ui.visible("body:not(:has(#workspace-review))");
+        await denied(target, resumePlan, "needs_permission");
+        await ui.toggle("workspaces", true);
+        await denied(target, { cmd: "restore", planId: revokedPlan.planId }, "stale_preview");
+        assert.deepEqual(await send(target, interruptedStatus), stopped);
+        const stalePlan = await send(target, resumePlan);
+        await ui.click("#workspace-checked-tabs");
+        await approve();
+        const extra = await call(
+          target,
+          "navigate",
+          { url: site.url + "?extra", newTab: true },
+          browser,
+        );
+        await denied(target, { cmd: "restore", planId: stalePlan.planId }, "stale_session");
+        await call(target, "close_tab", { tabId: extra.tabId }, browser);
+        assert.deepEqual(await owned(), kept);
+        const continuation = await send(target, resumePlan);
+        assert.deepEqual(continuation.pages, [{ ordinal: 2, origin: new URL(urls[2]).origin }]);
+        const dispatch = { cmd: "restore", planId: continuation.planId };
+        await denied(target, dispatch, "approval_required");
+        await ui.visible("#approve-workspace:disabled");
+        await ui.visible("#workspace-checked-tabs");
+        await ui.visible('[data-workspace-repeat="2"]');
+        assert.equal(
+          await ui.evaluate('document.querySelectorAll("#workspace-review li").length'),
+          1,
+        );
+        if (browser === "chrome")
+          await ui.page
+            .locator("#workspace-review")
+            .screenshot({ path: "dist/qa/workspace-continue.png" });
+        await ui.click("#workspace-checked-tabs");
+        await approve();
+        assert.deepEqual((await send(target, dispatch)).ordinals, [2]);
+        const finished = await until(
+          async () => {
+            const row = await send(target, { ...dispatch, cmd: "status" });
+            return row.state !== "opening" && row;
+          },
+          "open only the unattempted copy",
+          40000,
+        );
+        assert.equal(finished.state, "complete", JSON.stringify(finished));
+        assert.deepEqual(finished.ordinals, [2]);
+        assert.equal(finished.opened.length, 1);
+        assert.deepEqual(await send(target, originalRestore), stopped);
+        assert.deepEqual(await send(target, interruptedStatus), stopped);
+        assert.deepEqual(await send(target, dispatch), finished);
+        assert.deepEqual(await owned(), [...kept, ...finished.opened]);
+        await denied(target, resumePlan, "stale_preview");
+        await call(target, "close_session");
+        await denied(target, resumePlan, "stale_preview");
+        assert.deepEqual(await owned(), []);
+        await call(target, "close_session");
+        assert.deepEqual(
+          (await call(source, "list_tabs")).tabs.map((t) => t.tabId),
+          tabIds,
+        );
+        const remove = await send(source, { cmd: "delete_preview", id, revision });
+        await approve();
+        assert.equal(
+          (await send(source, { cmd: "delete", previewId: remove.previewId })).deleted,
+          id,
+        );
+        assert.deepEqual((await send(source, { cmd: "list" })).items, []);
+        await call(source, "close_session");
+        await ui.toggle("workspaces", false);
+        await ui.close();
       });
     }
 

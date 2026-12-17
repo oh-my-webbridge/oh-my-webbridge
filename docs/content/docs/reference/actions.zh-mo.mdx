@@ -101,6 +101,28 @@ omw call reading inbox '{"cmd":"ack","id":"ITEM_ID"}'
 
 項目會在 30 分鐘後或任務結束時到期，以較早者為準。每個設定檔連同回執最多保留 50 筆，合計上限為 256 KiB。若剩餘空間不足，整批項目會留在預覽中。請減少選取的分頁或撤銷先前的項目，再次傳送。
 
+## 儲存並重新開啓任務分頁 [#save-and-reopen-task-tabs]
+
+在擴充功能設定中開啓工作區功能，將任務分頁的 ID 填入 `tabIds`。還原時會依清單順序開啓分頁。呼叫 `preview` 後，先在擴充功能中確認網址，再呼叫 `save`。使用回傳的 ID 與版本號，在空白任務中呼叫 `plan`。勾選要開啓的頁面並確認後，再呼叫 `restore`。
+
+```sh
+omw call research workspace '{"cmd":"preview","name":"Field notes","tabIds":[12,15,18]}'
+omw call research workspace '{"cmd":"save","previewId":"PREVIEW_ID"}'
+omw call monday workspace '{"cmd":"plan","id":"WORKSPACE_ID","revision":1}'
+omw call monday workspace '{"cmd":"restore","planId":"PLAN_ID"}'
+omw call monday workspace '{"cmd":"status","planId":"PLAN_ID"}'
+```
+
+同一份設定檔最多可儲存 20 個工作區。每個工作區最多包含 32 個頁面，合計上限為 64 KiB。瀏覽器會為每個勾選的頁面開啓新分頁，並保留目前顯示的分頁。呼叫 `status` 查看進度。`created` 列出已建立的分頁 ID，`opened` 列出已完成導覽的分頁 ID。`ordinals` 會保留每個頁面在原清單中的位置，從 0 開始計算。例如，`[2]` 表示只選取第三頁。
+
+若開啓網頁時斷線，請先核對原任務的分頁和上次的回執。若已確認開啓的分頁都還在，且瀏覽器已記下每次嘗試建立的分頁 ID，請用相同的工作區 ID 和版本呼叫 `plan`，並傳入前一次的計畫 ID。
+
+```sh
+omw call monday workspace '{"cmd":"plan","id":"WORKSPACE_ID","revision":1,"planId":"PLAN_ID"}'
+```
+
+這次預覽只列出尚未嘗試開啓的網頁。請另行檢查標記為 `uncertain` 的網頁。在設定中確認現有分頁並核准所選網頁後，請用新的計畫 ID 呼叫 `restore`。OMW 會在預覽時、開始還原時以及每次開啓網頁前，核對任務的分頁 ID 和順序。您可以用計畫 ID 查詢本次回執和先前最多 32 份回執。
+
 ## 導覽與分頁 [#navigation-and-tabs]
 
 | 動作            | 引數                                                            | 備註                                                                                                                                                                                                      |

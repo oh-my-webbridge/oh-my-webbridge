@@ -99,6 +99,28 @@ Replace `ITEM_ID` with an ID from `list`. The response separates readable `items
 
 Items expire after 30 minutes or when the task ends, whichever comes first. A profile holds up to 50 items including receipts, subject to a 256 KiB limit. If a selection does not fit, the entire selection stays in review. Deselect pages or revoke earlier items, then send again.
 
+## Save and reopen task tabs
+
+Enable workspaces in extension settings. Pass the IDs of tabs the task owns in the order to save. Approve the addresses in the extension between `preview` and `save`. Use the returned ID and revision to plan a restore in an empty task. Choose which pages to open and approve the plan before calling `restore`.
+
+```sh
+omw call research workspace '{"cmd":"preview","name":"Field notes","tabIds":[12,15,18]}'
+omw call research workspace '{"cmd":"save","previewId":"PREVIEW_ID"}'
+omw call monday workspace '{"cmd":"plan","id":"WORKSPACE_ID","revision":1}'
+omw call monday workspace '{"cmd":"restore","planId":"PLAN_ID"}'
+omw call monday workspace '{"cmd":"status","planId":"PLAN_ID"}'
+```
+
+Each profile holds up to 20 workspaces. A workspace stores up to 32 pages within 64 KiB. Each approved position opens a separate background tab. Check `status` after dispatch. The receipt lists tab IDs in `created` and records completed navigations in `opened`. The `ordinals` array maps each selected page to its original zero-based position. For example, `[2]` means only the third page was selected.
+
+After an interruption, check the existing task tabs and the last receipt. If the task still holds the confirmed tabs and the browser recorded every attempted tab ID, pass the last plan ID to `plan` with the same workspace and revision.
+
+```sh
+omw call monday workspace '{"cmd":"plan","id":"WORKSPACE_ID","revision":1,"planId":"PLAN_ID"}'
+```
+
+The review lists pages the browser has yet to try. Check any page marked `uncertain` separately. Confirm the existing tabs and approve the selection in Settings, then call `restore` with the new plan ID. OMW checks the task’s tab IDs and their order at preview, at restore and before each open. You can still look up the current receipt and up to 32 earlier receipts by plan ID.
+
 ## Navigation and tabs
 
 | Action          | Arguments                                                         | Notes                                                                                                                                                                                                                                                             |
