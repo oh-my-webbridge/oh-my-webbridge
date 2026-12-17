@@ -27,6 +27,7 @@ export type Args = {
   includeHistory?: boolean;
   operation?: string;
   fields?: string[];
+  lastAccessedBefore?: number;
   decisions?: Record<string, "first" | "second">;
   edits?: {
     op: "create" | "rename" | "update" | "move" | "remove";
@@ -202,7 +203,7 @@ export const actionArgKeys: Record<string, readonly string[]> = {
     "toRevision",
   ],
   extract: ["type", "selector", "external", "limit", "cursor"],
-  tabs: ["cmd", "fields", "tabIds", "operation", "muted", "previewId"],
+  tabs: ["cmd", "fields", "lastAccessedBefore", "tabIds", "operation", "muted", "previewId"],
   downloads: ["cmd", "id", "searchRef", "includeHistory", "limit"],
   workspace: ["cmd", "id", "name", "revision", "tabIds", "previewId", "planId", "offset"],
   inbox: ["cmd", "id", "limit"],

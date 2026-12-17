@@ -1,9 +1,10 @@
 import { capabilities } from "./capabilities.js";
 import { personalAction } from "./personal.js";
 import { startInbox } from "./inbox.js";
-import { watchWorkspaces, routeWorkspace } from "./workspace.js";
+import { watchWorkspaces, routeWorkspace, stopWorkspaceOpens } from "./workspace.js";
 import { watchAccess, routeWatch } from "./watch.js";
-import { watchBookmarkRecovery } from "./bookmarks.js";
+import { resetBookmarkSync, watchBookmarkRecovery } from "./bookmarks.js";
+import { resetTabReview } from "./task-tabs.js";
 import { presetEvent, refreshActivePresets } from "./presets.js";
 import { applyFiltersUpdate, currentFiltersSha256 } from "./filters.js";
 import { debuggerDetached, execute, forgetTab, releasePageClients } from "./actions.js";
@@ -44,6 +45,9 @@ type UserAgentData = {
   ): Promise<{ fullVersionList: { brand: string; version: string }[] }>;
 };
 async function hello(): Promise<Hello> {
+  stopWorkspaceOpens();
+  await resetBookmarkSync();
+  await resetTabReview();
   const agent = (navigator as Navigator & { userAgentData?: UserAgentData }).userAgentData;
   const [sessions, versions, prefs] = await Promise.all([
     sessionNames(),

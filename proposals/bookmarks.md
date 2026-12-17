@@ -137,6 +137,24 @@ Apply the approved lists in a fixed profile order. Each side can succeed indepen
 
 Start with shared link A. Chrome adds B after A and Firefox adds C after A. With Chrome first, both lists should end in the order A, B, C. Each preview should add one link. Approve only Chrome and verify that both trees stay unchanged. Approve Firefox and verify three links on each side. Run again and expect two empty previews. Rename the same link differently in both browsers. Resolve the conflict, change the source after approval and verify that both approvals expire. Repeat with a disconnect between writes. Interrupt a create before the new ID reaches the daemon. Add an identical link from another window. Expect an unresolved entry and zero automatic retries. Cancel a 600-link move after batch 12 and check that the next preview contains only the remaining 300 moves.
 
+## Check an interrupted sync
+
+Chrome approves a preview and then loses the connection. Firefox cancels the sync. The disconnected profile can miss that cancellation and still display its approval on reconnect.
+
+The browsers store session data for the extension. [Chromium](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/extensions/browser/api/storage/session_storage_manager.cc#L306-L325) keys writes and removals by extension ID and [clears the data on extension unload](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/extensions/browser/api/storage/session_storage_manager.cc#L368-L373). [Firefox](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/toolkit/components/extensions/parent/ext-storage.js#L342-L360) passes the extension to the session store. OMW must retire the review when its own connection ends.
+
+Bind each preview to both connections and the original task. Cancel the preview if either profile disconnects or the caller closes that task. On reconnect, discard the previous sync approval and release the empty task that the daemon opened in the other profile. Keep ordinary tasks even when their names follow the same pattern.
+
+Once writes begin, stop before the next edit. Keep each confirmed ID and identify any edit that still needs an acknowledgement. A repeated request for the same preview returns the receipt. Check the affected folder before preparing another sync.
+
+## Check the selected folder
+
+Sync two small folders named Guides. Each profile also has an Archive with 2,001 links. Saving a note in Archive leaves the previews valid. Moving Guides under a different parent with the same name invalidates both approvals.
+
+[Chromium](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/chrome/browser/extensions/api/bookmarks/bookmarks_api.cc#L393-L414) enumerates the selected node’s children. [Firefox](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/browser/components/extensions/parent/ext-bookmarks.js#L327-L330) calls `getTree(id, true)`. Its [Places adapter](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/browser/components/extensions/parent/ext-bookmarks.js#L73-L81) requests the subtree before returning the direct children. A deeply nested selection can still take time to read in Firefox.
+
+Show the folder path and ID in each profile. Compare ancestor IDs and titles as well as the order and contents of the direct entries. Count subfolders and skipped links because they occupy positions in the folder. Check the 2,000-entry and 2 MiB limits before approving a sync and after each proposed edit. Manual edits can span folders and still require a complete inventory.
+
 ## Implementation checks
 
 Use disposable Chrome and Firefox profiles. Verify tree order with duplicate folder names and nonnumeric IDs. Move a link in both directions within one folder. Edit the destination from another window between preview and apply. Deny the backup write, revoke access, interrupt a create after dispatch and try the same approval twice. Compare the restored folder by title, address and order after importing it into the other browser.

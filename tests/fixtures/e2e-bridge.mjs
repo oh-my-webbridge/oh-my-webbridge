@@ -163,6 +163,19 @@ export async function startSite() {
     <tr><td><table><tr><td>2</td></tr></table></td></tr></tbody></table>
     <pre><code class="language-ts">x  y</code></pre></article>
     <iframe id="child" src="http://127.0.0.1:${port}/report-frame"></iframe>
+    <table id="sections">
+      <thead><tr><th>Area</th><th>Tree</th><th>Count</th></tr></thead>
+      <tbody>
+        <tr><td rowspan="0">North</td><td rowspan="8">Apple</td><td>1</td></tr>
+        <template><tr><td>Placeholder</td></tr></template>
+        <tr><td>2</td></tr>
+      </tbody>
+      <tbody>
+        <tr><td rowspan="0">South</td><td>Pear</td><td>7</td></tr>
+        <tr><td>Cherry</td><td>3</td></tr>
+      </tbody>
+      <tfoot><tr><td colspan="2">Total</td><td>13</td></tr></tfoot>
+    </table>
     <table id="big"><tr>${"<td>1234567890</td>".repeat(1000)}</tr></table>
     <div id="long">${"<i></i>".repeat(5001)}</div>`);
     if (path === "/report-frame")
