@@ -12,6 +12,7 @@ import { PageTitle } from "@/components/rail-page";
 import { Approval, RecoveryList } from "@/app/approval";
 import { Inbox } from "@/app/inbox";
 import { WorkspacePanel } from "@/app/workspace";
+import { TabApproval } from "@/app/tab-approval";
 import { ReleaseNotice } from "@/components/release-notice";
 import { ConnectionLabel } from "@/components/status-label";
 import { Button } from "@/components/ui/button";
@@ -272,6 +273,7 @@ export function Settings(): React.ReactElement {
         </Group>
         <Inbox />
         <WorkspacePanel />
+        <TabApproval />
         <Approval />
         <RecoveryList />
         <Group title={t("searchGroup")}>
@@ -284,6 +286,8 @@ export function Settings(): React.ReactElement {
           <AccessRow grant="editBookmarks" />
           <AccessRow grant="syncBookmarks" />
           <AccessRow grant="workspaces" />
+          <AccessRow grant="taskTabs" />
+          <AccessRow grant="downloadRecords" />
         </Group>
         <Group title={t("groupPages")}>
           <Row description={t("activityDescription")} htmlFor="activity" label={t("activityLabel")}>

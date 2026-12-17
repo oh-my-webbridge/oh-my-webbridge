@@ -1,6 +1,11 @@
 {
   "peerVersions": "Extension / daemon",
   "sendToOMW": "Send to OMW",
+  "taskTabControls": "Inspect and mute task tabs",
+  "downloadRecords": "List downloads and check their sources",
+  "taskMute": "Mute these tabs",
+  "taskUnmute": "Unmute these tabs",
+  "taskReview": "Task {session} · {count} selected tabs",
   "savedWorkspaces": "Save and reopen task workspaces",
   "workspaceTask": "Task {session} · Group {group}",
   "workspaceVersion": "Revision {count}",

@@ -16,6 +16,11 @@ export type Args = {
   revision?: string | number;
   tabIds?: number[];
   planId?: string;
+  muted?: boolean;
+  includeHistory?: boolean;
+  operation?: string;
+  fields?: string[];
+  lastAccessedBefore?: number;
   decisions?: Record<string, "first" | "second">;
   edits?: {
     op: "create" | "rename" | "update" | "move" | "remove";
@@ -177,6 +182,8 @@ const selectorOnlyArgs = [...tabTargetArgs, "selector"] as const;
 const zenArgKeys = ["images", "fonts", "css", "javascript"] as const;
 
 export const actionArgKeys: Record<string, readonly string[]> = {
+  tabs: ["cmd", "fields", "lastAccessedBefore", "tabIds", "operation", "muted", "previewId"],
+  downloads: ["cmd", "id", "searchRef", "includeHistory", "limit"],
   workspace: ["cmd", "id", "name", "revision", "tabIds", "previewId", "planId", "offset"],
   inbox: ["cmd", "id", "limit"],
   bookmarks: [
@@ -420,6 +427,8 @@ function integerIn(value: number | undefined, min: number, max: number): value i
   return Number.isInteger(value) && numberIn(value, min, max);
 }
 export const subcommands = {
+  tabs: ["inspect", "preview", "apply"],
+  downloads: ["list", "source"],
   workspace: ["list", "preview", "save", "plan", "restore", "status", "delete_preview", "delete"],
   inbox: ["list", "status", "get", "ack"],
   bookmarks: [
@@ -725,6 +734,8 @@ export function idleWindow(idle: Args["idle"]): number | undefined {
   return idle;
 }
 export const separateBatchActions = [
+  "tabs",
+  "downloads",
   "workspace",
   "inbox",
   "bookmarks",

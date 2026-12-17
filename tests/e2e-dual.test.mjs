@@ -69,6 +69,7 @@ test(
     await writeFile(manifestFile, JSON.stringify(manifest));
     const launch = (dir, extension = resolve("dist/extension")) =>
       chromium.launchPersistentContext(dir, {
+        downloadsPath: join(dir, "test-downloads"),
         executablePath: chromeBin,
         headless: true,
         ignoreDefaultArgs: ["--disable-extensions"],
@@ -1508,6 +1509,259 @@ test(
         await call(source, "close_session");
         await ui.toggle("workspaces", false);
         await ui.close();
+      });
+    }
+
+    for (const browser of ["chrome", "firefox"]) {
+      await step(browser + " checks mute approvals and separates download evidence", async () => {
+        const ui = await openSettings(browser);
+        const s = "activity-" + browser;
+        const read = (action, args) => call(s, action, args, browser);
+        const refuse = async (action, args, code) => {
+          const reply = await command(s, action, args, browser);
+          assert.equal(reply.error?.code, code, JSON.stringify(reply));
+        };
+        const tabs = (args) => read("tabs", args);
+        await refuse("tabs", { cmd: "inspect" }, "needs_permission");
+        await ui.toggle("taskTabs", true);
+        const ids = [];
+        for (const suffix of ["first", "second", "first"]) {
+          const { tabId } = await read("navigate", {
+            newTab: true,
+            url: site.url + "?v=" + suffix,
+          });
+          ids.push(tabId);
+        }
+        const inspect = () => tabs({ cmd: "inspect" });
+        const rows = await inspect();
+        assert.deepEqual(rows.duplicates, [[ids[0], ids[2]]]);
+        assert.equal(JSON.stringify(rows).includes("?v="), false);
+        assert.equal(Object.hasOwn(rows, "unknownLastAccessed"), false);
+        const api = browser === "firefox" ? "browser" : "chrome";
+        const originalTab = await ui.evaluate(
+          api + ".tabs.query({active:true,currentWindow:true}).then(([tab])=>tab.id)",
+        );
+        const activate = (id) =>
+          ui.evaluate(api + ".tabs.update(" + id + ",{active:true}).then(tab=>tab.id)");
+        for (const id of ids) await activate(id);
+        await activate(originalTab);
+        const baseline = await inspect();
+        assert.ok(
+          baseline.items.every((t) => !t.active && t.lastAccessed > 0),
+          JSON.stringify(baseline),
+        );
+        const inspectedBefore = (lastAccessedBefore) =>
+          tabs({ cmd: "inspect", fields: ["active"], lastAccessedBefore });
+        const oldest = Math.min(...baseline.items.map((t) => t.lastAccessed));
+        assert.deepEqual((await inspectedBefore(oldest)).items, []);
+        const cutoff = baseline.observedAt + 60000;
+        const filtered = await inspectedBefore(cutoff);
+        assert.equal(filtered.unknownLastAccessed, 0);
+        assert.deepEqual(
+          filtered.items.map((t) => t.tabId),
+          ids,
+        );
+        assert.deepEqual(filtered.duplicates, rows.duplicates);
+        assert.ok(filtered.items.every((t) => !Object.hasOwn(t, "lastAccessed")));
+        await activate(ids[0]);
+        const inactive = await inspectedBefore(cutoff);
+        assert.deepEqual(
+          inactive.items.map((t) => t.tabId),
+          ids.slice(1),
+        );
+        assert.deepEqual(inactive.duplicates, []);
+        assert.equal((await inspect()).items.find((t) => t.tabId === ids[0]).active, true);
+        await activate(originalTab);
+        for (const value of [-1, 0, "yesterday", null])
+          await refuse("tabs", { cmd: "inspect", lastAccessedBefore: value }, "invalid_args");
+        await refuse(
+          "tabs",
+          {
+            cmd: "preview",
+            operation: "mute",
+            tabIds: [ids[2]],
+            muted: true,
+            lastAccessedBefore: cutoff,
+          },
+          "invalid_args",
+        );
+        const schema = await daemon.command({
+          browser,
+          action: "capabilities",
+          args: { action: "tabs" },
+        });
+        assert.equal(schema.result.args.properties.lastAccessedBefore.type, "number");
+        const preview = (muted) =>
+          tabs({ cmd: "preview", operation: "mute", tabIds: [ids[2]], muted });
+        const approve = async () => {
+          await ui.click("#approve-tabs");
+          await ui.visible("#task-tab-review [role=status]");
+        };
+        const first = await preview(true);
+        assert.ok(first.previewId, JSON.stringify(first));
+        await ui.visible("#approve-tabs");
+        if (browser === "chrome")
+          await ui.page.locator("#task-tab-review").screenshot({ path: "dist/qa/task-tabs.png" });
+        const change = { cmd: "apply", previewId: first.previewId };
+        await refuse("tabs", change, "approval_required");
+        await approve();
+        await refuse("tabs", { ...change, lastAccessedBefore: cutoff }, "invalid_args");
+        await read("navigate", { url: site.url + "?changed" });
+        assert.equal((await tabs(change)).results[0].state, "skipped");
+        for (const muted of [true, false]) {
+          const plan = await preview(muted);
+          assert.ok(plan.previewId, JSON.stringify(plan));
+          await approve();
+          const apply = { cmd: "apply", previewId: plan.previewId };
+          assert.equal((await tabs(apply)).results[0].state, "confirmed");
+          assert.equal((await inspect()).items.find((t) => t.tabId === ids[2]).muted, muted);
+          await refuse("tabs", apply, "stale_preview");
+        }
+        const group = [...ids];
+        for (let i = 0; i < 5; i++) {
+          const { tabId } = await read("navigate", { newTab: true, url: site.url + "?audio=" + i });
+          group.push(tabId);
+        }
+        const mute = () => tabs({ cmd: "preview", operation: "mute", muted: true, tabIds: group });
+        const pause = browser === "chrome" ? pauseChrome : pauseFirefox;
+        const other = browser === "chrome" ? "firefox" : "chrome";
+        const stale = await mute();
+        await approve();
+        await pause(true);
+        await browsersAre([other], "disconnect before applying the mute");
+        await pause(false);
+        await browsersAre(["chrome", "firefox"], "reconnect before applying the mute");
+        await ui.visible("body:not(:has(#task-tab-review))");
+        await refuse("tabs", { cmd: "apply", previewId: stale.previewId }, "stale_preview");
+        const batch = await mute();
+        assert.ok(
+          batch.decisions.every((d) => d.eligible),
+          JSON.stringify(batch),
+        );
+        await approve();
+        await ui.evaluate(`(()=>{
+ const changed=${api}.tabs.onUpdated;
+ const pause=(id,fields)=>{
+   if(id!==${group[0]} || !fields.mutedInfo?.muted)return;
+   changed.removeListener(pause);
+   void chrome.storage.local.set({paused:true});
+ };
+ changed.addListener(pause);
+ return true;
+})()`);
+        const attempt = { cmd: "apply", previewId: batch.previewId };
+        await refuse("tabs", attempt, "outcome_unknown");
+        await browsersAre([other], "disconnect during mute");
+        await pause(false);
+        await browsersAre(["chrome", "firefox"], "reconnect after mute");
+        const mutedIds = async () =>
+          (await inspect()).items.filter((t) => t.muted).map((t) => t.tabId);
+        const changed = await mutedIds();
+        assert.ok(changed.length && changed.length < group.length, JSON.stringify(changed));
+        assert.deepEqual(changed, group.slice(0, changed.length));
+        await refuse("tabs", attempt, "stale_preview");
+        assert.deepEqual(await mutedIds(), changed);
+        await ui.visible("body:not(:has(#task-tab-review))");
+        const retry = await mute();
+        assert.deepEqual(
+          retry.decisions.filter((d) => d.eligible).map((d) => d.tabId),
+          group.slice(changed.length),
+        );
+        await approve();
+        const resumed = await tabs({ cmd: "apply", previewId: retry.previewId });
+        assert.deepEqual(
+          resumed.results.filter((r) => r.state === "confirmed").map((r) => r.tabId),
+          group.slice(changed.length),
+        );
+        assert.deepEqual(await mutedIds(), group);
+        await ui.toggle("taskTabs", false);
+        const list = () => read("downloads", { cmd: "list" });
+        await refuse("downloads", { cmd: "list" }, "needs_permission");
+        await ui.toggle("downloadRecords", true);
+        const redirects = site.hits("/redirect-download.txt");
+        const catalog = `http://localhost:${site.port}`;
+        const editionPage = catalog + "/next?edition=2";
+        const redirected = catalog + "/redirect-download.txt?edition=2";
+        for (const edition of [1, 2]) {
+          if (edition === 2) await read("navigate", { url: editionPage });
+          await ui.evaluate(
+            "chrome.downloads.download(" +
+              JSON.stringify({
+                url: edition === 2 ? redirected : site.url + "download.txt?edition=1",
+                filename: "edition-" + edition + "/guide.txt",
+                saveAs: false,
+              }) +
+              ")",
+          );
+          await until(
+            async () =>
+              (await list()).items.filter((d) => d.state === "complete").length === edition,
+            "two local downloads",
+          );
+        }
+        const before = site.hits("/download.txt");
+        assert.equal(site.hits("/redirect-download.txt"), redirects + 1);
+        await read("navigate", { url: site.url + "next" });
+        await read("navigate", { url: editionPage });
+        const records = await list();
+        assert.equal(records.items.length, 2);
+        assert.equal(JSON.stringify(records).includes("edition-"), false);
+        const [a, b] = records.items;
+        assert.notEqual(a.id, b.id);
+        const args = { cmd: "source", id: a.id, includeHistory: true };
+        const result = await read("downloads", args);
+        assert.equal(result.transfer, catalog);
+        assert.equal(result.referrer, null);
+        assert.equal(result.history.state, "denied");
+        await ui.toggle("history", true);
+        const started = Date.parse(a.startTime);
+        const times = await until(async () => {
+          const visits = await ui.evaluate(
+            `chrome.history.getVisits({url:${JSON.stringify(editionPage)}}).then(v=>v.map(row=>row.visitTime))`,
+          );
+          return (
+            visits.some((time) => time < started) && visits.some((time) => time > started) && visits
+          );
+        }, "catalog visits on both sides of the download");
+        const withHistory = await read("downloads", args);
+        const expected = started - Math.max(...times.filter((time) => time < started));
+        assert.equal(withHistory.history.state, "complete");
+        assert.ok(
+          withHistory.history.visits.some(
+            (row) => row.reason === "host" && row.origin === catalog && row.msBefore === expected,
+          ),
+          JSON.stringify({ history: withHistory.history, expected }),
+        );
+        assert.equal(withHistory.referrer, null);
+        if (browser === "firefox") await ui.toggle("history", false);
+        else await worker.evaluate(() => chrome.storage.local.remove("access.history"));
+        assert.equal((await read("downloads", args)).history.state, "denied");
+        assert.equal(result.finalOrigin, browser === "chrome" ? new URL(site.url).origin : null);
+        assert.equal(JSON.stringify(withHistory).includes("edition="), false);
+        await ui.toggle("downloads", true);
+        const search = await read("search", { query: "download.txt", sources: ["downloads"] });
+        const searchRef = search.items[0].matches[0].id;
+        const selected = await read("downloads", { cmd: "source", searchRef });
+        assert.equal(selected.transfer, result.transfer);
+        assert.equal(selected.finalOrigin, result.finalOrigin);
+        assert.equal(selected.history.state, "skipped");
+        await refuse("downloads", { ...args, searchRef }, "invalid_args");
+        await ui.toggle("downloads", false);
+        await refuse("downloads", { cmd: "source", searchRef }, "needs_permission");
+        assert.equal((await list()).items.length, 2);
+        assert.equal(site.hits("/download.txt"), before);
+        assert.equal(site.hits("/redirect-download.txt"), redirects + 1);
+        const recent = await ui.evaluate(
+          'chrome.downloads.search({orderBy:["-startTime"]}).then(([d])=>({id:d.id,url:d.url,start:d.startTime}))',
+        );
+        assert.equal(recent.url, redirected);
+        assert.equal(recent.start, a.startTime);
+        await ui.evaluate("chrome.downloads.erase({id:" + recent.id + "})");
+        await refuse("downloads", args, "stale_result");
+        assert.equal((await list()).items.length, 1);
+        await ui.toggle("downloadRecords", false);
+        await ui.close();
+        await call(s, "close_session");
       });
     }
 
