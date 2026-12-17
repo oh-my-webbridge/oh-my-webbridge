@@ -2,6 +2,10 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 export type JsonObject = { [key: string]: Json };
 
 export type Args = {
+  folderId?: string;
+  inspectionId?: string;
+  bookmarkId?: string;
+  candidateId?: string;
   marker?: string;
   checks?: string[];
   properties?: string[];
@@ -191,6 +195,7 @@ const selectorOnlyArgs = [...tabTargetArgs, "selector"] as const;
 const zenArgKeys = ["images", "fonts", "css", "javascript"] as const;
 
 export const actionArgKeys: Record<string, readonly string[]> = {
+  local_bookmarks: ["cmd", "folderId", "inspectionId", "bookmarkId", "candidateId"],
   diagnose: ["selector", "checks", "properties", "marker"],
   watch: [
     "cmd",
@@ -451,6 +456,7 @@ function integerIn(value: number | undefined, min: number, max: number): value i
   return Number.isInteger(value) && numberIn(value, min, max);
 }
 export const subcommands = {
+  local_bookmarks: ["prepare", "inspect", "selection", "preview", "apply", "cancel"],
   watch: [
     "preview",
     "add",
@@ -851,6 +857,7 @@ export function validateDiagnostic(args: Args) {
     fail("invalid_args", "properties require styles");
 }
 export const separateBatchActions = [
+  "local_bookmarks",
   "watch",
   "tabs",
   "downloads",

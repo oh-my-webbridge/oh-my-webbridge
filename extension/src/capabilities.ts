@@ -27,6 +27,7 @@ export const unavailable: Record<string, string> = {
 };
 
 const required: Record<string, string[]> = {
+  local_bookmarks: ["cmd"],
   diagnose: ["selector"],
   watch: ["cmd"],
   tabs: ["cmd"],
@@ -181,7 +182,11 @@ export async function capabilities(browser: Browser, args: Args = {}) {
           })),
         )
       : [];
-  const bookmarkAccess = !action || action === "bookmarks" ? await access("bookmarks") : "disabled";
+  const bookmarkAccess =
+    !action || action === "bookmarks" || action === "local_bookmarks"
+      ? await access("bookmarks")
+      : "disabled";
+  const local = bookmarkAccess === "available" ? await access("localFiles") : bookmarkAccess;
   const editing = bookmarkAccess === "available" ? await access("editBookmarks") : bookmarkAccess;
   const spaces = !action || action === "workspace" ? await access("workspaces") : "disabled";
   const watch = !action || action === "watch" ? await access("pageWatch") : "disabled";
@@ -203,6 +208,7 @@ export async function capabilities(browser: Browser, args: Args = {}) {
       ? await chrome.permissions.contains({ origins: ["<all_urls>"] })
       : true;
   function state(name: string) {
+    if (name === "local_bookmarks") return local;
     if (name === "watch") return watch;
     if (name === "tabs") return controls;
     if (name === "downloads") return records;
@@ -265,7 +271,7 @@ export async function capabilities(browser: Browser, args: Args = {}) {
   );
   const fields = firefox && action === "emulate" ? ["data"] : required[action];
   const permissions =
-    action === "bookmarks"
+    action === "bookmarks" || action === "local_bookmarks"
       ? ["bookmarks"]
       : !firefox && action === "upload"
         ? ["file_access"]
@@ -279,7 +285,11 @@ export async function capabilities(browser: Browser, args: Args = {}) {
       ...info,
       ...(search.length ? { sources: search } : {}),
       scope:
-        search.length || action === "bookmarks" || action === "downloads" || action === "watch"
+        search.length ||
+        action === "bookmarks" ||
+        action === "local_bookmarks" ||
+        action === "downloads" ||
+        action === "watch"
           ? "profile"
           : sessionActions.has(action)
             ? "session"
@@ -293,13 +303,15 @@ export async function capabilities(browser: Browser, args: Args = {}) {
         return {
           cmd,
           state:
-            action === "bookmarks" && ["sync_preview", "sync_apply"].includes(cmd)
-              ? sync
-              : action === "bookmarks" && ["apply", "preview"].includes(cmd)
-                ? editing
-                : needsSites && !sites
-                  ? "needs_permission"
-                  : info.state,
+            action === "local_bookmarks" && local === "available" && cmd === "apply"
+              ? editing
+              : action === "bookmarks" && ["sync_preview", "sync_apply"].includes(cmd)
+                ? sync
+                : action === "bookmarks" && ["apply", "preview"].includes(cmd)
+                  ? editing
+                  : needsSites && !sites
+                    ? "needs_permission"
+                    : info.state,
           permissions: needsSites ? ["<all_urls>"] : permissions,
         };
       }),

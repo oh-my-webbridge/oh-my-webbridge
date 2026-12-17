@@ -4,6 +4,7 @@ import { startInbox } from "./inbox.js";
 import { watchWorkspaces, routeWorkspace } from "./workspace.js";
 import { watchAccess, routeWatch } from "./watch.js";
 import { watchBookmarkRecovery } from "./bookmarks.js";
+import { watchFileReviews } from "./local-bookmarks.js";
 import { presetEvent, refreshActivePresets } from "./presets.js";
 import { applyFiltersUpdate, currentFiltersSha256 } from "./filters.js";
 import { debuggerDetached, execute, forgetTab, releasePageClients } from "./actions.js";
@@ -181,6 +182,7 @@ startIndicator();
 startReleaseCheck();
 startActivity(paintChrome);
 watchBookmarkRecovery();
+watchFileReviews();
 void initSessions(releaseInherited).catch((error: Error) =>
   console.error("restore sessions", fault(error).message),
 );

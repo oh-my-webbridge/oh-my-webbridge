@@ -5,9 +5,11 @@ import { bookmarks } from "./bookmarks.js";
 import { inbox } from "./inbox.js";
 import { taskTabs } from "./task-tabs.js";
 import { downloads } from "./downloads.js";
+import { localBookmarks } from "./local-bookmarks.js";
 
 type Handler = (args: Args, generation: string, budget: Budget, name: string) => Promise<object>;
 const handlers = new Map<string, Handler>([
+  ["local_bookmarks", localBookmarks],
   ["tabs", taskTabs],
   ["downloads", downloads],
   ["inbox", inbox],
@@ -27,7 +29,11 @@ export function personalAction(command: Command, budget: Budget): Promise<object
     !args ||
     Array.isArray(args) ||
     typeof args !== "object" ||
-    Object.keys(args).some((k) => !actionArgKeys[command.action]!.includes(k))
+    Object.keys(args).some(
+      (k) =>
+        !(budget.stage === "file_choices" && k === "data") &&
+        !actionArgKeys[command.action]!.includes(k),
+    )
   )
     fail("invalid_args", "unexpected fields for " + command.action);
   budget.check();

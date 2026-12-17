@@ -4,6 +4,7 @@ import { startInbox } from "../inbox.js";
 import { watchWorkspaces, routeWorkspace } from "../workspace.js";
 import { watchAccess, routeWatch } from "../watch.js";
 import { watchBookmarkRecovery } from "../bookmarks.js";
+import { watchFileReviews } from "../local-bookmarks.js";
 import {
   actionFinished,
   actionStarted,
@@ -131,6 +132,7 @@ startIndicator();
 startReleaseCheck();
 startActivity(paintFirefox);
 watchBookmarkRecovery();
+watchFileReviews();
 startInbox();
 watchWorkspaces();
 watchAccess();
