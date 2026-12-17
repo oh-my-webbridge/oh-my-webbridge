@@ -183,6 +183,8 @@ Use the `inspectionId` from `prepare` throughout the review. Choose a file in Se
 
 A same-name match still needs review. `address_verified` means the browser saved the selected address and preserved the bookmark title, folder and position. The file stays closed. If the link points to a page in a PDF, its fragment stays with the new address.
 
+A profile has one active inspection. A successful `prepare` replaces its previous inspection. Changing access settings or browser permissions dismisses the review. Check the permissions and start with `prepare` again.
+
 ## Navigation and tabs
 
 | Action          | Arguments                                                         | Notes                                                                                                                                                                                                                                                             |

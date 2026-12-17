@@ -19,6 +19,11 @@ type Snapshot = {
   cursors: Map<string, number>;
 };
 const snapshots: Snapshot[] = [];
+const accessListeners = new Set<() => void>();
+export function onAccessChange(listener: () => void) {
+  accessListeners.add(listener);
+}
+
 let epoch = 0;
 let listening = false;
 export function accessEpoch(): number {
@@ -26,6 +31,7 @@ export function accessEpoch(): number {
     const clear = () => {
       epoch++;
       snapshots.length = 0;
+      for (const listener of accessListeners) listener();
     };
     chrome.permissions.onRemoved.addListener(clear);
     chrome.permissions.onAdded.addListener(clear);

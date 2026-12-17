@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func TestInspectFiles(t *testing.T) {
@@ -80,5 +81,27 @@ func TestLocalFileURLSegments(t *testing.T) {
 	u := localFileURL(literal)
 	if u == nil || u.Path != "/books/one%2Ftwo #.pdf" || u.String() != literal {
 		t.Fatal("literal percent sequence or fragment changed")
+	}
+}
+
+func TestInspectionExpiry(t *testing.T) {
+	a, b := time.NewTimer(time.Hour), time.NewTimer(time.Hour)
+	defer a.Stop()
+	defer b.Stop()
+	cache := inspectionCache{reports: map[string]inspection{
+		"desk":   {id: "current", timer: a},
+		"travel": {id: "other", timer: b},
+	}}
+	cache.forget("desk", "earlier")
+	if len(cache.reports) != 2 {
+		t.Fatal("a replaced inspection expired the new one")
+	}
+	cache.forget("desk", "")
+	if len(cache.reports) != 1 || cache.reports["travel"].id != "other" || a.Stop() {
+		t.Fatal("preparing a review should retire just the current profile's report and timer")
+	}
+	cache.forget("travel", "other")
+	if len(cache.reports) != 0 || b.Stop() {
+		t.Fatal("finished inspection still cached")
 	}
 }

@@ -1576,7 +1576,7 @@ test(
           const prepare = { cmd: "prepare", folderId };
           await reject(prepare, "needs_permission");
           await ui.toggle("localFiles", true);
-          const choose = async () => {
+          const inspect = async () => {
             const { inspectionId } = await read(prepare);
             const req = { cmd: "inspect", inspectionId };
             await reject(req, "approval_required");
@@ -1596,6 +1596,10 @@ test(
             const item = report.items[0];
             assert.equal(item.status, "missing");
             assert.equal(item.candidates.length, 2);
+            return { inspectionId, item };
+          };
+          const choose = async () => {
+            const { inspectionId, item } = await inspect();
             const ids = {
               inspectionId,
               bookmarkId: item.bookmarkId,
@@ -1626,6 +1630,29 @@ test(
           const third = await choose();
           await ui.click("#file-cancel");
           await reject(third, "stale_preview");
+          // The same profile can replace a report more often than the daemon's
+          // limit on simultaneous inspections across profiles.
+          let prior;
+          for (let i = 0; i < 17; i++) {
+            const { inspectionId } = await inspect();
+            if (prior) await reject({ cmd: "selection", inspectionId: prior }, "stale_preview");
+            prior = inspectionId;
+          }
+          const revoked = await choose();
+          await ui.toggle("localFiles", false);
+          await until(
+            () => ui.evaluate('!document.querySelector("#file-review")'),
+            "withdraw directory review",
+          );
+          await ui.toggle("localFiles", true);
+          await reject(revoked, "stale_preview");
+          assert.equal(await saved(), old);
+          const unavailable = await choose();
+          const offline = source + "-offline";
+          await rename(source, offline);
+          await reject(unavailable, "stale_preview");
+          assert.equal(await saved(), old);
+          await rename(offline, source);
           const last = await choose();
           const result = await read(last);
           assert.equal(result.state, "address_verified");
