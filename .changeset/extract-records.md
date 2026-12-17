@@ -2,6 +2,6 @@
 "oh-my-webbridge": minor
 ---
 
-# Read headings, links and table rows from the selected frame
+# Keep table headers across pages of results
 
-Use `omw call research extract '{"type":"links","selector":"article","limit":20}'` to read links with their section headings. Request the next page with just the returned cursor. The current result stays fixed for up to a minute. Table rows carry their headers and cells that span a page break. ([#134](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/134))
+When `extract` splits a table into pages, each page includes the column headers and any cells that still span its rows. A label from one row group stops at the next group, even when the HTML sets `rowspan="0"`. ([#134](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/134))

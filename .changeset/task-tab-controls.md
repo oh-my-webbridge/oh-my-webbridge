@@ -2,6 +2,6 @@
 "oh-my-webbridge": minor
 ---
 
-# Check task tabs and trace recent downloads
+# Review which task tabs to mute
 
-In Settings, enable task tab controls to inspect activity and exact duplicates with `omw call reading tabs '{"cmd":"inspect"}'`. Review a mute or unmute request before applying it. Enable download records separately to list recent files and check the transfer origin, recorded referrer and optional history matches. ([#133](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/133))
+Review the selected tabs in Settings before muting or unmuting them. If a tab changes address after approval, the extension skips that tab and continues with the others. ([#133](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/133))
