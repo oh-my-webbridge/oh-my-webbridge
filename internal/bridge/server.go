@@ -466,6 +466,8 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if cmd.Action == "bookmarks" {
 		result, err = s.bookmarkCommand(ctx, cmd)
+	} else if cmd.Action == "workspace" {
+		result, err = s.workspaceCommand(ctx, cmd)
 	} else {
 		result, err = s.Hub.CallResolved(ctx, target, cmd)
 	}

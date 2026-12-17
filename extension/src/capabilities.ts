@@ -24,6 +24,7 @@ export const unavailable: Record<string, string> = {
 };
 
 const required: Record<string, string[]> = {
+  workspace: ["cmd"],
   inbox: ["cmd"],
   bookmarks: ["cmd"],
   search: ["sources", "query"],
@@ -96,6 +97,8 @@ const booleans = new Set([
   "compact",
 ]);
 function property(key: string, commands?: string[]) {
+  if (key === "tabIds") return { type: "array", items: { type: "integer" } };
+  if (key === "revision" && commands?.includes("restore")) return { type: "integer" };
   if (key === "cmd" && commands) return { enum: commands };
   if (key === "idle") return { type: ["boolean", "number"] };
   if (["steps", "keep", "close", "files", "sources", "excludeHosts", "edits"].includes(key))
@@ -113,6 +116,7 @@ const internal = new Set([
   "list_targets",
 ]);
 const sessionActions = new Set([
+  "workspace",
   "inbox",
   "navigate",
   "window_new",
@@ -155,6 +159,7 @@ export async function capabilities(browser: Browser, args: Args = {}) {
       : [];
   const bookmarkAccess = !action || action === "bookmarks" ? await access("bookmarks") : "disabled";
   const editing = bookmarkAccess === "available" ? await access("editBookmarks") : bookmarkAccess;
+  const spaces = !action || action === "workspace" ? await access("workspaces") : "disabled";
   const sync = editing === "available" ? await access("syncBookmarks") : editing;
   const suggestions =
     !action || action === "bookmark_suggestions" ? await access("suggestions") : "disabled";
@@ -171,6 +176,7 @@ export async function capabilities(browser: Browser, args: Args = {}) {
       ? await chrome.permissions.contains({ origins: ["<all_urls>"] })
       : true;
   function state(name: string) {
+    if (name === "workspace") return spaces;
     if (name === "bookmarks") return bookmarkAccess;
     if (name === "search" || name === "search_detail") {
       if (search.some((row) => row.state === "available")) return "available";

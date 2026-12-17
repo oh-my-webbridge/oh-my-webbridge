@@ -1,6 +1,7 @@
 import { capabilities } from "../capabilities.js";
 import { personalAction } from "../personal.js";
 import { startInbox } from "../inbox.js";
+import { watchWorkspaces, routeWorkspace } from "../workspace.js";
 import { watchBookmarkRecovery } from "../bookmarks.js";
 import {
   actionFinished,
@@ -88,6 +89,8 @@ function rectOf(value: Json): Rect | undefined {
 // own, so the frame is drawn only for the main frame.
 async function tracked(command: Command, budget: Budget): Promise<object> {
   if (command.action === "capabilities") return capabilities("firefox", command.args);
+  const space = routeWorkspace(command, budget, execute);
+  if (space) return space;
   const personal = personalAction(command, budget);
   if (personal) return personal;
   const args = command.args ?? {};
@@ -126,6 +129,7 @@ startReleaseCheck();
 startActivity(paintFirefox);
 watchBookmarkRecovery();
 startInbox();
+watchWorkspaces();
 startBridge({
   hello,
   execute: tracked,

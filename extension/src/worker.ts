@@ -1,6 +1,7 @@
 import { capabilities } from "./capabilities.js";
 import { personalAction } from "./personal.js";
 import { startInbox } from "./inbox.js";
+import { watchWorkspaces, routeWorkspace } from "./workspace.js";
 import { watchBookmarkRecovery } from "./bookmarks.js";
 import { presetEvent, refreshActivePresets } from "./presets.js";
 import { applyFiltersUpdate, currentFiltersSha256 } from "./filters.js";
@@ -130,6 +131,8 @@ const measure =
 // Runs a command with the activity layer following it on the session's tab.
 async function tracked(command: Command, budget: Budget): Promise<object> {
   if (command.action === "capabilities") return capabilities("chrome", command.args);
+  const space = routeWorkspace(command, budget, execute);
+  if (space) return space;
   const personal = personalAction(command, budget);
   if (personal) return personal;
   const args = command.args ?? {};
@@ -179,6 +182,7 @@ void initSessions(releaseInherited).catch((error: Error) =>
   console.error("restore sessions", fault(error).message),
 );
 startInbox();
+watchWorkspaces();
 // Page CDP clients reach their tabs through one daemon connection only.
 startBridge({
   hello,

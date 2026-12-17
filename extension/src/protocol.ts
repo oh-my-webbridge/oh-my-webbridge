@@ -13,7 +13,9 @@ export type Args = {
   peerProfile?: string;
   peerFolderId?: string;
   pairId?: string;
-  revision?: string;
+  revision?: string | number;
+  tabIds?: number[];
+  planId?: string;
   decisions?: Record<string, "first" | "second">;
   edits?: {
     op: "create" | "rename" | "update" | "move" | "remove";
@@ -138,6 +140,7 @@ export type Request = {
 // signal aborts when the request reaches its deadline or is cancelled. deadline
 // is the request deadline in epoch milliseconds.
 export type Budget = {
+  tabCreated?: (tabId: number) => Promise<void>;
   signal: AbortSignal;
   check: () => void;
   deadline: number;
@@ -174,6 +177,7 @@ const selectorOnlyArgs = [...tabTargetArgs, "selector"] as const;
 const zenArgKeys = ["images", "fonts", "css", "javascript"] as const;
 
 export const actionArgKeys: Record<string, readonly string[]> = {
+  workspace: ["cmd", "id", "name", "revision", "tabIds", "previewId", "planId", "offset"],
   inbox: ["cmd", "id", "limit"],
   bookmarks: [
     "cmd",
@@ -416,6 +420,7 @@ function integerIn(value: number | undefined, min: number, max: number): value i
   return Number.isInteger(value) && numberIn(value, min, max);
 }
 export const subcommands = {
+  workspace: ["list", "preview", "save", "plan", "restore", "status", "delete_preview", "delete"],
   inbox: ["list", "status", "get", "ack"],
   bookmarks: [
     "roots",
@@ -720,6 +725,7 @@ export function idleWindow(idle: Args["idle"]): number | undefined {
   return idle;
 }
 export const separateBatchActions = [
+  "workspace",
   "inbox",
   "bookmarks",
   "search",
