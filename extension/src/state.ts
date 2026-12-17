@@ -2,6 +2,7 @@ import type { Preset } from "./presets.js";
 import { expired, fail, type Args, type Budget } from "./protocol.js";
 
 export type Session = {
+  generation?: string;
   tabs: number[];
   borrowed: number[];
   current?: number;
@@ -42,6 +43,33 @@ async function ready(): Promise<void> {
 export async function sessionNames(): Promise<string[]> {
   await ready();
   return [...sessions.keys()];
+}
+
+// Older sessions acquire their generation on the first paired command.
+export function sessionGenerations(names: string[]): Record<string, string> {
+  return Object.fromEntries(
+    names.flatMap((name) => {
+      const generation = sessions.get(name)?.generation;
+      return generation ? [[name, generation]] : [];
+    }),
+  );
+}
+
+const retired = new Set<string>();
+export function checkGeneration(name: string, generation: string): void {
+  const live = sessions.get(name)?.generation;
+  if (retired.has(generation) || (live && live !== generation))
+    fail("stale_session", "session generation changed");
+}
+
+export async function bindGeneration(name: string, generation: string): Promise<void> {
+  checkGeneration(name, generation);
+  const session = await getSession(name);
+  checkGeneration(name, generation);
+  if (session.generation === undefined) {
+    session.generation = generation;
+    await persist();
+  }
 }
 
 // The daemon opens a cdp-<id> session for each page CDP client
@@ -130,6 +158,11 @@ export function claim(name: string, s: Session, tabId: number, borrowed: boolean
   s.current = tabId;
 }
 export async function release(name: string): Promise<void> {
+  const generation = sessions.get(name)?.generation;
+  if (generation) {
+    retired.add(generation);
+    if (retired.size > 256) retired.delete(retired.values().next().value!);
+  }
   sessions.delete(name);
   await persist();
 }

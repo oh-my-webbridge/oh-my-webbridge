@@ -7,8 +7,13 @@ import type { Args, Browser, Json, Fault } from "../extension/src/protocol.js";
 // `browser` sends every command to that browser's extension. Without it the
 // daemon routes by the session's binding, then the only connected browser,
 // then Chrome.
-export async function connect(session: string, options: { browser?: Browser } = {}) {
-  const { browser } = options;
+export async function connect(
+  session: string,
+  options: { browser?: Browser; profile?: string } = {},
+) {
+  const { browser, profile } = options;
+  if (profile !== undefined && (!profile || browser !== undefined))
+    throw new Error("select a browser or a profile");
   if (browser !== undefined && browser !== "chrome" && browser !== "firefox")
     throw new Error(`unsupported browser: ${String(browser)}`);
   const dir =
@@ -42,6 +47,7 @@ export async function connect(session: string, options: { browser?: Browser } = 
         args,
         timeoutMs,
         browser,
+        profile,
       }),
       signal: options.signal
         ? AbortSignal.any([options.signal, AbortSignal.timeout(timeoutMs + 5000)])
@@ -64,6 +70,7 @@ export async function connect(session: string, options: { browser?: Browser } = 
   return {
     session,
     browser,
+    profile,
     call,
     capabilities: (action?: string) => call("capabilities", action === undefined ? {} : { action }),
     navigate: (url: string, newTab = false) =>

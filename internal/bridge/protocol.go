@@ -11,10 +11,13 @@ const MaxMessage = 32 << 20
 const MaxArtifact = 100 << 20
 
 type Command struct {
-	ID        string          `json:"id,omitempty"`
-	Action    string          `json:"action"`
-	Session   string          `json:"session"`
-	Browser   string          `json:"browser,omitempty"`
+	ID        string `json:"id,omitempty"`
+	Action    string `json:"action"`
+	Session   string `json:"session"`
+	Browser   string `json:"browser,omitempty"`
+	Profile   string `json:"profile,omitempty"`
+	target    *link
+	expected  string
 	Args      json.RawMessage `json:"args,omitempty"`
 	TimeoutMS int             `json:"timeoutMs,omitempty"`
 }
@@ -41,14 +44,16 @@ type Packet struct {
 	Data      string          `json:"data,omitempty"`
 	MIME      string          `json:"mimeType,omitempty"`
 	// hello and filter hot-reload fields
-	Browser          string   `json:"browser,omitempty"`
-	BrowserVersion   string   `json:"browserVersion,omitempty"`
-	ExtensionVersion string   `json:"extensionVersion,omitempty"`
-	Discovery        int      `json:"discovery,omitempty"`
-	DaemonVersion    string   `json:"daemonVersion,omitempty"`
-	Sessions         []string `json:"sessions,omitempty"`
-	FiltersSHA256    string   `json:"filtersSha256,omitempty"`
-	Adblock          *bool    `json:"adblock,omitempty"`
+	Browser          string            `json:"browser,omitempty"`
+	BrowserVersion   string            `json:"browserVersion,omitempty"`
+	ExtensionVersion string            `json:"extensionVersion,omitempty"`
+	Discovery        int               `json:"discovery,omitempty"`
+	DaemonVersion    string            `json:"daemonVersion,omitempty"`
+	Sessions         []string          `json:"sessions,omitempty"`
+	Generations      map[string]string `json:"generations,omitempty"`
+	Generation       string            `json:"generation,omitempty"`
+	FiltersSHA256    string            `json:"filtersSha256,omitempty"`
+	Adblock          *bool             `json:"adblock,omitempty"`
 	// Channel in the daemon's hello on an unencrypted connection is the
 	// channel version it accepts; the extension then reconnects encrypted and
 	// enrolls a key in the handshake.

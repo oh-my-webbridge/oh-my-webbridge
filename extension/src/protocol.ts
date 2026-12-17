@@ -95,7 +95,13 @@ export type Hello = {
   adblock?: boolean;
 };
 export type Command = { action: string; session: string; args?: Args; timeoutMs?: number };
-export type Request = { type: "request"; id: string; command: Command; deadline: number };
+export type Request = {
+  type: "request";
+  id: string;
+  command: Command;
+  deadline: number;
+  generation?: string;
+};
 // signal aborts when the request reaches its deadline or is cancelled. deadline
 // is the request deadline in epoch milliseconds.
 export type Budget = { signal: AbortSignal; check: () => void; deadline: number };

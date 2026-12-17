@@ -53,9 +53,12 @@ omw status | doctor             authenticated diagnostics, one line per browser 
 omw pair                        show a one-time code that pairs a browser extension
 omw connection                  print the private token, the key fingerprints and
                                 the encryption of each extension connection
-omw call [--browser chrome|firefox] [--timeout-ms N] SESSION ACTION [JSON|-]
+omw profiles list               list paired browser profiles
+omw profiles rename ID ALIAS    set a local profile name
+omw profiles bind ID SESSION    resolve an old browser-only session
+omw call [--browser BROWSER | --profile ALIAS] [--timeout-ms N] SESSION ACTION [JSON|-]
                                 run one action (read JSON from stdin with -)
-omw capabilities --browser chrome|firefox [ACTION]
+omw capabilities (--browser BROWSER | --profile ALIAS) [ACTION]
                                 inspect a browser before starting a session
 omw service install             start the daemon at login (launchd, systemd or the
                                 Windows Run key) and start it now
@@ -156,20 +159,37 @@ instead, or OMW_UPDATE=off to stop checking.`)
 		return request(c, "POST", "/shutdown", nil)
 	case "start":
 		return start(c)
+	case "profiles":
+		if len(args) == 2 && args[1] == "list" {
+			return request(c, "GET", "/profiles", nil)
+		}
+		if len(args) == 4 && (args[1] == "rename" || args[1] == "bind") {
+			field := "alias"
+			if args[1] == "bind" {
+				field = "session"
+			}
+			body, err := json.Marshal(map[string]string{"id": args[2], field: args[3]})
+			if err != nil {
+				return err
+			}
+			return request(c, "POST", "/profiles", body)
+		}
+		return errors.New("usage: omw profiles list | rename ID ALIAS | bind ID SESSION")
 	case "capabilities":
 		flags := flag.NewFlagSet("capabilities", flag.ContinueOnError)
+		profile := flags.String("profile", "", "profile alias or ID")
 		browser := flags.String("browser", "", "chrome or firefox")
 		if err := flags.Parse(args[1:]); err != nil {
 			return err
 		}
-		if (*browser != bridge.Chrome && *browser != bridge.Firefox) || flags.NArg() > 1 {
-			return errors.New("usage: omw capabilities --browser chrome|firefox [ACTION]")
+		if (*profile == "" && *browser != bridge.Chrome && *browser != bridge.Firefox) || (*profile != "" && *browser != "") || flags.NArg() > 1 {
+			return errors.New("usage: omw capabilities (--browser chrome|firefox | --profile ALIAS) [ACTION]")
 		}
 		query := map[string]string{}
 		if flags.NArg() == 1 {
 			query["action"] = flags.Arg(0)
 		}
-		body, err := json.Marshal(map[string]any{"browser": *browser, "action": "capabilities", "args": query})
+		body, err := json.Marshal(map[string]any{"browser": *browser, "profile": *profile, "action": "capabilities", "args": query})
 		if err != nil {
 			return err
 		}
@@ -250,7 +270,7 @@ func parseServe(args []string) (serveOptions, error) {
 	return options, nil
 }
 
-const callUsage = "usage: omw call [--browser chrome|firefox] [--timeout-ms N] SESSION ACTION [JSON|-]"
+const callUsage = "usage: omw call [--browser chrome|firefox | --profile ALIAS] [--timeout-ms N] SESSION ACTION [JSON|-]"
 
 // callCommand builds the command that omw call sends. Flags come before the
 // session; "--" ends them, for a session name that starts with "-". Without
@@ -259,12 +279,16 @@ func callCommand(args []string, stdin io.Reader) (bridge.Command, error) {
 	flags := flag.NewFlagSet("call", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	browser := flags.String("browser", "", "")
+	profile := flags.String("profile", "", "")
 	timeout := flags.Int("timeout-ms", 0, "")
 	if err := flags.Parse(args); err != nil {
 		return bridge.Command{}, fmt.Errorf("%w; %s", err, callUsage)
 	}
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if set["profile"] && (set["browser"] || *profile == "") {
+		return bridge.Command{}, errors.New(callUsage)
+	}
 	if set["browser"] && *browser != bridge.Chrome && *browser != bridge.Firefox {
 		return bridge.Command{}, errors.New("--browser must be chrome or firefox")
 	}
@@ -289,7 +313,7 @@ func callCommand(args []string, stdin io.Reader) (bridge.Command, error) {
 	if !json.Valid(raw) || len(bytes.TrimSpace(raw)) == 0 || bytes.TrimSpace(raw)[0] != '{' {
 		return bridge.Command{}, errors.New("args must be a JSON object")
 	}
-	return bridge.Command{Session: rest[0], Action: rest[1], Browser: *browser, Args: raw, TimeoutMS: *timeout}, nil
+	return bridge.Command{Session: rest[0], Action: rest[1], Browser: *browser, Profile: *profile, Args: raw, TimeoutMS: *timeout}, nil
 }
 
 func clientRequest(c config.Config, method, path string, body []byte) (*http.Response, error) {

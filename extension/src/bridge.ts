@@ -8,7 +8,7 @@ import {
   type Hello,
   type Request,
 } from "./protocol.js";
-import { pageClient } from "./state.js";
+import { bindGeneration, checkGeneration, sessionGenerations, pageClient } from "./state.js";
 import {
   channelSubprotocol,
   channelVersion,
@@ -234,6 +234,14 @@ async function closed(opened: boolean): Promise<void> {
 }
 function enqueue(request: Request, connection: WebSocket, execute: Bridge["execute"]): void {
   const name = request.command.session;
+  if (request.generation) {
+    try {
+      checkGeneration(name, request.generation);
+    } catch (error) {
+      respond(connection, request.id, { error: fault(error as Error) });
+      return;
+    }
+  }
   // CDP is multiplexed: Fetch continuations and debugger commands must run
   // while another protocol command awaits a response on the same target.
   // Control commands run outside the session queue and may use 16 slots beyond
@@ -284,6 +292,10 @@ function enqueue(request: Request, connection: WebSocket, execute: Bridge["execu
       if (abort.signal.aborted)
         expired(`${String(abort.signal.reason)} before the command started`);
       check();
+      if (request.generation) {
+        await bindGeneration(name, request.generation);
+        check();
+      }
       const result = await execute(request.command, {
         signal: abort.signal,
         check,
@@ -401,7 +413,10 @@ async function connect(): Promise<void> {
         fingerprint(secured.daemonKey),
       ]);
       channelStatus = { encrypted: true, extensionKey, daemonKey };
-      emit({ ...greeting, ...workerInfo }, connection);
+      emit(
+        { ...greeting, ...workerInfo, generations: sessionGenerations(greeting.sessions) },
+        connection,
+      );
     };
     // The daemon's sealed hello confirms that it recorded the enrolled key,
     // which pins later connections to omw.v2.

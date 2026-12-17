@@ -133,6 +133,8 @@ func originBrowser(origin string) string {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", s.status)
+	mux.HandleFunc("GET /profiles", s.profiles)
+	mux.HandleFunc("POST /profiles", s.profiles)
 	mux.HandleFunc("GET /ping", s.ping)
 	mux.HandleFunc("POST /pair", s.pair)
 	mux.HandleFunc("POST /pairing", s.startPairing)
@@ -369,8 +371,8 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	discovery := cmd.Action == "capabilities"
-	if discovery && (cmd.Session != "" || cmd.Browser == "") {
-		jsonOut(w, 400, Reply{Error: &Fault{"invalid_request", "capabilities requires a browser and no session"}})
+	if discovery && (cmd.Session != "" || (cmd.Browser == "" && cmd.Profile == "")) {
+		jsonOut(w, 400, Reply{Error: &Fault{"invalid_request", "capabilities requires a browser or profile and no session"}})
 		return
 	}
 	if (!discovery && !validSession(cmd.Session)) || cmd.Action == "" {
@@ -418,7 +420,7 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 	// upload contents are inlined for it. CallResolved sends it only to that
 	// browser, so a route change before dispatch neither uses the other
 	// browser's slot nor delivers Firefox upload contents to Chrome.
-	target, err := s.Hub.Resolve(cmd.Session, cmd.Browser)
+	target, err := s.Hub.pin(&cmd)
 	if err != nil {
 		replyError(w, cmd.ID, err)
 		return
@@ -488,7 +490,7 @@ func statusOf(code string) int {
 		return 408
 	case "invalid_request", "invalid_args":
 		return 400
-	case "stale_ref", "tab_busy", "ambiguous_tab", "session_browser":
+	case "stale_ref", "tab_busy", "ambiguous_tab", "session_browser", "session_profile", "ambiguous_profile", "stale_session":
 		return 409
 	case "unsupported":
 		return 501
@@ -506,7 +508,7 @@ func (s *Server) extension(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "extension origin required", 403)
 		return
 	}
-	if s.Hub.ConnectedTo(browser) {
+	if s.Hub.ConnectedTo(browser) && s.Channel == nil {
 		http.Error(w, "a "+browser+" browser is already connected", 409)
 		return
 	}
@@ -567,7 +569,11 @@ func (s *Server) extension(w http.ResponseWriter, r *http.Request) {
 	if seal == nil && s.Channel != nil {
 		offer = ChannelVersion
 	}
-	if err = s.Hub.Attach(ctx, c, browser, hello, seal, offer); err != nil {
+	var enrolled []string
+	if seal != nil {
+		enrolled = s.Channel.Fingerprints()[browser]
+	}
+	if err = s.Hub.Attach(ctx, c, browser, hello, seal, offer, enrolled); err != nil {
 		var violation *channelViolation
 		switch e := fault(err); {
 		case e.Code == "browser_busy":
@@ -626,7 +632,7 @@ func (v *channelViolation) Error() string { return v.reason }
 // browserVersion of up to 128 bytes. 4 KiB covers the other fields and their
 // names. The extensions encode the hello with JSON.stringify, which leaves
 // these characters unescaped.
-const maxHello = MaxSessions*(96*utf8.UTFMax+3) + 128 + 4<<10
+const maxHello = MaxSessions*(2*96*utf8.UTFMax+36) + 128 + 4<<10
 
 // checkHello validates the extension's hello against its Origin. Extensions
 // without a browser field are Chrome extensions from before Firefox support.
@@ -693,6 +699,14 @@ func checkHello(hello Packet, browser string) string {
 	if len(hello.Sessions) > MaxSessions {
 		return "hello lists more than 128 sessions"
 	}
+	if len(hello.Generations) > len(hello.Sessions) {
+		return "too many generations"
+	}
+	for name, generation := range hello.Generations {
+		if !slices.Contains(hello.Sessions, name) || !opaqueID.MatchString(generation) {
+			return "invalid session generation"
+		}
+	}
 	for _, name := range hello.Sessions {
 		if !validSession(name) {
 			return "hello lists an invalid session name"
@@ -740,7 +754,7 @@ func (s *Server) saveArtifact(ctx context.Context, browser string, cmd Command, 
 			cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			raw, _ := json.Marshal(map[string]string{"handle": artifact.Stream})
-			_, _ = s.Hub.Cleanup(cleanup, browser, Command{Action: "artifact_close", Session: cmd.Session, Args: raw})
+			_, _ = s.Hub.Cleanup(cleanup, browser, Command{Action: "artifact_close", Session: cmd.Session, Args: raw, target: cmd.target})
 		}()
 	}
 	target, err := artifactPath(cmd.Args)
@@ -779,7 +793,7 @@ func (s *Server) saveArtifact(ctx context.Context, browser string, cmd Command, 
 	if artifact.Stream != "" {
 		for {
 			raw, _ := json.Marshal(map[string]string{"handle": artifact.Stream})
-			r, err := s.Hub.CallResolved(ctx, browser, Command{Action: "artifact_read", Session: cmd.Session, Browser: cmd.Browser, Args: raw})
+			r, err := s.Hub.CallResolved(ctx, browser, Command{Action: "artifact_read", Session: cmd.Session, Browser: cmd.Browser, Args: raw, target: cmd.target, Profile: cmd.Profile})
 			if err != nil {
 				return nil, err
 			}
