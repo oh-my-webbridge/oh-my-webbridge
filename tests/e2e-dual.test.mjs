@@ -1506,6 +1506,17 @@ test(
                 row.layout.samples.every((p) => p.hit === "i" && !p.within),
             );
           assert.ok(!JSON.stringify(row).includes("Order"));
+          const box = await read("diagnose", { selector: "#shell", marker: "#shell" });
+          assert.equal(box.layout.hidden, false);
+          assert.equal(box.layout.visibleFraction, 1);
+          assert.equal(box.layout.samples.length, 3);
+          assert.ok(box.layout.samples.every((point) => point.within && point.hit === "div"));
+          assert.equal(box.ready, false);
+          assert.equal(box.markerKey, null);
+          assert.equal(compareDiagnostics(box, box).reason, "marker_missing");
+          const inside = await read("diagnose", { selector: "#inside" });
+          assert.equal(inside.layout.hidden, true);
+          assert.deepEqual(inside.layout.samples, []);
           const field = await read("diagnose", { selector: "input" });
           assert.equal(field.accessibility.hasName, false);
           assert.equal(compareDiagnostics(field, field).reason, "marker_missing");

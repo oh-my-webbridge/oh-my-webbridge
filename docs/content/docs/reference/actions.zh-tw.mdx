@@ -155,6 +155,18 @@ omw call reading watch '{"cmd":"pause","id":"WATCH_ID"}'
 
 每份設定檔最多可儲存十個追蹤項目。每個項目有效七天，檢查間隔至少 15 分鐘。呼叫 `list` 可查看暫停原因。若 `cleanupPending` 為 `true`，請等暫時開啟的分頁關閉後再呼叫 `resume`。變更目標或失去權限後需要重新確認。呼叫 `remove` 可刪除追蹤項目與記錄。
 
+## 檢查元素是否被裁切或遮住 [#inspect-a-clipped-or-covered-element]
+
+選取框架後，用 CSS 選擇器指定其中一個元素。若要比對兩次結果，請用 `marker` 指定能辨識該筆記錄的可見元素，例如訂單標題。
+
+```sh
+omw call layout diagnose '{"selector":"#buy","marker":"h1","checks":["layout","styles","accessibility"]}'
+```
+
+`viewportFraction` 表示元素的外框有多少位於框架的可見範圍內。`visibleFraction` 另計入元素的可見狀態與上層元素的裁切範圍。`clippedBy` 列出造成裁切的上層元素。`samples` 會列出各取樣點命中的元素標籤。若 `within` 為 `false`，該點就沒有命中目標或其子元素。透明的遮罩也可能接收到點擊。
+
+SDK 的 `compareDiagnostics` 會核對頁面網址、兩個選擇器、標記文字與語系。若標記被隱藏，會回傳 `marker_missing`。回應只包含識別資料的雜湊值，省略標記文字。
+
 ## 導覽與分頁 [#navigation-and-tabs]
 
 | 動作            | 引數                                                            | 備註                                                                                                                                                                                                      |

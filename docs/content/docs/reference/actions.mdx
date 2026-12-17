@@ -155,6 +155,18 @@ The first successful scheduled visit sets revision 1. Only changes inside the ta
 
 Each profile holds up to ten watches. A schedule lasts seven days and requires at least 15 minutes between visits. Use `list` to check the reason for a pause. If `cleanupPending` is true, wait for the temporary tab to close before calling `resume`. A changed target or lost permission requires a fresh review. Use `remove` to delete the watch and its records.
 
+## Inspect a clipped or covered element
+
+Select a frame, then use a CSS selector that matches one element in it. For comparisons, choose a visible `marker` that identifies the record, such as the heading of an order.
+
+```sh
+omw call layout diagnose '{"selector":"#buy","marker":"h1","checks":["layout","styles","accessibility"]}'
+```
+
+`viewportFraction` measures how much of the bounding rectangle is inside the frame viewport. `visibleFraction` also accounts for visibility and clipping by ancestors. Check `clippedBy` for the affected ancestors. Each point in `samples` reports the hit element’s tag. If `within` is false, the target and its descendants missed that point. Even a transparent overlay can receive the hit.
+
+`compareDiagnostics` in the SDK checks the page URL, both selectors, the marker text and the locale. A hidden marker yields `marker_missing`. The response includes a digest of the marker identity and omits the text.
+
 ## Navigation and tabs
 
 | Action          | Arguments                                                         | Notes                                                                                                                                                                                                                                                             |

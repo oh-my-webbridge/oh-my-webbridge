@@ -142,7 +142,18 @@ export async function startSite() {
       );
     if (path === "/layout")
       return html(
-        `<!doctype html><html lang="en"><style>section{width:200px;height:48px;overflow:hidden;position:relative}button {display:inline-block;width:100px;height:36px;} i{position:absolute;inset:0;opacity:0}@media(max-width:500px){button{margin-left:240px}}</style><h1>Order A</h1><section><button id="buy">Pay</button><i></i></section><input><script>if(frameElement.id==="other")document.querySelector("h1").textContent="Order B"</script></html>`,
+        `<!doctype html><html lang="en"><style>
+        section{width:200px;height:48px;overflow:hidden;position:relative}
+        button{display:inline-block;width:100px;height:36px}
+        i{position:absolute;inset:0;opacity:0}
+        @media(max-width:500px){button{margin-left:240px}}
+        #shell,#glass{position:fixed;right:12px;top:6px;width:90px;height:25px}
+        #shell{content-visibility:hidden;background:gray}
+        #glass{pointer-events:none}
+        </style><h1>Order A</h1>
+        <section><button id="buy">Pay</button><i></i></section><input>
+        <div id="shell"><span id="inside">Order C</span></div><div id="glass"></div>
+        <script>if(frameElement.id==="other")document.querySelector("h1").textContent="Order B"</script></html>`,
       );
     if (path === "/notices") {
       const send = () =>
