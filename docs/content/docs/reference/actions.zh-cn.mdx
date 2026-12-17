@@ -52,6 +52,19 @@ description: 命令端点、每个浏览器动作、选择器语法与错误码�
 
 页面动作在会话目前的标签页中运行。传入 `tabId`（或 `tab`），即可操作该会话持有的另一个标签页，而不必切换过去。
 
+## 搜索浏览器记录 [#search-browser-records]
+
+在所选个人资料的扩展程序设置中，逐一打开要查找的来源。`search` 支持 `tabs`、`bookmarks`、`history` 与 `downloads`，Chrome 另支持 `reading_list`。
+
+```sh
+omw call reading search '{"query":"orchards","sources":["bookmarks","tabs","history"],"limit":10}'
+omw call reading bookmark_suggestions '{"days":7,"minDays":3}'
+```
+
+用 `host` 指定完整主机名称。历史记录默认涵盖最近 7 天，最多 90 天。`start` 和 `end` 须为以 `Z` 结尾的 UTC 时间。只计入从 `start` 起至 `end` 之前的造访。若 `partial` 为真，可从 `sources` 查看各来源的状态。要读取下一页，请在 60 秒内将 `cursor` 设为 `nextCursor` 的值，保留其他参数再发送。
+
+相同网址会合并为一笔结果。缩短的网址会省略 `?` 或 `#` 起的内容。调用 `search_detail` 时，传入该笔记录的 `source`，并将 `id` 填入 `searchRef`，即可重新核对记录。书签建议需要历史记录与书签的访问权。计算造访天数时以当地日期为准，略过今天和已收藏的网址。
+
 ## 导航与标签页 [#navigation-and-tabs]
 
 | 动作            | 参数                                                          | 备注                                                                                                                                                                                                        |

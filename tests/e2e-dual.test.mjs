@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -49,7 +49,19 @@ test(
       );
 
     const profile = join(dir, "chrome");
-    const launch = (dir) =>
+    // Headless Chrome cannot confirm the native optional permission prompt.
+    // Grant access in a disposable copy. Each OMW source still starts disabled.
+    const granted = join(dir, "test-extension");
+    await cp(resolve("dist/extension"), granted, { recursive: true });
+    const manifestFile = join(granted, "manifest.json");
+    const manifest = JSON.parse(await readFile(manifestFile, "utf8"));
+    for (const name of ["history", "readingList"]) {
+      assert.ok(manifest.optional_permissions.includes(name));
+      manifest.optional_permissions = manifest.optional_permissions.filter((p) => p !== name);
+      manifest.permissions.push(name);
+    }
+    await writeFile(manifestFile, JSON.stringify(manifest));
+    const launch = (dir, extension = resolve("dist/extension")) =>
       chromium.launchPersistentContext(dir, {
         executablePath: chromeBin,
         headless: true,
@@ -58,11 +70,11 @@ test(
           "--no-sandbox",
           "--no-proxy-server",
           ...(process.platform === "darwin" ? ["--disable-gpu"] : []),
-          `--disable-extensions-except=${resolve("dist/extension")}`,
-          `--load-extension=${resolve("dist/extension")}`,
+          `--disable-extensions-except=${extension}`,
+          `--load-extension=${extension}`,
         ],
       });
-    const context = await launch(profile);
+    const context = await launch(profile, granted);
     cleanup.push(async () => {
       await Promise.race([
         context.close().catch((error) => t.diagnostic(`close test Chrome: ${String(error)}`)),
@@ -446,6 +458,49 @@ test(
         await call(session, "close_session");
         await toggle(browser, "tabs", false);
       }
+      for (const source of ["history", "reading_list"]) await toggle("chrome", source, true);
+      const chapter = site.url + "chapter";
+      const start = new Date(Date.now() - 1000).toISOString();
+      await worker.evaluate(async (url) => {
+        await chrome.history.addUrl({ url });
+        await chrome.readingList.addEntry({ url, title: "Chapter", hasBeenRead: false });
+      }, chapter);
+      const end = new Date(Date.now() + 1).toISOString();
+      await until(() => Date.now() > Date.parse(end), "next visit after the interval");
+      await worker.evaluate((url) => chrome.history.addUrl({ url }), chapter);
+      const visits = await worker.evaluate((url) => chrome.history.getVisits({ url }), chapter);
+      assert.ok(visits.some((v) => v.visitTime > Date.parse(end)));
+      const firstVisit = await call(
+        "chapters",
+        "search",
+        { query: "chapter", sources: ["history"], start, end },
+        "chrome",
+      );
+      assert.deepEqual(
+        firstVisit.items.map((item) => item.url),
+        [chapter],
+      );
+      const grouped = await call("chapters", "search", {
+        query: "chapter",
+        sources: ["history", "reading_list"],
+      });
+      assert.equal(grouped.items.length, 1);
+      const matches = grouped.items[0].matches;
+      assert.deepEqual(matches.map((m) => m.source).sort(), ["history", "reading_list"]);
+      assert.equal(matches.find((m) => m.source === "reading_list").read, false);
+      await worker.evaluate(() =>
+        chrome.storage.local.remove(["access.history", "access.reading_list"]),
+      );
+      assert.equal(
+        (
+          await command("chapters", "search_detail", {
+            source: "history",
+            searchRef: firstVisit.items[0].matches[0].id,
+          })
+        ).error.code,
+        "stale_result",
+      );
+      await call("chapters", "close_session");
       for (const source of ["history", "bookmarks", "suggestions"])
         await toggle("firefox", source, true);
       const guide = site.url + "guide";
@@ -472,6 +527,30 @@ test(
         "firefox",
       );
       assert.equal(books.items[0].url, saved);
+      const daysAgo = (days, hour = 0) => {
+        const date = new Date();
+        date.setHours(hour, 0, 0, 0);
+        date.setDate(date.getDate() - days);
+        return date.toISOString();
+      };
+      const period = {
+        query: "guide",
+        sources: ["history"],
+        start: daysAgo(6),
+        end: daysAgo(4),
+      };
+      const visit = await call("suggest", "search", period);
+      assert.equal(visit.sources.history, "complete");
+      assert.deepEqual(
+        visit.items.map((item) => item.url),
+        [guide],
+      );
+      const earlier = await call("suggest", "search", {
+        ...period,
+        start: daysAgo(9),
+        end: daysAgo(6, 12),
+      });
+      assert.deepEqual(earlier.items, []);
       const prefs = { days: 7, minDays: 3, limit: 10 };
       const suggestions = await call("suggest", "bookmark_suggestions", prefs);
       const excluded = await call("suggest", "bookmark_suggestions", {

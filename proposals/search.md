@@ -104,6 +104,12 @@ Use a seven-day sample with a three-day minimum. Give the dashboard 80 visits on
 
 Give each suggestion a reference valid for 60 seconds in the originating session. After the user chooses a folder, pass the selected reference to [bookmark review](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/130). Recheck both grants, the exact address and bookmark coverage. If another window already saved the page, omit that edit. Dismissing a suggestion leaves history and bookmarks unchanged.
 
+## Visit timestamps
+
+A reader visits a guide on Monday and again on Friday. A search for Monday must still return the guide. Firefox Places [filters individual visits](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/toolkit/components/places/nsNavHistory.cpp#L2019-L2031) but [selects the page’s last visit](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/toolkit/components/places/nsNavHistory.cpp#L875-L889). Chromium’s [history backend](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/components/history/core/browser/history_backend.cc#L3050-L3068) attaches each matching visit to the URL row. Both the [Chromium adapter](https://github.com/chromium/chromium/blob/98a2592026af8d673b9fa83b626ac68bdf4ae78a/chrome/browser/extensions/api/history/history_api.cc#L71-L90) and the [Firefox adapter](https://github.com/mozilla-firefox/firefox/blob/58fed86b1b6864ad71b83c910a879d6f1a6b678b/browser/components/extensions/parent/ext-history.js#L47-L69) expose separate timestamps for the URL and its visits.
+
+Use the URL timestamp when it falls inside the requested interval. Otherwise inspect the visits for that URL and rank it by the latest visit at or after `start` and before `end`. Stop inspecting visits after 5,000 records across the search and report `limited` if any remain. The [dual-browser test](../tests/e2e-dual.test.mjs) revisits an address after the interval and checks that an earlier search still finds it.
+
 ## Implementation checks
 
 Start with bookmarks and tabs, then add history, downloads and the reading list independently. Test the same fixture in both browsers with separate grants. Cover matching titles across two windows, duplicate URLs, two addresses differing only by fragment, a download with a private path and an unavailable source. Revoke a grant during paging and check that cached rows become inaccessible. Verify that a search leaves the focused window, session tab set and every source record unchanged.
