@@ -48,6 +48,7 @@ export type Receipt = {
 export type Recovery = { id: string; expires: number; records: Entry[] };
 let pending: Plan | undefined;
 let busy = false;
+let recoverySweep: ReturnType<typeof history> | undefined;
 
 // The other profile may have cancelled the preview while this one was offline.
 // Keep local edits and recovery receipts independent of the connection.
@@ -102,12 +103,12 @@ async function history() {
 
 export function watchBookmarkRecovery() {
   const sweep = async () => {
-    if (busy) return;
-    busy = true;
+    if (busy || recoverySweep) return;
+    recoverySweep = history();
     try {
-      await history();
+      await recoverySweep;
     } finally {
-      busy = false;
+      recoverySweep = undefined;
     }
   };
   chrome.alarms.onAlarm.addListener(({ name }) => {
@@ -320,6 +321,12 @@ export async function bookmarks(args: Args, generation: string, budget: Budget) 
   if (busy) fail("busy", "another bookmark operation is running");
   busy = true;
   try {
+    // A cleanup can write the same receipts as a foreground command. Wait
+    // for that write before reading them, while keeping other commands out.
+    if (recoverySweep) {
+      await recoverySweep;
+      budget.check();
+    }
     await requireBookmarks();
     const { receipts, backups } = await history();
     if (stage === "scan" || stage === "sync_destination") return await scan(args, budget);

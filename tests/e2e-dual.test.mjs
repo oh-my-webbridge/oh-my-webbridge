@@ -960,7 +960,7 @@ test(
             peerProfile: peer.find((row) => row.browser !== p.name).id,
             peerFolderId: folders[1 - i].folder,
           });
-          assert.equal(direct.error?.code, "result_too_large");
+          assert.equal(direct.error?.code, "result_too_large", JSON.stringify(direct.error));
         }
         const approve = async () => {
           const { previewId, sides } = await left.read(pair);
@@ -1024,12 +1024,28 @@ test(
             2000,
           );
         }
-        const overflow = await left.invoke({
-          ...pair,
-          parentId: folders[0].archive,
-          peerFolderId: folders[1].archive,
-        });
-        assert.equal(overflow.error?.code, "result_too_large");
+        // Clear recovery records while the workers check the proposed folder sizes.
+        const clearRecovery = (p) =>
+          p.evaluate(`(async()=>{
+ const storage=${p.api}.storage;
+ const {bookmarkRecovery}=await storage.local.get("bookmarkRecovery");
+ for(const record of bookmarkRecovery) {
+   await storage.session.set({discardRecovery:record.id});
+   await storage.session.remove("discardRecovery");
+ }
+ return bookmarkRecovery.length;
+})()`);
+        const [leftCount, rightCount, overflow] = await Promise.all([
+          clearRecovery(peers[0]),
+          clearRecovery(peers[1]),
+          left.invoke({
+            ...pair,
+            parentId: folders[0].archive,
+            peerFolderId: folders[1].archive,
+          }),
+        ]);
+        assert.ok(leftCount > 0 && rightCount > 0);
+        assert.equal(overflow.error?.code, "result_too_large", JSON.stringify(overflow.error));
         assert.match(overflow.error.message, /2000 direct entries/u);
       },
     );
