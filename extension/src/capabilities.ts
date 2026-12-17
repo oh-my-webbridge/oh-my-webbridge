@@ -1,3 +1,4 @@
+import { access, sources, permissions as sourcePermissions } from "./access.js";
 import {
   actionArgKeys,
   subcommands,
@@ -23,6 +24,8 @@ export const unavailable: Record<string, string> = {
 };
 
 const required: Record<string, string[]> = {
+  search: ["sources", "query"],
+  search_detail: ["source", "searchRef"],
   evaluate: ["code"],
   find: ["query"],
   download: ["url"],
@@ -54,6 +57,9 @@ const numbers = new Set([
   "scale",
 ]);
 const integers = new Set([
+  "days",
+  "minDays",
+  "limit",
   "tab",
   "tabId",
   "offset",
@@ -86,7 +92,8 @@ const booleans = new Set([
 function property(key: string, commands?: string[]) {
   if (key === "cmd" && commands) return { enum: commands };
   if (key === "idle") return { type: ["boolean", "number"] };
-  if (["steps", "keep", "close", "files"].includes(key)) return { type: "array" };
+  if (["steps", "keep", "close", "files", "sources", "excludeHosts"].includes(key))
+    return { type: "array" };
   if (["data", "params", "zen"].includes(key)) return { type: "object" };
   if (numbers.has(key)) return { type: "number" };
   if (integers.has(key)) return { type: "integer" };
@@ -129,6 +136,18 @@ export async function capabilities(browser: Browser, args: Args = {}) {
   )
     fail("invalid_args", "expected an optional action name");
   const firefox = browser === "firefox";
+  const search =
+    !action || ["search", "search_detail", "bookmark_suggestions"].includes(action)
+      ? await Promise.all(
+          sources.map(async (source) => ({
+            source,
+            state: await access(source),
+            permission: sourcePermissions[source],
+          })),
+        )
+      : [];
+  const suggestions =
+    !action || action === "bookmark_suggestions" ? await access("suggestions") : "disabled";
   const files =
     !firefox && (!action || action === "upload")
       ? await chrome.extension.isAllowedFileSchemeAccess()
@@ -142,6 +161,19 @@ export async function capabilities(browser: Browser, args: Args = {}) {
       ? await chrome.permissions.contains({ origins: ["<all_urls>"] })
       : true;
   function state(name: string) {
+    if (name === "search" || name === "search_detail") {
+      if (search.some((row) => row.state === "available")) return "available";
+      return search.some((row) => row.state === "needs_permission")
+        ? "needs_permission"
+        : "disabled";
+    }
+    if (name === "bookmark_suggestions")
+      return suggestions === "available"
+        ? (search.find(
+            (row) =>
+              (row.source === "history" || row.source === "bookmarks") && row.state !== "available",
+          )?.state ?? "available")
+        : suggestions;
     if (
       !Object.hasOwn(actionArgKeys, name) ||
       internal.has(name) ||
@@ -196,11 +228,14 @@ export async function capabilities(browser: Browser, args: Args = {}) {
   return bounded(
     {
       ...info,
-      scope: sessionActions.has(action)
-        ? "session"
-        : action === "close_tab"
-          ? "owned_tab"
-          : "held_tab",
+      ...(search.length ? { sources: search } : {}),
+      scope: search.length
+        ? "profile"
+        : sessionActions.has(action)
+          ? "session"
+          : action === "close_tab"
+            ? "owned_tab"
+            : "held_tab",
       batch: !separateBatchActions.includes(action),
       permissions,
       argumentPermissions:

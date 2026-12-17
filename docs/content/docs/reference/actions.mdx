@@ -50,6 +50,19 @@ A failed call returns the id and a fault instead of a result, with an HTTP statu
 
 Page actions run in the session's current tab. Pass `tabId` (or `tab`) to address another tab the session holds without switching to it.
 
+## Search browser records
+
+Enable each source in the selected profile's extension settings. `search` accepts `tabs`, `bookmarks`, `history`, `downloads` and, in Chrome, `reading_list`.
+
+```sh
+omw call reading search '{"query":"orchards","sources":["bookmarks","tabs","history"],"limit":10}'
+omw call reading bookmark_suggestions '{"days":7,"minDays":3}'
+```
+
+Set `host` to an exact hostname. For history, `start` and `end` are UTC timestamps ending in `Z`. The interval includes the start and excludes the end. It defaults to the last seven days and can span up to 90 days. Check `sources` when `partial` is true. For the next page, repeat the same query with `cursor` set to `nextCursor` within 60 seconds.
+
+Each result groups identical URLs. A shortened address hides the query and fragment. Use a match's `source` and its `id` as `searchRef` with `search_detail` to recheck the record. Bookmark suggestions require access to history and bookmarks. They count complete local days before today and skip saved URLs.
+
 ## Navigation and tabs
 
 | Action          | Arguments                                                         | Notes                                                                                                                                                                                                                                                             |

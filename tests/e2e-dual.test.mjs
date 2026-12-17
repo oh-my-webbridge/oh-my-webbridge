@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -49,7 +49,19 @@ test(
       );
 
     const profile = join(dir, "chrome");
-    const launch = (dir) =>
+    // Headless Chrome cannot confirm the native optional permission prompt.
+    // Grant access in a disposable copy. Each OMW source still starts disabled.
+    const granted = join(dir, "test-extension");
+    await cp(resolve("dist/extension"), granted, { recursive: true });
+    const manifestFile = join(granted, "manifest.json");
+    const manifest = JSON.parse(await readFile(manifestFile, "utf8"));
+    for (const name of ["history", "readingList"]) {
+      assert.ok(manifest.optional_permissions.includes(name));
+      manifest.optional_permissions = manifest.optional_permissions.filter((p) => p !== name);
+      manifest.permissions.push(name);
+    }
+    await writeFile(manifestFile, JSON.stringify(manifest));
+    const launch = (dir, extension = resolve("dist/extension")) =>
       chromium.launchPersistentContext(dir, {
         executablePath: chromeBin,
         headless: true,
@@ -58,11 +70,11 @@ test(
           "--no-sandbox",
           "--no-proxy-server",
           ...(process.platform === "darwin" ? ["--disable-gpu"] : []),
-          `--disable-extensions-except=${resolve("dist/extension")}`,
-          `--load-extension=${resolve("dist/extension")}`,
+          `--disable-extensions-except=${extension}`,
+          `--load-extension=${extension}`,
         ],
       });
-    const context = await launch(profile);
+    const context = await launch(profile, granted);
     cleanup.push(async () => {
       await Promise.race([
         context.close().catch((error) => t.diagnostic(`close test Chrome: ${String(error)}`)),
@@ -357,6 +369,209 @@ test(
         assert.notEqual(await generations(browser), first);
         await call("reuse", "close_session");
       }
+    });
+
+    await step("search limits results to granted sources and the current generation", async () => {
+      const settings = await context.newPage();
+      await settings.goto(new URL("app.html#settings", worker.url()).href);
+      const fxSettings = await firefox.openExtensionPage("app.html#settings");
+      const toggle = async (browser, grant, enabled) => {
+        const selector = '[role="switch"][data-access="' + grant + '"]';
+        if (browser === "chrome") {
+          await settings.locator(selector).click({ timeout: 5000 });
+          await until(
+            async () =>
+              (await settings.locator(selector).getAttribute("aria-checked")) === String(enabled),
+            "Chrome " + grant,
+          );
+        } else {
+          await until(
+            () =>
+              firefox.evaluate(
+                fxSettings,
+                `document.querySelector('${selector}')?.getAttribute("aria-checked")==="${!enabled}"`,
+              ),
+            "Firefox control " + grant,
+          );
+          await firefox.click(fxSettings, selector);
+          await until(
+            () =>
+              firefox.evaluate(
+                fxSettings,
+                `document.querySelector('${selector}')?.getAttribute("aria-checked")==="${enabled}"`,
+              ),
+            "Firefox " + grant,
+          );
+        }
+      };
+      for (const browser of ["chrome", "firefox"]) {
+        const args = { query: "orchard", sources: ["tabs", "history", "reading_list"], limit: 1 };
+        const session = "finder-" + browser;
+        const disabled = await command(session, "search", args, browser);
+        assert.equal(disabled.error?.code, "search_unavailable", JSON.stringify(disabled));
+        await toggle(browser, "tabs", true);
+        for (const suffix of ["a", "b", "a"])
+          await call(
+            session,
+            "navigate",
+            { url: site.url + "?orchard=1#" + suffix, newTab: true },
+            browser,
+          );
+        const before = await call(session, "list_tabs");
+        const page = await call(session, "search", args);
+        assert.equal(page.sources.tabs, "complete");
+        assert.equal(page.sources.history, "disabled");
+        assert.equal(page.sources.reading_list, browser === "chrome" ? "disabled" : "unsupported");
+        assert.equal(page.partial, true);
+        assert.equal(page.items[0].shortened, true);
+        assert.equal(JSON.stringify(page).includes("orchard"), false);
+        assert.ok(page.nextCursor);
+        const next = { ...args, cursor: page.nextCursor };
+        const last = await call(session, "search", next);
+        assert.equal(last.nextCursor, null);
+        assert.equal(page.items[0].url, last.items[0].url);
+        assert.equal(page.items[0].matches.length + last.items[0].matches.length, 3);
+        const selected = { source: "tabs", searchRef: page.items[0].matches[0].id };
+        assert.deepEqual(
+          (await call(session, "search_detail", selected)).matches[0],
+          page.items[0].matches[0],
+        );
+        assert.equal(
+          (await command(session, "search", { ...next, query: "other" })).error.code,
+          "stale_cursor",
+        );
+        assert.deepEqual(await call(session, "list_tabs"), before);
+        await toggle(browser, "tabs", false);
+        assert.equal((await command(session, "search", next)).error.code, "stale_cursor");
+        assert.equal(
+          (await command(session, "search_detail", selected)).error.code,
+          "stale_result",
+        );
+        await toggle(browser, "tabs", true);
+        const fresh = await call(session, "search", args);
+        await call(session, "close_session");
+        assert.equal(
+          (await command(session, "search", { ...args, cursor: fresh.nextCursor }, browser)).error
+            .code,
+          "stale_cursor",
+        );
+        await call(session, "close_session");
+        await toggle(browser, "tabs", false);
+      }
+      for (const source of ["history", "reading_list"]) await toggle("chrome", source, true);
+      const chapter = site.url + "chapter";
+      const start = new Date(Date.now() - 1000).toISOString();
+      await worker.evaluate(async (url) => {
+        await chrome.history.addUrl({ url });
+        await chrome.readingList.addEntry({ url, title: "Chapter", hasBeenRead: false });
+      }, chapter);
+      const end = new Date(Date.now() + 1).toISOString();
+      await until(() => Date.now() > Date.parse(end), "next visit after the interval");
+      await worker.evaluate((url) => chrome.history.addUrl({ url }), chapter);
+      const visits = await worker.evaluate((url) => chrome.history.getVisits({ url }), chapter);
+      assert.ok(visits.some((v) => v.visitTime > Date.parse(end)));
+      const firstVisit = await call(
+        "chapters",
+        "search",
+        { query: "chapter", sources: ["history"], start, end },
+        "chrome",
+      );
+      assert.deepEqual(
+        firstVisit.items.map((item) => item.url),
+        [chapter],
+      );
+      const grouped = await call("chapters", "search", {
+        query: "chapter",
+        sources: ["history", "reading_list"],
+      });
+      assert.equal(grouped.items.length, 1);
+      const matches = grouped.items[0].matches;
+      assert.deepEqual(matches.map((m) => m.source).sort(), ["history", "reading_list"]);
+      assert.equal(matches.find((m) => m.source === "reading_list").read, false);
+      await worker.evaluate(() =>
+        chrome.storage.local.remove(["access.history", "access.reading_list"]),
+      );
+      assert.equal(
+        (
+          await command("chapters", "search_detail", {
+            source: "history",
+            searchRef: firstVisit.items[0].matches[0].id,
+          })
+        ).error.code,
+        "stale_result",
+      );
+      await call("chapters", "close_session");
+      for (const source of ["history", "bookmarks", "suggestions"])
+        await toggle("firefox", source, true);
+      const guide = site.url + "guide";
+      const saved = site.url + "saved";
+      await firefox.evaluate(
+        fxSettings,
+        `(async()=>{
+        await browser.bookmarks.create({url:${JSON.stringify(saved)},title:"Orchard handbook"});
+        const noon=new Date();
+        noon.setHours(12,0,0,0);
+        for(let i=1;i<=7;i++){
+          noon.setDate(noon.getDate()-1);
+          const visitTime=noon.getTime();
+          await browser.history.addUrl({url:${JSON.stringify(saved)},visitTime});
+          if(i<7)await browser.history.addUrl({url:${JSON.stringify(guide)},visitTime});
+          if(i===1)for(let j=0;j<80;j++)await browser.history.addUrl({url:${JSON.stringify(site.url + "dashboard")},visitTime:visitTime+j*1000});
+        }
+      })()`,
+      );
+      const books = await call(
+        "suggest",
+        "search",
+        { query: "orchard", sources: ["bookmarks"] },
+        "firefox",
+      );
+      assert.equal(books.items[0].url, saved);
+      const daysAgo = (days, hour = 0) => {
+        const date = new Date();
+        date.setHours(hour, 0, 0, 0);
+        date.setDate(date.getDate() - days);
+        return date.toISOString();
+      };
+      const period = {
+        query: "guide",
+        sources: ["history"],
+        start: daysAgo(6),
+        end: daysAgo(4),
+      };
+      const visit = await call("suggest", "search", period);
+      assert.equal(visit.sources.history, "complete");
+      assert.deepEqual(
+        visit.items.map((item) => item.url),
+        [guide],
+      );
+      const earlier = await call("suggest", "search", {
+        ...period,
+        start: daysAgo(9),
+        end: daysAgo(6, 12),
+      });
+      assert.deepEqual(earlier.items, []);
+      const prefs = { days: 7, minDays: 3, limit: 10 };
+      const suggestions = await call("suggest", "bookmark_suggestions", prefs);
+      const excluded = await call("suggest", "bookmark_suggestions", {
+        ...prefs,
+        excludeHosts: [new URL(guide).hostname],
+      });
+      assert.deepEqual(excluded.items, []);
+      assert.deepEqual(
+        suggestions.items.map((row) => [row.url, row.days]),
+        [[guide, 6]],
+      );
+      await firefox.evaluate(
+        fxSettings,
+        `browser.bookmarks.create({url:${JSON.stringify(guide)},title:"Bookmarked guide"})`,
+      );
+      assert.deepEqual((await call("suggest", "bookmark_suggestions", prefs)).items, []);
+      await call("suggest", "close_session");
+      for (const source of ["suggestions", "bookmarks", "history"])
+        await toggle("firefox", source, false);
+      await settings.close();
+      await firefox.send("browsingContext.close", { context: fxSettings });
     });
 
     await step(

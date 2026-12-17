@@ -50,6 +50,19 @@ description: 指令端點、每個瀏覽器動作、選擇器語法與錯誤碼�
 
 頁面動作在工作階段目前的分頁中執行。傳入 `tabId`（或 `tab`），即可操作該工作階段持有的另一個分頁，而不必切換過去。
 
+## 搜尋瀏覽器記錄 [#search-browser-records]
+
+在所選設定檔的擴充功能設定中，逐一開啟要查詢的來源。`search` 支援 `tabs`、`bookmarks`、`history` 與 `downloads`，Chrome 另支援 `reading_list`。
+
+```sh
+omw call reading search '{"query":"orchards","sources":["bookmarks","tabs","history"],"limit":10}'
+omw call reading bookmark_suggestions '{"days":7,"minDays":3}'
+```
+
+用 `host` 指定完整主機名稱。歷史記錄預設涵蓋最近 7 天，最多 90 天。`start` 和 `end` 須為以 `Z` 結尾的 UTC 時間。只計入從 `start` 起至 `end` 之前的造訪。若 `partial` 為真，可從 `sources` 查看各來源的狀態。要讀取下一頁，請在 60 秒內將 `cursor` 設為 `nextCursor` 的值，保留其他引數再送出。
+
+相同網址會合併為一筆結果。縮短的網址會省略 `?` 或 `#` 起的內容。呼叫 `search_detail` 時，傳入該筆記錄的 `source`，並將 `id` 填入 `searchRef`，即可重新核對記錄。書籤建議需要歷史記錄與書籤的存取權。計算造訪天數時以當地日期為準，略過今天和已收藏的網址。
+
 ## 導覽與分頁 [#navigation-and-tabs]
 
 | 動作            | 引數                                                            | 備註                                                                                                                                                                                                      |
