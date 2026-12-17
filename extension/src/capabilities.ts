@@ -27,6 +27,7 @@ export const unavailable: Record<string, string> = {
 };
 
 const required: Record<string, string[]> = {
+  migration: ["cmd"],
   local_bookmarks: ["cmd"],
   diagnose: ["selector"],
   watch: ["cmd"],
@@ -112,6 +113,19 @@ const booleans = new Set([
   "compact",
 ]);
 function property(key: string, commands?: string[]) {
+  if (key === "categories")
+    return { type: "array", items: { enum: ["bookmarks"] }, minItems: 1, maxItems: 1 };
+  if (key === "folders")
+    return {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { from: { type: "string" }, to: { type: "string" } },
+        required: ["from", "to"],
+      },
+      minItems: 1,
+      maxItems: 1,
+    };
   if (key === "checks" || key === "properties")
     return {
       type: "array",
@@ -183,10 +197,11 @@ export async function capabilities(browser: Browser, args: Args = {}) {
         )
       : [];
   const bookmarkAccess =
-    !action || action === "bookmarks" || action === "local_bookmarks"
+    !action || action === "bookmarks" || action === "local_bookmarks" || action === "migration"
       ? await access("bookmarks")
       : "disabled";
   const local = bookmarkAccess === "available" ? await access("localFiles") : bookmarkAccess;
+  const comparison = bookmarkAccess === "available" ? await access("migration") : bookmarkAccess;
   const editing = bookmarkAccess === "available" ? await access("editBookmarks") : bookmarkAccess;
   const spaces = !action || action === "workspace" ? await access("workspaces") : "disabled";
   const watch = !action || action === "watch" ? await access("pageWatch") : "disabled";
@@ -208,6 +223,7 @@ export async function capabilities(browser: Browser, args: Args = {}) {
       ? await chrome.permissions.contains({ origins: ["<all_urls>"] })
       : true;
   function state(name: string) {
+    if (name === "migration") return comparison;
     if (name === "local_bookmarks") return local;
     if (name === "watch") return watch;
     if (name === "tabs") return controls;
@@ -271,7 +287,7 @@ export async function capabilities(browser: Browser, args: Args = {}) {
   );
   const fields = firefox && action === "emulate" ? ["data"] : required[action];
   const permissions =
-    action === "bookmarks" || action === "local_bookmarks"
+    action === "bookmarks" || action === "local_bookmarks" || action === "migration"
       ? ["bookmarks"]
       : !firefox && action === "upload"
         ? ["file_access"]
@@ -288,6 +304,7 @@ export async function capabilities(browser: Browser, args: Args = {}) {
         search.length ||
         action === "bookmarks" ||
         action === "local_bookmarks" ||
+        action === "migration" ||
         action === "downloads" ||
         action === "watch"
           ? "profile"

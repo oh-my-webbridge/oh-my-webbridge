@@ -2,6 +2,10 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 export type JsonObject = { [key: string]: Json };
 
 export type Args = {
+  reportId?: string;
+  destination?: string;
+  categories?: string[];
+  folders?: { from: string; to: string }[];
   folderId?: string;
   inspectionId?: string;
   bookmarkId?: string;
@@ -195,6 +199,7 @@ const selectorOnlyArgs = [...tabTargetArgs, "selector"] as const;
 const zenArgKeys = ["images", "fonts", "css", "javascript"] as const;
 
 export const actionArgKeys: Record<string, readonly string[]> = {
+  migration: ["cmd", "source", "destination", "categories", "folders", "reportId", "offset"],
   local_bookmarks: ["cmd", "folderId", "inspectionId", "bookmarkId", "candidateId"],
   diagnose: ["selector", "checks", "properties", "marker"],
   watch: [
@@ -456,6 +461,7 @@ function integerIn(value: number | undefined, min: number, max: number): value i
   return Number.isInteger(value) && numberIn(value, min, max);
 }
 export const subcommands = {
+  migration: ["compare", "page", "cancel"],
   local_bookmarks: ["prepare", "inspect", "selection", "preview", "apply", "cancel"],
   watch: [
     "preview",
@@ -857,6 +863,7 @@ export function validateDiagnostic(args: Args) {
     fail("invalid_args", "properties require styles");
 }
 export const separateBatchActions = [
+  "migration",
   "local_bookmarks",
   "watch",
   "tabs",

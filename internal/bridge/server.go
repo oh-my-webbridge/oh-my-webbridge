@@ -52,6 +52,7 @@ type Server struct {
 	uploads       uploadBudget
 	pairing       pairing
 	bookmarks     bookmarkJobs
+	migrations    comparisons
 	inspections   inspectionCache
 	// Channel holds the keys of encrypted extension connections. Without
 	// it the daemon accepts only unencrypted (omw.v1) connections.
@@ -422,6 +423,12 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 	// upload contents are inlined for it. CallResolved sends it only to that
 	// browser, so a route change before dispatch neither uses the other
 	// browser's slot nor delivers Firefox upload contents to Chrome.
+	if cmd.Action == "migration" && cmd.Profile == "" {
+		var pair migrationRequest
+		if json.Unmarshal(cmd.Args, &pair) == nil && pair.Cmd == "compare" {
+			cmd.Profile = pair.Source
+		}
+	}
 	target, err := s.Hub.pin(&cmd)
 	if err != nil {
 		replyError(w, cmd.ID, err)
@@ -467,11 +474,16 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if cmd.Action == "bookmarks" {
 		result, err = s.bookmarkCommand(ctx, cmd)
+	} else if cmd.Action == "migration" {
+		result, err = s.migration(ctx, cmd)
 	} else if cmd.Action == "local_bookmarks" {
 		result, err = s.localBookmarks(ctx, cmd)
 	} else if cmd.Action == "workspace" {
 		result, err = s.workspaceCommand(ctx, cmd)
 	} else {
+		if cmd.Action == "close_session" && cmd.expected != "" {
+			s.endComparisons(cmd)
+		}
 		result, err = s.Hub.CallResolved(ctx, target, cmd)
 	}
 	if err == nil && artifact {

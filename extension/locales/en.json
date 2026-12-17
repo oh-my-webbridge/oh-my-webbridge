@@ -1,4 +1,12 @@
 {
+  "compareAccess": "Compare bookmark folders across profiles",
+  "compareProfiles": "From {source} to {destination}",
+  "compareFrom": "Source folder",
+  "compareTo": "Destination folder",
+  "compareScope": "Share titles, order and full web addresses in this folder and its subfolders with the local daemon. The task can read a report for up to five minutes.",
+  "compareReady": "Approved. Stop sharing to block further pages.",
+  "compareApprove": "Allow comparison",
+  "compareStop": "Stop sharing",
   "fileSelected": "File selected. Waiting for a preview.",
   "localFiles": "Allow local file bookmark repairs",
   "fileGrant": "Allow this directory check",

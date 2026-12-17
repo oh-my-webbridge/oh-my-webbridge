@@ -1355,6 +1355,143 @@ test(
       }
 
     await step(
+      "compare approved bookmark folders in both directions and revoke a report",
+      async () => {
+        const profiles = await (await daemon.get("/profiles")).json();
+        const urls = ["one?edition=1#section", "two", "three"].map((s) => site.url + s);
+        const sides = [];
+        for (const browser of ["chrome", "firefox"]) {
+          const ui = await openSettings(browser);
+          if (browser === "firefox") await ui.toggle("bookmarks", true);
+          const api = browser === "firefox" ? "browser" : "chrome";
+          const profile = profiles.find((p) => p.browser === browser);
+          const extra = browser === "chrome" ? "chrome://settings/" : site.url + "personal";
+          const folder = await ui.evaluate(`(async()=>{
+ const b=${api}.bookmarks;
+ const root=(await b.getTree())[0].children.find(n=>!n.unmodifiable&&!n.url);
+ const folder=await b.create({parentId:root.id,title:"Reading"});
+ const urls=${JSON.stringify([...urls, extra])};
+ for(const [i,url] of urls.entries())await b.create({parentId:folder.id,url,title:i===2?${JSON.stringify(browser)}:String(i)});
+ return folder.id;
+ })()`);
+          const tree = () =>
+            ui.evaluate(
+              `${api}.bookmarks.getSubTree(${JSON.stringify(folder)}).then(rows=>JSON.stringify(rows[0].children.map(n=>[n.id,n.title,n.url])))`,
+            );
+          const session = "migration-" + browser;
+          const invoke = (args) => command(session, "migration", args, browser);
+          const read = (args) => call(session, "migration", args, browser);
+          const approve = async () => {
+            await ui.click("#approve-comparison");
+            await ui.visible("#comparison-ready");
+          };
+          const pair = (other) => ({
+            cmd: "compare",
+            categories: ["bookmarks"],
+            source: profile.id,
+            destination: other.profile.id,
+            folders: [{ from: folder, to: other.folder }],
+          });
+          sides.push({
+            ui,
+            browser,
+            api,
+            folder,
+            profile,
+            session,
+            tree,
+            invoke,
+            read,
+            approve,
+            pair,
+          });
+        }
+        const [left, right] = sides;
+        const start = left.pair(right);
+        assert.equal((await left.invoke(start)).error.code, "needs_permission");
+        for (const s of sides) await s.ui.toggle("migration", true);
+        assert.equal((await left.invoke(left.pair(left))).error.code, "invalid_args");
+        const countTabs = async () => [
+          context.pages().length,
+          (await firefox.send("browsingContext.getTree", { maxDepth: 0 })).contexts.length,
+        ];
+        const tabsBefore = await countTabs();
+        const snapshot = await Promise.all(sides.map((s) => s.tree()));
+        const compare = async (a, b) => {
+          const { reportId } = await a.read(a.pair(b));
+          const req = { cmd: "page", reportId };
+          await a.approve();
+          assert.equal((await a.invoke(req)).error.code, "approval_required");
+          await b.approve();
+          const result = await a.read(req);
+          assert.equal(JSON.stringify(result).includes("edition"), false);
+          assert.equal(JSON.stringify(result).includes(site.url), false);
+          return { result, req };
+        };
+        const forward = await compare(left, right);
+        assert.equal(forward.result.coverage, "complete");
+        assert.deepEqual(forward.result.totals, {
+          matched: 2,
+          different: 1,
+          incompatible: 1,
+          unresolved: 0,
+          missing: 0,
+          destinationOnly: 1,
+          destinationUnresolved: 0,
+        });
+        assert.deepEqual(forward.result.items[2].fields, ["title"]);
+        await left.read({ ...forward.req, cmd: "cancel" });
+        const reverse = await compare(right, left);
+        assert.equal(reverse.result.totals.missing, 1);
+        assert.equal(reverse.result.totals.matched, 2);
+        await right.read({ ...reverse.req, cmd: "cancel" });
+        assert.deepEqual(await Promise.all(sides.map((s) => s.tree())), snapshot);
+        assert.deepEqual(await countTabs(), tabsBefore);
+        for (const s of sides)
+          await s.ui.evaluate(`(async()=>{
+ const b=${s.api}.bookmarks;
+ const parentId=${JSON.stringify(s.folder)};
+ for(let i=0;i<48;i++)await b.create({parentId,title:"Topic "+i,url:${JSON.stringify(site.url)}+"topic/"+i});
+ await b.create({parentId,title:"Duplicate",url:${JSON.stringify(urls[0])}});
+ return true;
+ })()`);
+        const { result, req } = await compare(left, right);
+        assert.equal(result.totals.unresolved, 2);
+        assert.equal(result.totals.destinationUnresolved, 2);
+        assert.equal(result.next, 50);
+        await right.ui.evaluate(
+          `${right.api}.bookmarks.create({parentId:${JSON.stringify(right.folder)},title:"Late",url:${JSON.stringify(site.url + "late")}}).then(()=>true)`,
+        );
+        const page = { ...req, offset: result.next };
+        const next = await left.read(page);
+        assert.equal(next.destinationCount, 53);
+        assert.equal(next.items.length, 6);
+        await right.ui.click("#stop-comparison");
+        await until(
+          () => right.ui.evaluate('!document.querySelector("#migration-review")'),
+          "destination withdrew consent",
+        );
+        assert.equal((await left.invoke(page)).error.code, "stale_ref");
+        const closing = await left.read(start);
+        await call(left.session, "close_session");
+        await until(
+          () => right.ui.evaluate('!document.querySelector("#migration-review")'),
+          "temporary comparison closed",
+        );
+        assert.equal(
+          (await left.invoke({ cmd: "page", reportId: closing.reportId })).error.code,
+          "stale_ref",
+        );
+        for (const s of sides) {
+          await s.ui.toggle("migration", false);
+          if (s.browser === "firefox") await s.ui.toggle("bookmarks", false);
+          if (s === right) await call(s.session, "close_session");
+          await s.ui.close();
+        }
+      },
+    );
+
+    await step(
       "profile aliases survive a daemon restart with the original Chrome offline",
       async () => {
         const cli = async (...args) => {

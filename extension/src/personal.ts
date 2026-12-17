@@ -6,9 +6,11 @@ import { inbox } from "./inbox.js";
 import { taskTabs } from "./task-tabs.js";
 import { downloads } from "./downloads.js";
 import { localBookmarks } from "./local-bookmarks.js";
+import { migration } from "./migration.js";
 
 type Handler = (args: Args, generation: string, budget: Budget, name: string) => Promise<object>;
 const handlers = new Map<string, Handler>([
+  ["migration", migration],
   ["local_bookmarks", localBookmarks],
   ["tabs", taskTabs],
   ["downloads", downloads],
