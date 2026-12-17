@@ -4,9 +4,8 @@ import { join } from "node:path";
 import { platform, env } from "node:process";
 import type { Args, Browser, Json, Fault } from "../extension/src/protocol.js";
 
-// `browser` sends every command to that browser's extension. Without it the
-// daemon routes by the session's binding, then the only connected browser,
-// then Chrome.
+// Discovery has no session to route by. Ordinary calls can use the
+// existing binding or the daemon's default browser.
 export async function connect(
   session: string,
   options: { browser?: Browser; profile?: string } = {},
@@ -32,6 +31,10 @@ export async function connect(
     options: { timeoutMs?: number; signal?: AbortSignal } = {},
   ): Promise<T> {
     const timeoutMs = options.timeoutMs ?? 30000;
+    if (action === "capabilities" && !browser && !profile)
+      throw Object.assign(new Error("capabilities requires a browser or profile"), {
+        code: "invalid_request",
+      });
     // The daemon accepts 1 to 120000 ms; another deadline fails here, before
     // anything is sent.
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120000)

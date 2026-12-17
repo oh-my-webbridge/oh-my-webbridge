@@ -10,11 +10,14 @@ Every browser action goes through `POST /command` on the daemon at `http://127.0
 
 | Field       | Type   | Meaning                                                                                                                                           |
 | ----------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `session`   | string | Session name, 1 to 96 letters (including CJK), digits, `_`, `.` or `-`. Required.                                                                 |
+| `session`   | string | Session name, 1 to 96 letters (including CJK), digits, `_`, `.` or `-`. Required except for `capabilities`.                                       |
 | `action`    | string | Action name from the tables below. Required.                                                                                                      |
 | `args`      | object | Action arguments. Defaults to `{}`.                                                                                                               |
 | `timeoutMs` | number | Deadline in milliseconds, 1 to 120000, default 30000. It covers queueing and execution. Another value, including 0, fails with `invalid_request`. |
-| `browser`   | string | `chrome` or `firefox`. Omit to use the browser already bound to the session, or the only connected one, or Chrome.                                |
+| `browser`   | string | `chrome` or `firefox`. Ordinary calls default to the session binding, then Chrome if connected, then Firefox.                                     |
+| `profile`   | string | Paired profile ID or alias from [profiles](./cli.mdx#profiles).                                                                                   |
+
+To query [capabilities](./cli.mdx#capabilities), send `{"browser":"firefox","action":"capabilities","args":{"action":"wait"}}`. Use either `browser` or `profile` and omit `session`. Send this query separately from a batch.
 
 The body is one JSON object of at most 2 MiB with no unknown fields. A session name that repeats a binding is routed by the rules on [Sessions and tabs](../sessions.mdx).
 
@@ -46,6 +49,35 @@ A failed call returns the id and a fault instead of a result, with an HTTP statu
 ```
 
 Page actions run in the session's current tab. Pass `tabId` (or `tab`) to address another tab the session holds without switching to it.
+
+## Search browser records
+
+Enable each source in the selected profile's extension settings. `search` accepts `tabs`, `bookmarks`, `history`, `downloads` and, in Chrome, `reading_list`.
+
+```sh
+omw call reading search '{"query":"orchards","sources":["bookmarks","tabs","history"],"limit":10}'
+omw call reading bookmark_suggestions '{"days":7,"minDays":3}'
+```
+
+Set `host` to an exact hostname. For history, `start` and `end` are UTC timestamps ending in `Z`. The interval includes the start and excludes the end. It defaults to the last seven days and can span up to 90 days. Check `sources` when `partial` is true. For the next page, repeat the same query with `cursor` set to `nextCursor` within 60 seconds.
+
+Each result groups identical URLs. A shortened address hides the query and fragment. Use a match's `source` and its `id` as `searchRef` with `search_detail` to recheck the record. Bookmark suggestions require access to history and bookmarks. They count complete local days before today and skip saved URLs.
+
+## Review bookmark changes
+
+Grant bookmark access in the extension settings. Editing and two-way sync have separate switches. Replace the sample folder IDs and the `research` alias with values from your profiles.
+
+```sh
+omw call library bookmarks '{"cmd":"roots"}'
+omw call library bookmarks '{"cmd":"children","parentId":"42"}'
+omw call library bookmarks '{"cmd":"sync_preview","parentId":"42","peerProfile":"research","peerFolderId":"f3"}'
+```
+
+For one profile, pass `cmd: "preview"` and an `edits` array of up to 25 operations. A move uses the zero-based position after removing the item. An `update` takes a link ID and URL and can change its title in the same edit. Check the before and after values in the extension, approve the preview and send `cmd: "apply"` with its `previewId` within two minutes.
+
+For two profiles, choose one folder below a browser root in each. Sync covers direct HTTP(S) links, with up to 25 edits per side. Review and approve both lists, including an empty list. Send `cmd: "sync_apply"` with the `previewId` in the original session. If the reply is lost, use `sync_status` with the same ID. After a successful sync, pass the `pairId` to `sync_preview` to compare both folders with their last agreed state.
+
+Each preview shows the other profile’s alias and ID. If either alias changes before you apply the plan, request new previews and check both names again.
 
 ## Navigation and tabs
 

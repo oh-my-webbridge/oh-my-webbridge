@@ -24,10 +24,11 @@ await task.close();
 const task = await connect("research", { browser: "firefox" });
 ```
 
-| Argument          | Type                    | Meaning                                                                                                                               |
-| ----------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `session`         | `string`                | Session name: 1 to 96 letters (including CJK), digits, `_`, `.` or `-`. Validated by the daemon.                                      |
-| `options.browser` | `"chrome" \| "firefox"` | Sends every command to this browser. Omitted, the daemon routes by the session binding, then the only connected browser, then Chrome. |
+| Argument          | Type                    | Meaning                                                                                                     |
+| ----------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `session`         | `string`                | Session name: 1 to 96 letters (including CJK), digits, `_`, `.` or `-`. Validated by the daemon.            |
+| `options.browser` | `"chrome" \| "firefox"` | Selects a browser. Without either option, an ordinary call uses the session binding or the default browser. |
+| `options.profile` | `string`                | Selects a pairing by ID or alias from [profiles](./cli.mdx#profiles). Choose either a profile or a browser. |
 
 `connect` rejects when:
 
@@ -35,13 +36,20 @@ const task = await connect("research", { browser: "firefox" });
 - `address` in the file is not `127.0.0.1:17373`; the message is `unsupported daemon address`.
 - `browser` is another string; the message is `unsupported browser: safari`.
 
-The returned object has `session`, `browser` (undefined when no browser was given), and the methods below.
+The returned object has `session`, `browser`, `profile` and the methods below. Omitted options are `undefined`. Choose a browser or profile before calling `capabilities`. Discovery sends no session name, so it works before the first tab opens.
+
+```js
+const reading = await connect("reading", { profile: "research" });
+const wait = await reading.capabilities("wait");
+console.log(wait.state, wait.argumentPermissions?.expression);
+```
 
 ## Task methods
 
 | Method                            | Sends                | Resolves with                                                                                    |
 | --------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------ |
 | `call(action, args, options)`     | `action` with `args` | The command result, untyped unless you pass a type argument.                                     |
+| `capabilities(action?)`           | `capabilities`       | [Action list or details](./cli.mdx#capabilities).                                                |
 | `navigate(url, newTab = false)`   | `navigate`           | `{ success, tabId, url }`                                                                        |
 | `preset(preset, options)`         | `preset`             | `{ config, tabs }` with the state of each task tab. `options` takes `zen` and `environment`.     |
 | `snapshot(options)`               | `snapshot`           | `{ url, title, truncated, tree }`. `options` takes the `snapshot` arguments, such as `maxChars`. |
