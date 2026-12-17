@@ -65,7 +65,7 @@ const fields: Record<Edit["op"], string[]> = {
   create: ["op", "parentId", "index", "url", "title", "suggestionRef"],
   rename: ["op", "id", "title"],
   move: ["op", "id", "parentId", "index"],
-  update: ["op", "id", "url"],
+  update: ["op", "id", "url", "title"],
   remove: ["op", "id"],
 };
 export async function validate(edits: Args["edits"], generation: string) {
@@ -156,8 +156,10 @@ export function simulate(rows: Entry[], edit: Edit, id: string): Change {
     if (!item) fail("invalid_args", "missing edit target");
     after = item;
     if (op === "rename") after.title = title(edit.title);
-    else if (op === "update" && after.kind === "link") after.url = address(edit.url);
-    else fail("invalid_args", "URL updates require a bookmark");
+    else if (op === "update" && after.kind === "link") {
+      after.url = address(edit.url);
+      if (edit.title !== undefined) after.title = title(edit.title);
+    } else fail("invalid_args", "URL updates require a bookmark");
   }
   return { op, before, from, after: { ...after }, to: path(rows, after) };
 }
@@ -204,7 +206,7 @@ export async function commitChange(change: Change) {
       await chrome.bookmarks.update(id, { title });
       break;
     case "update":
-      await chrome.bookmarks.update(id, { url });
+      await chrome.bookmarks.update(id, before?.title === title ? { url } : { title, url });
       break;
   }
   return id;

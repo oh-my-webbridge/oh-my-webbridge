@@ -4,7 +4,7 @@ icon: Terminal
 description: omw daemon 與命令列用戶端的指令。
 ---
 
-`omw` 是 Go daemon，也是它的命令列用戶端。它監聽 `127.0.0.1:17373`，沒有選項可以綁定其他位址或網路介面。`serve` 與 `start` 執行 daemon。`stop`、`status`、`doctor`、`pair` 與 `call` 需要已在執行中的 daemon。`connection`、`skill`、`install-skill`、`service install`、`service uninstall`、`update`、`version` 與 `help` 不需要 daemon。
+`omw` 是 Go daemon，也是它的命令列用戶端。它只監聽 `127.0.0.1:17373`。使用 `serve` 或 `start` 啟動 daemon 後，即可執行 `stop`、`status`、`doctor`、`pair`、`profiles`、`capabilities` 與 `call`。
 
 | 指令                    | 用途                                               |
 | ----------------------- | -------------------------------------------------- |
@@ -16,6 +16,8 @@ description: omw daemon 與命令列用戶端的指令。
 | `omw pair`              | 印出瀏覽器擴充功能的配對碼。                       |
 | `omw connection`        | 印出 token、金鑰指紋與連線的加密狀態。             |
 | `omw call`              | 對工作階段送出一個動作。                           |
+| `omw profiles`          | 列出已配對的設定檔、設定別名或確認工作階段綁定。   |
+| `omw capabilities`      | 在開啟工作階段前查詢動作和權限。                   |
 | `omw service install`   | 登入時啟動 daemon，並立即啟動。                    |
 | `omw service uninstall` | 移除登入項目並停止 daemon。                        |
 | `omw update`            | 安裝最新發行版本並重新啟動 daemon。                |
@@ -143,10 +145,33 @@ token 是以十六進位表示的 32 個隨機位元組，與 `config.json` 保�
 
 `channel` 描述加密的擴充功能連線。`daemon_key` 是 daemon 金鑰的指紋，`extension_keys` 依瀏覽器列出已配對擴充功能所登記金鑰的指紋。daemon 執行時，`connections` 列出已連線的瀏覽器：`omw.v2` 為加密連線，`omw.v1` 則是加密功能推出前、daemon 以 token 接受的擴充功能版本。請將這些指紋與擴充功能中**設定**、**連線**下的指紋比對。交握細節請見[加密的擴充功能連線](../architecture.mdx#encrypted-extension-connection)。
 
+## profiles [#profiles]
+
+```sh
+omw profiles list
+omw profiles rename ID research
+omw profiles bind ID reading
+```
+
+`list` 會列出各配對的 `id`、`alias`、`browser` 和 `connected`。將範例中的 `ID` 換成清單中的 ID。別名須以小寫英文字母開頭，可用小寫英文字母、數字、連字號和底線，最多 48 個字元。更改別名會保留現有工作階段。
+
+舊版工作階段只記錄了瀏覽器，無法確認所屬的設定檔時，請用 `bind` 指定。所選設定檔須已連線，並且已回報該工作階段。daemon 寫入第 2 版 `bindings.json` 後，舊版 daemon 須另行指定 `OMW_HOME`。
+
+## capabilities [#capabilities]
+
+```sh
+omw capabilities --browser firefox
+omw capabilities --profile research wait
+```
+
+指定瀏覽器或設定檔。省略動作名稱會列出所有動作和狀態。指定動作後還能查詢適用範圍、引數格式、批次支援、權限與子指令。在 Firefox 的 `wait` 中執行指令碼前，請先檢查 `argumentPermissions.expression`。等待選擇器符合條件時不需要這項權限。
+
+`needs_permission` 表示需要瀏覽器授權，`disabled` 表示該設定檔已關閉此功能，`unsupported` 表示擴充功能不支援此動作。舊版擴充功能可能傳回 `unknown`。查詢會保留現有分頁、設定和工作階段綁定。
+
 ## call [#call]
 
 ```sh
-omw call [--browser chrome|firefox] [--timeout-ms N] SESSION ACTION [JSON|-]
+omw call [--browser chrome|firefox | --profile ID_OR_ALIAS] [--timeout-ms N] SESSION ACTION [JSON|-]
 ```
 
 對 daemon 送出一個動作，並印出它的 JSON 回覆。工作階段名稱由 1 到 96 個字元組成，可用字母（包括 CJK）、數字、`_`、`.` 或 `-`。`ACTION` 是[動作參考](./actions.mdx)中的其中一個動作。
@@ -158,7 +183,7 @@ omw call research navigate '{"url":"https://example.com/"}'
 echo '{"selector":"#submit"}' | omw call --browser firefox form click -
 ```
 
-`--browser` 把動作送往指定的瀏覽器。省略時，daemon 依序依據工作階段綁定、唯一已連線的瀏覽器、Chrome 來路由。
+`--profile` 指定配對的設定檔，`--browser` 指定瀏覽器。兩者都省略時，daemon 優先使用工作階段的綁定。尚未綁定時優先使用已連線的 Chrome。收到 `ambiguous_profile` 時，請用 `--profile` 指定已連線的設定檔。
 
 `--timeout-ms` 設定指令的期限，範圍 1 到 120000 毫秒，與請求本文中的 `timeoutMs` 相同。省略時期限為 30 秒。
 

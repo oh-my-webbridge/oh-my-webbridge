@@ -34,7 +34,9 @@ omw call billing navigate '{"url":"https://example.com/pricing","group_title":"B
 
 ## 工作階段固定在同一個瀏覽器 [#a-session-stays-in-one-browser]
 
-工作階段的第一個指令決定它所在的瀏覽器：由 `browser` 指定的瀏覽器、唯一已連線的瀏覽器，或兩個瀏覽器都已連線時的 Chrome。該工作階段之後的指令都送往同一處，即使另一個瀏覽器之後才連線也一樣。`close_session` 會移除這個綁定。要求使用另一個瀏覽器的指令會以 `session_browser` 失敗。
+第一次送出指令時，工作階段會綁定到所選的設定檔。用 `--profile ID` 選擇[已配對的設定檔](./reference/cli.mdx#profiles)，或用 `--browser firefox` 指定瀏覽器。兩者都省略時，尚未綁定的工作階段優先使用已連線的 Chrome。所選瀏覽器有多個設定檔在線時，daemon 會回傳 `ambiguous_profile`。
+
+更改別名或重新啓動 daemon 後，工作階段仍會使用原設定檔。指定其他設定檔時會收到 `session_profile`，指定其他瀏覽器時會收到 `session_browser`，原設定檔離線時則會收到 `browser_offline`。`close_session` 成功後會解除綁定。再次使用同一個名稱會建立新的工作階段。
 
 ## 指令依抵達順序執行 [#commands-run-in-arrival-order]
 
