@@ -49,6 +49,12 @@ test(
       );
 
     const profile = join(dir, "chrome");
+    const cli = async (...args) => {
+      const { stdout } = await promisify(execFile)(resolve("dist/omw"), args, {
+        env: { ...process.env, OMW_HOME: join(dir, "home") },
+      });
+      return JSON.parse(stdout);
+    };
     // Headless Chrome cannot confirm the native optional permission prompt.
     // Grant access in a disposable copy. Each OMW source still starts disabled.
     const granted = join(dir, "test-extension");
@@ -624,38 +630,37 @@ test(
           return receipt.confirmed;
         };
         const [folder] = await apply(proposal.edits);
-        const [first, second] = await apply(
-          ["first", "second"].map((title) => ({
+        const [first, second, third, fourth] = await apply(
+          ["first", "second", "third", "fourth"].map((title, index) => ({
             op: "create",
             title,
-            url: guide,
+            url: index < 2 ? guide : site.url + title,
             parentId: folder,
           })),
         );
         const children = () => read({ cmd: "children", parentId: folder });
-        assert.deepEqual(
-          (await children()).items.map((row) => row.id),
-          [first, second],
-        );
+        const order = async () => (await children()).items.map((row) => row.id);
+        assert.deepEqual(await order(), [first, second, third, fourth]);
         const groups = await read({ cmd: "duplicates", parentId: folder });
         assert.equal(groups.items.length, 2);
         assert.equal(groups.items[0].group, groups.items[1].group);
         const { nextCursor } = await read({ cmd: "children", parentId: folder, limit: 1 });
-        await apply([{ op: "move", id: first, parentId: folder, index: 1 }]);
+        await apply([{ op: "move", id: first, parentId: folder, index: 2 }]);
         assert.equal(
           (await invoke({ cmd: "children", parentId: folder, limit: 1, cursor: nextCursor })).error
             .code,
           "stale_cursor",
         );
-        assert.deepEqual(
-          (await children()).items.map((row) => row.id),
-          [second, first],
-        );
-        await apply([{ op: "move", id: first, parentId: folder, index: 0 }]);
-        assert.deepEqual(
-          (await children()).items.map((row) => row.id),
-          [first, second],
-        );
+        assert.deepEqual(await order(), [second, third, first, fourth]);
+        await apply([
+          { op: "move", id: first, parentId: folder, index: 0 },
+          { op: "move", id: third, parentId: folder, index: 3 },
+        ]);
+        assert.deepEqual(await order(), [first, second, fourth, third]);
+        await apply([{ op: "move", id: third, parentId, index: 0 }]);
+        assert.deepEqual(await order(), [first, second, fourth]);
+        await apply([{ op: "move", id: third, parentId: folder, index: 2 }]);
+        assert.deepEqual(await order(), [first, second, third, fourth]);
         const { previewId } = await read({ cmd: "preview", edits: [{ op: "remove", id: first }] });
         await approve();
         if (browser === "firefox")
@@ -669,6 +674,8 @@ test(
         await apply([
           { op: "remove", id: first },
           { op: "remove", id: second },
+          { op: "remove", id: third },
+          { op: "remove", id: fourth },
         ]);
         const [shared] = await apply(
           ["A", browser === "chrome" ? "B" : "C"].map((title) => ({
@@ -682,6 +689,10 @@ test(
       }
       const { chrome: left, firefox: right } = clients;
       const peer = await (await daemon.get("/profiles")).json();
+      const peerLabel = (browser) => {
+        const { id, alias } = peer.find((p) => p.browser === browser);
+        return alias + " (" + id + ")";
+      };
       const start = {
         cmd: "sync_preview",
         parentId: left.folder,
@@ -703,6 +714,15 @@ test(
         peerProfile: peer.find((p) => p.browser === "chrome").id,
       });
       assert.equal(reverse.error.code, "busy");
+      await settings.getByText(peerLabel("firefox"), { exact: true }).waitFor({ timeout: 5000 });
+      await until(
+        () =>
+          firefox.evaluate(
+            fxSettings,
+            `document.querySelector("#approve-bookmarks")?.closest("section")?.textContent.includes(${JSON.stringify(peerLabel("chrome"))})`,
+          ),
+        "Firefox shows the other profile's alias and ID",
+      );
       await mkdir("dist/qa", { recursive: true });
       await settings
         .locator("section")
@@ -732,6 +752,40 @@ test(
         [[], []],
       );
       await left.read({ cmd: "sync_cancel", previewId: next.previewId });
+      const beforeRename = await left.read(savedPair);
+      await left.approve();
+      await right.approve();
+      await cli("profiles", "rename", start.peerProfile, "reading");
+      assert.equal(
+        (await left.invoke({ cmd: "sync_apply", previewId: beforeRename.previewId })).error.code,
+        "stale_preview",
+      );
+      const revised = { title: "New chapter", url: site.url + "chapter#opening" };
+      await right.apply([{ op: "update", id: right.shared, ...revised }]);
+      const revision = await left.read(savedPair);
+      assert.deepEqual(
+        revision.sides.map((s) => s.changes.length),
+        [1, 0],
+      );
+      const [change] = revision.sides[0].changes;
+      assert.equal(change.op, "update");
+      assert.equal(change.before.title, "A");
+      assert.equal(change.after.title, revised.title);
+      assert.equal(change.after.url, revised.url);
+      const confirm = { cmd: "sync_apply", previewId: revision.previewId };
+      await left.approve();
+      assert.equal((await left.invoke(confirm)).error.code, "approval_required");
+      assert.deepEqual(await titles(left), ["A", "B", "C"]);
+      await right.approve();
+      assert.equal((await left.read(confirm)).state, "complete");
+      for (const client of [left, right]) {
+        const {
+          items: [item],
+        } = await client.read({ cmd: "get", id: client.shared, fullUrls: true });
+        assert.equal(item.id, client.shared);
+        assert.equal(item.title, revised.title);
+        assert.equal(item.url, revised.url);
+      }
       await left.apply([{ op: "rename", id: left.shared, title: "Left" }]);
       await right.apply([{ op: "rename", id: right.shared, title: "Right" }]);
       const conflict = await left.read(savedPair);
@@ -764,12 +818,6 @@ test(
     await step(
       "profile aliases survive a daemon restart with the original Chrome offline",
       async () => {
-        const cli = async (...args) => {
-          const { stdout } = await promisify(execFile)(resolve("dist/omw"), args, {
-            env: { ...process.env, OMW_HOME: join(dir, "home") },
-          });
-          return JSON.parse(stdout);
-        };
         const profiles = () => cli("profiles", "list");
         const first = (await profiles()).find((p) => p.browser === "chrome");
         assert.ok(first.connected);
