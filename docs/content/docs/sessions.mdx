@@ -38,7 +38,7 @@ A session's first command decides the browser it stays in: the browser named by 
 
 Each session has one queue. Commands for a session run one at a time, in the order the daemon receives them, so a click that follows a snapshot acts on the page that snapshot described. Sessions do not share a queue, and a page that responds slowly in one session does not hold another session.
 
-`dialog` and `close_session` are answered outside the session queue, so they still reach a tab whose command is waiting. One session can have 32 commands running or waiting at once.
+`dialog` and `close_session` are answered outside the session queue, so they still reach a tab whose command is waiting. One session can have 32 commands running or waiting at once. A command that the browser has not finished by its deadline, for example on a page showing its print preview, no longer holds the queue: the next command starts, and the earlier one keeps its slot among the 32 until the browser ends it.
 
 ## New tabs open in the background
 
