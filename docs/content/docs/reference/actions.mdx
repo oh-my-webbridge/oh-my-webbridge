@@ -84,6 +84,8 @@ A bare `snapshot` stops at 24000 characters of tree text. Its JSON result then t
 | `locate`        | `by`, `value`, `name`, `nth`, `cmd`, `text`, `property`, `attribute`     | Builds a selector from `by` (`role`, `text`, `label`, `placeholder`, `alt`, `title`, `testid`, `css`, `xpath`) and runs `cmd`, an element action that defaults to `get`.                                    |
 | `dialog_status` | none                                                                     | Returns the pending JavaScript dialog as `dialog`, or `null`.                                                                                                                                               |
 
+In Chrome, `evaluate` runs in the page's global scope. Top-level `const`, `let` and `class` declarations remain there until the next document, so declaring the same name in a later call fails. Keep declarations inside an IIFE.
+
 ## Input
 
 | Action                             | Arguments                                                          | Notes                                                                                                                                                                          |
@@ -114,7 +116,7 @@ A bare `snapshot` stops at 24000 characters of tree text. Its JSON result then t
 | `load`       | `load` waits for `readyState === "complete"`; `domcontentloaded` waits for the document to leave `loading`. |
 | `state`      | `visible` (default) or `hidden`, which inverts the condition.                                               |
 
-For an asynchronously rendered panel, `wait {"idle":true}` waits for a complete document and a quiet period in both observed network activity and DOM mutations. The default quiet period is 300 ms. Pass `idle` as a number from 50 to 5000 to choose another duration. You can combine `idle` with a visible selector, text, URL, expression or load condition. When the final content is known, wait for that content directly.
+For an asynchronously rendered panel, `wait {"idle":true}` waits for a complete document and a quiet period in both observed network activity and DOM mutations. The default quiet period is 300 ms. Pass `idle` as a number from 50 to 5000 to choose another duration. You can combine `idle` with a visible selector, text, URL, expression or load condition. When the final content is known, wait for that content directly. A request that stays open, such as a mail client's long poll or a streaming connection, keeps `idle` from settling; on such pages wait for text, a selector or a URL.
 
 ## Frames
 
@@ -141,6 +143,8 @@ A selection ends when its frame navigates or is removed, or, in Chrome, when the
 | `download`    | `url` (HTTP(S)), `filename`                                                                                                         | Returns `path`, `sizeBytes`, `mimeType` and `id` on the browser's host. A cancel or timeout interrupts the download.                                                                                                              |
 
 A screenshot whose encoded result exceeds 32 MiB fails with `result_too_large`.
+
+Changing Chrome's "Allow access to file URLs" switch for the extension reloads it, and the reload releases every session's tabs. The pages stay open. Turn the switch on before a task that uploads files, or `borrow_tab` the page again after changing it.
 
 ## Network, console, storage and cookies
 
