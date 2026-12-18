@@ -158,6 +158,39 @@ test("close_session names itself as the cause of the commands it cancels", async
   });
 });
 
+test("a command that never settles holds its session only until its deadline", async (t) => {
+  const f = await transport(t, "stuck-deadline");
+  const entered = Promise.withResolvers();
+  const query = globalThis.chrome.tabs.query;
+  let calls = 0;
+  // The first listing never settles, as a CDP call does under a print preview.
+  globalThis.chrome.tabs.query = (filter) => {
+    if (++calls > 1) return query(filter);
+    entered.resolve();
+    return new Promise(() => {});
+  };
+  f.socket.onmessage({
+    data: JSON.stringify({
+      type: "request",
+      id: "stuck",
+      command: { session: "task", action: "list_targets", args: {} },
+      deadline: Date.now() + 300,
+    }),
+  });
+  await entered.promise;
+  f.deliver("next", "task", "list_targets");
+  f.deliver("other", "elsewhere", "list_targets");
+  await settle(() => f.responses().some((m) => m.id === "other"));
+  const reply = (id) => f.responses().find((m) => m.id === id);
+  // Before the deadline, the next command of the session still waits its turn.
+  assert.ok(Array.isArray(reply("other").result));
+  assert.equal(reply("next"), undefined);
+  await settle(() => reply("next") !== undefined);
+  assert.ok(Array.isArray(reply("next").result));
+  // The stuck command keeps no reply of its own; the daemon answers its deadline.
+  assert.equal(reply("stuck"), undefined);
+});
+
 test("a reply after a large one waits for the socket to drain and keeps its order", async (t) => {
   const f = await transport(t, "drain");
   f.page.title = "x".repeat(6 << 20);
