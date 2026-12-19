@@ -3,6 +3,7 @@ import { fail, fault, type Args, type Budget } from "./protocol.js";
 import { sessionGenerations, sessionNames, pageClient } from "./state.js";
 import { readConnection, readPreferences } from "./status.js";
 import { format, resolveLanguage } from "./i18n.js";
+import { updateWorkspaceReview, type WorkspaceReviewIntent } from "./workspace.js";
 
 type Content = {
   kind: "page" | "selection" | "image" | "link";
@@ -304,14 +305,30 @@ export function startInbox() {
       void tail.then(() => chrome.storage.session.remove(["inboxItems", "handoff", "inboxIssue"]));
     }
   });
-  chrome.runtime.onMessage.addListener((intent: Intent, sender, respond) => {
-    if (!intent?.inbox || sender.id !== chrome.runtime.id || sender.url?.split("#")[0] !== app)
-      return false;
-    void serial(() => handle(intent)).then(respond, (e: Error) =>
-      respond({ error: fault(e).code }),
-    );
-    return true;
-  });
+  chrome.runtime.onMessage.addListener(
+    (intent: Intent | WorkspaceReviewIntent, sender, respond) => {
+      if (
+        !intent ||
+        typeof intent !== "object" ||
+        sender.id !== chrome.runtime.id ||
+        sender.url?.split("#")[0] !== app
+      )
+        return false;
+      if ("workspaceReviewAction" in intent) {
+        if (intent.workspaceReviewAction !== "cancel" && intent.workspaceReviewAction !== "approve")
+          return false;
+        void updateWorkspaceReview(intent).then(respond, (err: Error) =>
+          respond({ error: fault(err).code }),
+        );
+        return true;
+      }
+      if (!intent.inbox) return false;
+      void serial(() => handle(intent)).then(respond, (e: Error) =>
+        respond({ error: fault(e).code }),
+      );
+      return true;
+    },
+  );
   const menu = "send-inbox";
   chrome.runtime.onInstalled.addListener(() => {
     void readPreferences().then(({ language }) => {

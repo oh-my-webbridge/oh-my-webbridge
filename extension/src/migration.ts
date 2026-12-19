@@ -84,7 +84,7 @@ async function breadcrumb(id: string, budget: Budget) {
     parent = row.parentId;
   }
   return {
-    folder: path.map((part) => part.title).join(" / ") + " (" + folder.id + ")",
+    folder: path.map((part) => part.title).join(" / ") + " · ID " + folder.id,
     folderId: folder.id,
     pathKey: await digest(path),
   };

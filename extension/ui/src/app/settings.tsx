@@ -217,6 +217,13 @@ export function Settings(): React.ReactElement {
     <>
       <PageTitle title={t("settingsTitle")} />
       <div className="flex flex-col gap-7">
+        <Approval />
+        <MigrationPanel />
+        <FileReview />
+        <TabApproval />
+        <WatchApproval />
+        <WorkspacePanel />
+        <Inbox />
         <Group title={t("groupConnection")}>
           <Row label={t("status")}>
             {connection && <ConnectionLabel state={connection.state} />}
@@ -274,13 +281,6 @@ export function Settings(): React.ReactElement {
             </div>
           )}
         </Group>
-        <Inbox />
-        <WorkspacePanel />
-        <TabApproval />
-        <WatchApproval />
-        <FileReview />
-        <MigrationPanel />
-        <Approval />
         <RecoveryList />
         <Group title={t("searchGroup")}>
           {sources.map((source) =>

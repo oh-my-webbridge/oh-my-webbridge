@@ -970,7 +970,7 @@ test(
             [1, 1],
           );
           for (const [i, p] of peers.entries()) {
-            const label = "Shelf / Guides (" + folders[i].folder + ")";
+            const label = "Shelf / Guides · ID " + folders[i].folder;
             await until(
               () =>
                 p.evaluate(
@@ -1195,7 +1195,7 @@ test(
           await click("#inbox-tabs");
           for (const tab of selected) await click('[data-inbox-tab="' + tab + '"]');
           await click("#inbox-preview");
-          await visible("#inbox-review");
+          await visible("#inbox-destination");
           assert.equal(
             await evaluate(
               'document.querySelector("#inbox-review").textContent.includes("private=")',
@@ -1239,7 +1239,7 @@ test(
         assert.deepEqual(afterAck.receipts, [{ id: item.id, ...ack }]);
         assert.equal((await read(client, item.id)).error.code, "item_unavailable");
         await preview();
-        await click("#inbox-review > label:nth-of-type(2) input");
+        await click("#inbox-include-url");
         const second = await send();
         assert.notEqual(second.id, item.id);
         const limited = await call(client, "inbox", { cmd: "list", limit: 1 }, browser);
@@ -1282,9 +1282,9 @@ test(
         assert.equal((await request("list")).items.length, 10);
         await preview(selected);
         await click("#inbox-send");
-        await visible('section:has(#inbox-review) > [role="alert"]');
+        await visible('#inbox-review [role="alert"]');
         assert.deepEqual(await list(), before);
-        await click("#inbox-review > label:first-of-type input");
+        await click("#inbox-review [data-inbox-entry='0']");
         await send();
         assert.equal((await list()).total, 50);
         await close();
@@ -1340,6 +1340,18 @@ test(
         assert.equal((await call(target, "list_tabs")).tabs.length, 0);
         const { planId } = await send(target, plan);
         const restore = { cmd: "restore", planId };
+        const duplicate = { workspaceReviewAction: "approve", id: planId, indices: [0, 0] };
+        assert.equal(
+          await ui.evaluate(`chrome.runtime.sendMessage(${JSON.stringify(duplicate)})`),
+          false,
+        );
+        for (const action of ["cancel", "approve"]) {
+          const stale = { workspaceReviewAction: action, id: cancelled.planId, indices: [0] };
+          assert.equal(
+            await ui.evaluate(`chrome.runtime.sendMessage(${JSON.stringify(stale)})`),
+            false,
+          );
+        }
         await denied(target, restore, "approval_required");
         await ui.visible("#approve-workspace");
         if (browser === "chrome")
@@ -1843,6 +1855,21 @@ test(
         assert.deepEqual(end.items[1].spans, []);
         assert.equal(end.items[1].headers[0].cells[0].text, "Area");
         assert.equal(end.complete, true);
+        const body = await extract({ selector: "#sections tbody:first-of-type", type: "tables" });
+        assert.deepEqual(
+          body.items.map((row) => row.cells.map((cell) => cell.text)),
+          [["North", "Apple", "1"], ["2"]],
+        );
+        assert.ok(body.items.every((row) => row.caption === null && row.headers.length === 0));
+        const single = await extract({
+          selector: "#sections tbody:first-of-type tr:first-child",
+          type: "tables",
+        });
+        assert.equal(single.items.length, 1);
+        assert.deepEqual(
+          single.items[0].cells.map((cell) => cell.text),
+          ["North", "Apple", "1"],
+        );
         const huge = await extract({ selector: "#big", type: "tables" });
         assert.equal(huge.complete, false);
         assert.equal(huge.nextCursor, null);
@@ -2109,8 +2136,10 @@ test(
           assert.deepEqual(coupon.layout.clippedBy, ["div"]);
           assert.equal(coupon.layout.samples.length, 3);
           assert.ok(coupon.layout.samples.every((point) => point.within));
-          const field = await read("diagnose", { selector: "input" });
+          const field = await read("diagnose", { selector: "input:not([id])" });
           assert.equal(field.accessibility.hasName, false);
+          const namedInput = await read("diagnose", { selector: "#named-input" });
+          assert.equal(namedInput.accessibility.hasName, true);
           assert.equal(compareDiagnostics(field, field).reason, "marker_missing");
           for (const [args, code] of [
             [{ selector: "*" }, "ambiguous_selector"],
@@ -2184,7 +2213,7 @@ test(
             const path = await ui.evaluate(
               'document.querySelector("#file-review bdi").textContent',
             );
-            assert.ok(path.endsWith("Shelf / Library (" + folderId + ")"), path);
+            assert.ok(path.endsWith("Shelf / Library · ID " + folderId), path);
             await ui.evaluate(
               `(()=>{document.querySelector("#file-source").value=${JSON.stringify(source)};document.querySelector("#file-search").value=${JSON.stringify(search)};return true})()`,
             );
@@ -2240,7 +2269,13 @@ test(
               `${api}.bookmarks.move(${JSON.stringify(folderId)},{parentId:${JSON.stringify(parentId)}}).then(()=>true)`,
             );
           await moveFolder(otherId);
+          const priorBackup = () =>
+            ui.evaluate(
+              `${api}.storage.local.get("fileBackup").then(value=>value.fileBackup?.at ?? null)`,
+            );
+          const beforeMove = await priorBackup();
           await reject(moved, "stale_preview");
+          assert.equal(await priorBackup(), beforeMove);
           await until(
             () => ui.evaluate('!document.querySelector("#file-review")'),
             "close the review after the bookmark folder moves",
@@ -2508,7 +2543,7 @@ test(
         );
         assert.equal((await left.invoke(pair.req)).error?.code, "stale_ref");
         for (const [i, label] of labels.entries()) {
-          assert.ok(label.includes("(" + nested[i].folder + ")"));
+          assert.ok(label.includes(" · ID " + nested[i].folder));
           for (const s of sides)
             assert.ok(label.includes(s.profile.alias + " (" + s.profile.id + ")"));
         }

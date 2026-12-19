@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import type { MigrationView } from "@ext/migration.ts";
+import { ArrowLeftRight } from "lucide-react";
+import { ReviewBar, ReviewSheet } from "@/components/review-sheet";
 import { Button } from "@/components/ui/button";
 import { useStored } from "@/lib/extension";
 import { useI18n } from "@/lib/i18n";
@@ -22,21 +24,20 @@ export function MigrationPanel() {
   const pending = expired !== review.id && !approved;
   const permitted = !review.useMatches || consent === review.id;
   return (
-    <section id="migration-review" className="space-y-3 rounded-xl border bg-card p-4 text-sm">
-      <h2 className="font-semibold">{t("compareAccess")}</h2>
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+    <ReviewSheet id="migration-review" icon={ArrowLeftRight} title={t("compareAccess")}>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
         <dt className="text-muted-foreground">{t("compareSource")}</dt>
-        <dd className="break-all">
+        <dd className="break-all" dir="ltr">
           <bdi>{review.source}</bdi>
         </dd>
         <dt className="text-muted-foreground">{t("compareDestination")}</dt>
-        <dd className="break-all">
+        <dd className="break-all" dir="ltr">
           <bdi>{review.destination}</bdi>
         </dd>
         <dt className="text-muted-foreground">
           {t(review.side === "source" ? "compareFrom" : "compareTo")}
         </dt>
-        <dd className="break-all">
+        <dd className="break-all" dir="ltr">
           <bdi>{review.folder}</bdi>
         </dd>
       </dl>
@@ -44,8 +45,7 @@ export function MigrationPanel() {
         <p role="alert">{t("workspaceExpired")}</p>
       ) : (
         <>
-          <p>{t("compareScope")}</p>
-          <p>{t("reviewUntil", { time: new Date(review.expires).toLocaleTimeString() })}</p>
+          <p className="text-xs text-muted-foreground">{t("compareScope")}</p>
           {approved && (
             <p id="comparison-ready" role="status">
               {t("compareReady")}
@@ -67,7 +67,14 @@ export function MigrationPanel() {
           {t("compareSync")}
         </label>
       )}
-      <div className="flex flex-wrap gap-2">
+      <ReviewBar expires={expired === review.id ? undefined : review.expires}>
+        <Button
+          id="stop-comparison"
+          variant="outline"
+          onClick={() => void chrome.storage.session.remove(keys)}
+        >
+          {t(approved ? "compareStop" : "workspaceCancel")}
+        </Button>
         {pending && (
           <Button
             id="approve-comparison"
@@ -82,14 +89,7 @@ export function MigrationPanel() {
             {t("compareApprove")}
           </Button>
         )}
-        <Button
-          id="stop-comparison"
-          variant="outline"
-          onClick={() => void chrome.storage.session.remove(keys)}
-        >
-          {t("compareStop")}
-        </Button>
-      </div>
-    </section>
+      </ReviewBar>
+    </ReviewSheet>
   );
 }

@@ -123,12 +123,16 @@ export function diagnose(
     const native = labels && Array.from(labels).some((label) => label.textContent?.trim());
     const text =
       ["button", "a", "summary"].includes(element.localName) && element.textContent?.trim();
+    const buttonValue =
+      element instanceof HTMLInputElement &&
+      ["button", "submit", "reset"].includes(element.type) &&
+      element.value.trim();
     const alt = element.getAttribute("alt");
     result.accessibility = {
       state: "observed",
       source: "dom",
       role: element.getAttribute("role")?.slice(0, 64) ?? null,
-      hasName: !!(labelled || explicit || native || text || alt?.trim()),
+      hasName: !!(labelled || explicit || native || text || buttonValue || alt?.trim()),
       hasLabel: !!native,
       hasAlt: element.localName === "img" ? alt !== null : null,
     };
