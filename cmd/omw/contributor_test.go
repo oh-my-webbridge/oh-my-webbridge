@@ -109,7 +109,8 @@ func TestContributorReports(t *testing.T) {
 	if err != nil || len(l.Reports) != 1 || l.Reports[bridge.Version+"/click/silent_miss"] != 8 || len(l.Calls) != 0 {
 		t.Fatalf("reports: %+v, %v", l, err)
 	}
-	for _, action := range []string{"keyboard", "mouse", "dialog_status"} {
+	actions := []string{"keyboard", "mouse", "dialog_status", "search_detail", "bookmarks", "workspace", "local_bookmarks", "migration"}
+	for _, action := range actions {
 		if err := report(action, "timeout"); err != nil {
 			t.Fatal(err)
 		}
@@ -122,7 +123,7 @@ func TestContributorReports(t *testing.T) {
 	if err := json.Unmarshal(stats.Bytes(), &summary); err != nil {
 		t.Fatal(err)
 	}
-	for _, action := range []string{"keyboard", "mouse", "dialog_status"} {
+	for _, action := range actions {
 		if summary.Reports[bridge.Version+"/"+action+"/timeout"] != 1 {
 			t.Fatalf("missing separate count for %s: %s", action, stats.String())
 		}
