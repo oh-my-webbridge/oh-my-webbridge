@@ -3,11 +3,12 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { until } from "../../tests/fixtures/e2e-bridge.mjs";
-import { handoff } from "./handoff.mjs";
+import { handoff, filmReview } from "./handoff.mjs";
+import { setTimeout as pause } from "node:timers/promises";
 
 const site = "http://northline.test/";
 
-export async function settings({ first, capture, root, sheet, output }) {
+export async function settings({ first, capture, root, output }) {
   const { call, toggle, page, worker } = first;
   async function open(task, path) {
     const url = site + path;
@@ -30,7 +31,8 @@ export async function settings({ first, capture, root, sheet, output }) {
   await page.locator("#inbox-send:enabled").waitFor();
   await capture("inbox", page, "#inbox-review");
   await page.locator("#inbox-destination").selectOption("");
-  await handoff({ page, sheet, output, root });
+  const context = { page, output, root };
+  await handoff(context);
   await page.locator("#inbox-tabs").waitFor();
   assert.equal((await inbox()).items.length, 1);
 
@@ -50,7 +52,16 @@ export async function settings({ first, capture, root, sheet, output }) {
   const { planId } = await workspace("monday", { cmd: "plan", id, revision });
   await page.locator("#approve-workspace").waitFor();
   await capture("workspace", page, "section:has(#workspace-review)");
-  await approve("workspace", "#workspace-review");
+  await filmReview(context, "workspace", "section:has(#workspace-review)", async () => {
+    const repeated = page.locator("[data-workspace-repeat]").last();
+    await repeated.hover();
+    await pause(600);
+    await repeated.click();
+    await pause(950);
+    await repeated.click();
+    await pause(800);
+    await approve("workspace", "#workspace-review");
+  });
   assert.ok((await workspace("monday", { cmd: "restore", planId })).accepted);
   await until(
     async () => (await workspace("monday", { cmd: "status", planId })).state === "complete",
@@ -62,15 +73,18 @@ export async function settings({ first, capture, root, sheet, output }) {
   const audio = [
     await open("audiobooks", "listen/glass-orchard"),
     await open("audiobooks", "listen/field-notes"),
+    await open("audiobooks", "books/moon-garden"),
   ];
+  await worker.evaluate((id) => chrome.tabs.update(id, { pinned: true }), audio[2]);
   const muted = await tabs({ cmd: "preview", operation: "mute", tabIds: audio, muted: true });
   await capture("tabs", page, "#task-tab-review");
   await approve("tabs", "#task-tab-review");
   const applied = await tabs({ cmd: "apply", previewId: muted.previewId });
   assert.deepEqual(
     applied.results.map((r) => r.state),
-    ["confirmed", "confirmed"],
+    ["confirmed", "confirmed", "skipped"],
   );
+  assert.equal(applied.results[2].reason, "pinned");
 
   await toggle("pageWatch");
   const watch = (args) => call("restock", "watch", args);

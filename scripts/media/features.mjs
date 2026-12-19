@@ -13,6 +13,7 @@ import { bookmarks } from "./bookmarks.mjs";
 import { settings } from "./settings.mjs";
 import { contributor } from "./contributor.mjs";
 import { terminal } from "./terminal.mjs";
+import { fitWindow } from "./stage.mjs";
 import { commands, profiles } from "./commands.mjs";
 
 const run = promisify(execFile);
@@ -71,15 +72,19 @@ async function pair({ daemon, extension, alias, contexts, cli }) {
       "--accept-lang=en-US",
       "--no-proxy-server",
       "--disable-gpu",
+      "--hide-scrollbars",
+      "--silent-debugger-extension-api",
+      "--window-size=948,593",
+      "--force-device-scale-factor=2",
       "--disable-extensions-except=" + extension,
       "--load-extension=" + extension,
     ],
-    viewport: { width: 948, height: 593 },
-    deviceScaleFactor: 2,
+    viewport: null,
     colorScheme: "light",
     locale: "en-US",
   });
   contexts.push(context);
+  await fitWindow(context, { width: 948, height: 760 });
   context.setDefaultTimeout(8000);
   await context.route("http://northline.test/**", bookshop);
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
@@ -137,7 +142,16 @@ export async function recordFeatures(start = startDaemon) {
     const readPanel = async (page, selector) => {
       const panel = page.locator(selector);
       await panel.waitFor();
-      await panel.scrollIntoViewIfNeeded();
+      await page.waitForFunction((selector) => {
+        const section = document.querySelector(selector);
+        const mark = section?.querySelector("header img");
+        return (
+          mark?.naturalWidth &&
+          getComputedStyle(mark).opacity === "1" &&
+          getComputedStyle(section).opacity === "1" &&
+          section.getAnimations({ subtree: true }).length === 0
+        );
+      }, selector);
       const profiles = await (await daemon.get("/profiles")).json();
       await panel.evaluate(
         (node, { dir, ids }) => {
@@ -156,7 +170,19 @@ export async function recordFeatures(start = startDaemon) {
         },
         { dir: root, ids: profiles.map((profile) => profile.id) },
       );
+      // Shortening fixture paths changes the height of the narrow file review.
+      await panel.evaluate((node) => {
+        node.scrollIntoView({ block: "center", behavior: "instant" });
+        const { left, top, width, bottom } = node.getBoundingClientRect();
+        if (
+          Math.floor(bottom) > innerHeight ||
+          !node.contains(document.elementFromPoint(left + width / 2, top + 12))
+        )
+          throw Error(`Review outside the viewport (${top} to ${bottom} of ${innerHeight})`);
+      });
       assert(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth));
+      assert.equal(await page.locator("h1").count(), 1);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       return await panel.screenshot({ animations: "disabled" });
     };
     const capture = async (name, page, selector, pair) => {
@@ -166,6 +192,17 @@ export async function recordFeatures(start = startDaemon) {
         windows.push({ screenshot, title: current.alias });
       }
       await terminal({ page: sheet, output: image(name), windows });
+      // A second view reads the same pending request without resizing the filmed window.
+      const narrow = await page.context().newPage();
+      try {
+        await narrow.setViewportSize({ width: 390, height: 960 });
+        await narrow.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+        await narrow.goto(page.url());
+        await narrow.locator("html.dark").waitFor();
+        await writeFile(image(name + "-narrow"), await readPanel(narrow, selector));
+      } finally {
+        await narrow.close();
+      }
       console.log(name);
     };
     // Contributor mode lives on a separate branch. Use its own build when available.
@@ -178,12 +215,12 @@ export async function recordFeatures(start = startDaemon) {
         output: image("contributor"),
       });
     }
-    await settings({ first, capture, root, sheet, output });
+    await settings({ first, capture, root, output });
     const render = (name, options) => terminal({ page: sheet, output: image(name), ...options });
     await commands({ first, cli, render });
     const second = await pair({ daemon, extension, alias: "home", contexts, cli });
     await profiles({ first, second, cli, render });
-    await bookmarks({ first, second, capture });
+    await bookmarks({ first, second, capture, root, output });
   } finally {
     try {
       await Promise.all(contexts.map((context) => context.close()));

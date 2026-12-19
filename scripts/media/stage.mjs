@@ -101,7 +101,7 @@ async function startDaemon(home) {
 
 // Streams a page's frames with CDP screencast. Frames arrive whenever the page
 // repaints; compose.mjs turns them into a constant frame rate.
-async function screencast(page, dir) {
+export async function screencast(page, dir) {
   await mkdir(dir, { recursive: true });
   const cdp = await page.context().newCDPSession(page);
   const frames = [];
@@ -245,7 +245,7 @@ export async function openStage(work, { daemon = true, language = "en", headed =
 
 // --window-size includes the window frame, so the window grows until its
 // pages measure exactly the recorded viewport.
-async function fitWindow(context) {
+export async function fitWindow(context, target = viewport) {
   const page = context.pages()[0] ?? (await context.newPage());
   const cdp = await context.newCDPSession(page);
   const { windowId, bounds } = await cdp.send("Browser.getWindowForTarget");
@@ -253,14 +253,14 @@ async function fitWindow(context) {
   await cdp.send("Browser.setWindowBounds", {
     windowId,
     bounds: {
-      width: bounds.width + viewport.width - width,
-      height: bounds.height + viewport.height - height,
+      width: bounds.width + target.width - width,
+      height: bounds.height + target.height - height,
     },
   });
   await until(
     async () =>
       (await page.evaluate(() => [innerWidth, innerHeight])).join() ===
-      `${viewport.width},${viewport.height}`,
+      `${target.width},${target.height}`,
     "window at the recorded viewport size",
   );
   await cdp.detach();

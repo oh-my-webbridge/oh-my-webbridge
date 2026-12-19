@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { setTimeout as pause } from "node:timers/promises";
+import { filmReview } from "./handoff.mjs";
 
-export async function bookmarks({ first, second, capture }) {
+export async function bookmarks({ first, second, capture, root, output }) {
   for (const profile of [first, second]) {
     await profile.toggle("bookmarks");
     await profile.toggle("editBookmarks");
@@ -63,7 +65,16 @@ export async function bookmarks({ first, second, capture }) {
   await second.page.locator("#approve-bookmarks").waitFor();
   await capture("sync", first.page, "#bookmark-review", [first, second]);
   await first.page.locator("#approve-bookmarks").click();
-  await second.page.locator("#approve-bookmarks").click();
+  const page = second.page;
+  await filmReview({ page, root, output }, "sync", "#bookmark-review", async () => {
+    const previous = page.locator('#bookmark-review [data-slot="collapsible-trigger"]');
+    await previous.click();
+    await pause(950);
+    await previous.click();
+    await pause(1150);
+    await page.locator("#approve-bookmarks").click({ delay: 120 });
+    await page.locator("#bookmark-review [role=status]").waitFor();
+  });
   for (const profile of [first, second]) {
     await profile.page.waitForFunction(async () => {
       const { bookmarkReview } = await chrome.storage.session.get("bookmarkReview");
