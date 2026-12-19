@@ -32,7 +32,8 @@
     "release:check": "node scripts/release.mjs check",
     "filters:update": "node scripts/update-filters.mjs",
     "release:audit": "node scripts/audit-release.mjs",
-    "media": "node scripts/media/record.mjs"
+    "media": "node scripts/media/record.mjs",
+    "media:features": "node scripts/media/features.mjs"
   },
   "dependencies": {
     "@ghostery/adblocker": "2.20.3"

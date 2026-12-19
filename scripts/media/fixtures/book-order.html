@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Purchase order · Northline Books</title>
+    <link rel="stylesheet" href="site.css" />
+    <style>
+      :root {
+        --ink-2: #56565b;
+      }
+      header.site {
+        justify-content: space-between;
+        padding-inline: 28px;
+      }
+      header.site nav {
+        gap: 0;
+      }
+      main {
+        max-width: 880px;
+        margin: auto;
+        padding: 24px 28px 40px;
+      }
+      .eyebrow {
+        color: var(--ink-2);
+        font-size: 13px;
+        font-weight: 600;
+      }
+      h1 {
+        margin: 4px 0;
+        font-size: 28px;
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+      }
+      .subtitle {
+        margin: 0 0 20px;
+        color: var(--ink-2);
+        font-size: 15px;
+      }
+      .sheet {
+        overflow-x: auto;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+      }
+      table {
+        width: 100%;
+        min-width: 480px;
+        border-collapse: collapse;
+        text-align: left;
+        font-size: 15px;
+      }
+      th,
+      td {
+        padding: 11px 16px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+      thead th {
+        color: var(--ink-2);
+        font-size: 13px;
+        font-weight: 600;
+        background: #f8f8f7;
+      }
+      tbody th {
+        width: 24%;
+        font-weight: 600;
+      }
+      tbody td:nth-last-child(1),
+      thead th:last-child {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      tbody:last-child tr:last-child td,
+      tbody:last-child th {
+        border-bottom: 0;
+      }
+      .book {
+        font-weight: 600;
+      }
+      .author {
+        color: var(--ink-2);
+        font-size: 13px;
+      }
+      @media (max-width: 560px) {
+        header.site,
+        main {
+          padding-inline: 20px;
+        }
+        header.site nav {
+          display: none;
+        }
+        th,
+        td {
+          padding-inline: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="site">
+      <strong>Northline Books</strong>
+      <nav>Purchasing</nav>
+    </header>
+    <main>
+      <div class="eyebrow">Purchase order · PO-2481</div>
+      <h1>Spring book order</h1>
+      <p class="subtitle">Harbor Street Press · 6 titles</p>
+      <div class="sheet">
+        <table id="purchase-order">
+          <thead>
+            <tr>
+              <th scope="col">Collection</th>
+              <th scope="col">Title</th>
+              <th scope="col">Format</th>
+              <th scope="col">Qty</th>
+            </tr>
+          </thead>
+          <tbody id="fiction">
+            <tr>
+              <th scope="rowgroup" rowspan="0">Fiction</th>
+              <td>
+                <div class="book">The Glass Orchard</div>
+                <div class="author">Mara Ellison</div>
+              </td>
+              <td>Hardcover</td>
+              <td>12</td>
+            </tr>
+            <tr>
+              <td>
+                <div class="book">A Place for Rain</div>
+                <div class="author">Nora Bell</div>
+              </td>
+              <td>Paperback</td>
+              <td>8</td>
+            </tr>
+          </tbody>
+          <tbody id="nonfiction">
+            <tr>
+              <th scope="rowgroup" rowspan="0">Nonfiction</th>
+              <td>
+                <div class="book">The Shape of Light</div>
+                <div class="author">Theo Grant</div>
+              </td>
+              <td>Hardcover</td>
+              <td>6</td>
+            </tr>
+            <tr>
+              <td>
+                <div class="book">Field Notes</div>
+                <div class="author">June Park</div>
+              </td>
+              <td>Paperback</td>
+              <td>10</td>
+            </tr>
+          </tbody>
+          <tbody id="children">
+            <tr>
+              <th scope="rowgroup" rowspan="0">Children</th>
+              <td>
+                <div class="book">Moon Garden</div>
+                <div class="author">Ivy Chen</div>
+              </td>
+              <td>Hardcover</td>
+              <td>8</td>
+            </tr>
+            <tr>
+              <td>
+                <div class="book">Little River</div>
+                <div class="author">Sam Carter</div>
+              </td>
+              <td>Paperback</td>
+              <td>6</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </main>
+  </body>
+</html>
