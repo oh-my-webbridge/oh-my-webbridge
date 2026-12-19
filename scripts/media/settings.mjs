@@ -6,7 +6,7 @@ import { until } from "../../tests/fixtures/e2e-bridge.mjs";
 import { handoff, filmReview } from "./handoff.mjs";
 import { setTimeout as pause } from "node:timers/promises";
 
-const site = "http://northline.test/";
+const site = "https://northline.test/";
 
 export async function settings({ first, capture, root, output }) {
   const { call, toggle, page, worker } = first;

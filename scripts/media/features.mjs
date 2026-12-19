@@ -13,6 +13,7 @@ import { bookmarks } from "./bookmarks.mjs";
 import { settings } from "./settings.mjs";
 import { contributor } from "./contributor.mjs";
 import { terminal } from "./terminal.mjs";
+import { releaseCover } from "./release.mjs";
 import { fitWindow } from "./stage.mjs";
 import { commands, profiles } from "./commands.mjs";
 
@@ -87,6 +88,7 @@ async function pair({ daemon, extension, alias, contexts, cli }) {
   await fitWindow(context, { width: 948, height: 760 });
   context.setDefaultTimeout(8000);
   await context.route("http://northline.test/**", bookshop);
+  await context.route("https://northline.test/**", bookshop);
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   await worker.evaluate(
     (token) =>
@@ -192,6 +194,7 @@ export async function recordFeatures(start = startDaemon) {
         windows.push({ screenshot, title: current.alias });
       }
       await terminal({ page: sheet, output: image(name), windows });
+      if (name === "sync") await releaseCover(sheet, windows[0].screenshot, image("cover"));
       // A second view reads the same pending request without resizing the filmed window.
       const narrow = await page.context().newPage();
       try {
@@ -205,7 +208,7 @@ export async function recordFeatures(start = startDaemon) {
       }
       console.log(name);
     };
-    // Contributor mode lives on a separate branch. Use its own build when available.
+    // Record the contributor commands with the requested CLI build.
     if (process.env.CONTRIBUTOR_BIN) {
       const contributorHome = join(root, "contributor");
       await mkdir(contributorHome);
