@@ -6,6 +6,8 @@ description: Commands of the omw daemon and command line client.
 
 `omw` is the Go daemon and its command line client. It listens on `127.0.0.1:17373` and has no option to bind another address or a network interface. `serve` and `start` run the daemon. `stop`, `status`, `doctor`, `pair`, `profiles`, `capabilities` and `call` need one already running.
 
+You can use `contributor`, `stats` and `report-issue` to manage local statistics while the daemon is stopped.
+
 | Command                 | Purpose                                                          |
 | ----------------------- | ---------------------------------------------------------------- |
 | `omw serve`             | Run the daemon in the foreground.                                |
@@ -18,6 +20,9 @@ description: Commands of the omw daemon and command line client.
 | `omw call`              | Send one action to a session.                                    |
 | `omw profiles`          | List paired profiles, set an alias or confirm a session binding. |
 | `omw capabilities`      | Inspect actions and permissions before opening a session.        |
+| `omw contributor`       | Control local recording of CLI action statistics.                |
+| `omw stats`             | Show local action timings and failures.                          |
+| `omw report-issue`      | Count a symptom and print a draft issue.                         |
 | `omw service install`   | Start the daemon at login and start it now.                      |
 | `omw service uninstall` | Remove the login entry and stop the daemon.                      |
 | `omw update`            | Install the latest release and restart the daemon.               |
@@ -194,6 +199,27 @@ omw call --timeout-ms 5000 research wait '{"selector":"#done"}'
 Flags come before the session name. Put `--` before a session name that starts with `-`.
 
 The client waits up to 125 seconds. The reply is printed as the daemon sends it. An HTTP status of 400 or above makes the command exit with status 1 after printing the reply.
+
+## Contributor mode
+
+Contributor mode is off by default. Turn it on before investigating a recurring problem. The setting applies to `omw call` processes that share this configuration directory. Direct SDK and HTTP requests are outside this sample.
+
+```sh
+omw contributor status
+omw contributor on
+omw stats
+omw report-issue --command click --symptom hidden_trap
+omw contributor off
+omw contributor clear
+```
+
+`on` persists across restarts. `off` stops recording and keeps existing data. `clear` deletes the history without changing the setting. Set `OMW_TELEMETRY=0` to disable recording for a process even when the saved setting is on.
+
+`stats` summarizes the last 512 calls by CLI version, browser and action. `auto` means the browser was unresolved. `successRate` ranges from 0 to 1. Timings are the median and 95th percentile in milliseconds. A failed batch counts as one failure, even if earlier steps ran. `failedThenEvaluate` counts failures immediately followed by `evaluate` in the same browser and version. Concurrent sessions can interleave, so this count alone cannot establish a workaround.
+
+`report-issue` records one observation and prints a local draft. Choose an action name and one of `selector_stale`, `hidden_trap`, `timeout`, `cdp_detached`, `extension_disconnected`, `outcome_unknown`, `action_failed`, `truncated`, `silent_miss`, `evaluate_fallback` or `other`. Reports with the same version, action and symptom share a counter and do not affect success rates. Review the draft before sharing it. At 128 distinct counters, clear the history before adding a new combination.
+
+The configuration directory holds the `contributor.enabled` marker, `contributor.lock` and `contributor.json` (samples and counters). The CLI never uploads these files or stores command arguments, page content, session names or raw errors in them.
 
 ## service install and uninstall
 

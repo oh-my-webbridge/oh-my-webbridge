@@ -30,10 +30,11 @@ The daemon requests the public release list from `api.github.com` 30 seconds aft
 - The extension keeps the daemon token, settings and release check cache in the browser's extension storage. Session state lives in session storage, which the browser clears when it restarts.
 - The daemon keeps its configuration, including the token, the session bindings and the result of the last update check in its configuration directory: `~/Library/Application Support/oh-my-webbridge` on macOS, `~/.config/oh-my-webbridge` on Linux, `%AppData%\oh-my-webbridge` on Windows, or the directory in `OMW_HOME`. Screenshots and PDFs go to the path given in the command, or to `artifacts` in that directory.
 - Files that the `download` action saves go to the browser's download folder.
+- [Contributor mode](./reference/cli.mdx#contributor-mode) is off by default. If you turn it on, the CLI keeps local action statistics and counts of symptoms you report in the configuration directory. It excludes command arguments, page content, session names and raw error messages. `omw contributor off` stops recording. `omw contributor clear` erases the records.
 
 ## Analytics
 
-The extension and the daemon contain no analytics, telemetry, crash reporting or advertising. The filter lists for [page presets](./presets.mdx) ship inside the extension.
+The CLI does not upload statistics or submit issues. `omw report-issue` prints a draft for you to review. The extension and daemon send no usage or crash reports. The filter lists for [page presets](./presets.mdx) ship inside the extension.
 
 ## Questions
 
