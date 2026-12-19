@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { FileReviewState } from "@ext/local-bookmarks.ts";
-import { FileSearch, History } from "lucide-react";
-import { ReviewBar, ReviewSheet } from "@/components/review-sheet";
+import { FileSearch, FileText, FolderInput, FolderOpen, Link2 } from "lucide-react";
+import { ReviewBar, ReviewResult, ReviewSheet } from "@/components/review-sheet";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useStored } from "@/lib/extension";
@@ -15,6 +16,17 @@ type State = {
 };
 type Backup = { fileBackup?: { before: { url: string }; after: string; at: number } };
 const keys: (keyof State)[] = ["fileReview", "fileGrant", "fileApproved", "fileSelected"];
+
+function CandidateAddress({ url }: { url: string }) {
+  const folder = new URL("../", url).href;
+  if (!url.startsWith(folder)) return url;
+  return (
+    <>
+      <span className="text-muted-foreground">{folder}</span>
+      <strong className="font-semibold">{url.slice(folder.length)}</strong>
+    </>
+  );
+}
 export function FileReview() {
   const { t, language } = useI18n();
   const view = useStored(() => chrome.storage.session.get<State>(keys), keys, "session");
@@ -42,7 +54,6 @@ export function FileReview() {
     <div className="space-y-3">
       {backup && (
         <ReviewSheet
-          icon={History}
           title={t("fileBackup")}
           subtitle={new Date(backup.at).toLocaleString(language)}
         >
@@ -66,7 +77,6 @@ export function FileReview() {
         <ReviewSheet
           key={review.id}
           id="file-review"
-          icon={FileSearch}
           title={<bdi>{review.folder}</bdi>}
           subtitle={t("tabControlled", { session: review.session })}
         >
@@ -114,17 +124,24 @@ export function FileReview() {
                     />
                   </label>
                   <Button type="submit" id="file-grant">
+                    <FileSearch aria-hidden className="size-4" />
                     {t("fileGrant")}
                   </Button>
                 </form>
               ) : (
                 <>
                   <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2 border-b pb-4">
-                    <dt className="text-muted-foreground">{t("fileSource")}</dt>
+                    <dt className="flex items-center gap-2 text-muted-foreground">
+                      <FolderOpen aria-hidden className="size-4" />
+                      {t("fileSource")}
+                    </dt>
                     <dd dir="ltr" className="select-all font-mono text-xs">
                       {view.fileGrant.source}
                     </dd>
-                    <dt className="text-muted-foreground">{t("fileSearch")}</dt>
+                    <dt className="flex items-center gap-2 text-muted-foreground">
+                      <FolderInput aria-hidden className="size-4" />
+                      {t("fileSearch")}
+                    </dt>
                     <dd dir="ltr" className="select-all font-mono text-xs">
                       {view.fileGrant.search}
                     </dd>
@@ -146,8 +163,12 @@ export function FileReview() {
                   return (
                     <div className="space-y-2 py-1" key={link.bookmarkId}>
                       <p className="text-xs text-muted-foreground">{t("fileOriginal")}</p>
-                      <p dir="ltr" className="select-all break-all font-mono text-sm font-medium">
-                        {link.url}
+                      <p
+                        dir="ltr"
+                        className="flex items-start gap-2 select-all break-all font-mono text-sm font-medium"
+                      >
+                        <FileText aria-hidden className="mt-0.5 size-4 shrink-0" />
+                        <span>{link.url}</span>
                       </p>
                       {row && (
                         <p className="pt-1 text-xs text-muted-foreground">
@@ -157,7 +178,10 @@ export function FileReview() {
                       {options.map((c) => (
                         <div
                           key={c.candidateId}
-                          className={selected === c ? "rounded-lg bg-accent" : ""}
+                          className={cn(
+                            "rounded-lg transition-colors duration-150",
+                            selected === c && "bg-(--omw-primary-tint)",
+                          )}
                         >
                           <label className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 rounded-lg px-3 py-2 hover:bg-accent/70">
                             <input
@@ -175,21 +199,22 @@ export function FileReview() {
                               }}
                             />
                             <span dir="ltr" className="min-w-0 select-all font-mono text-sm">
-                              {c.url}
+                              <CandidateAddress url={c.url} />
                             </span>
-                            <span className="text-xs text-muted-foreground">
-                              {c.size.toLocaleString(language)} B ·{" "}
-                              {new Date(c.modified).toLocaleString(language)}
+                            <span className="text-xs text-muted-foreground tabular-nums">
+                              <span className="font-medium text-foreground">
+                                {c.size.toLocaleString(language)} B
+                              </span>{" "}
+                              · {new Date(c.modified).toLocaleString(language)}
                             </span>
                           </label>
                           {selected === c && review.choice !== c.candidateId && (
-                            <p id="file-chosen" role="status">
+                            <p
+                              id="file-chosen"
+                              role="status"
+                              className="ps-10 pb-2 text-xs text-muted-foreground"
+                            >
                               {t("fileSelected")}
-                            </p>
-                          )}
-                          {selected === c && preview && view.fileApproved === c.candidateId && (
-                            <p id="file-approved" className="px-3 pb-2 text-xs" role="status">
-                              {t("workspaceReady")}
                             </p>
                           )}
                         </div>
@@ -203,7 +228,15 @@ export function FileReview() {
           {preview && (
             <p className="text-xs leading-relaxed text-muted-foreground">{t("fileWarning")}</p>
           )}
-          <ReviewBar expires={expired === review.id ? undefined : review.expires}>
+          <ReviewBar
+            expires={expired === review.id ? undefined : review.expires}
+            result={
+              preview &&
+              view.fileApproved === preview.candidateId && (
+                <ReviewResult id="file-approved">{t("workspaceReady")}</ReviewResult>
+              )
+            }
+          >
             <Button
               id="file-cancel"
               variant="outline"
@@ -219,6 +252,7 @@ export function FileReview() {
                     void chrome.storage.session.set({ fileApproved: preview.candidateId });
                 }}
               >
+                <Link2 aria-hidden className="size-4" />
                 {t("fileApprove")}
               </Button>
             )}

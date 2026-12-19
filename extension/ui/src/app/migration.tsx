@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { MigrationView } from "@ext/migration.ts";
-import { ArrowLeftRight } from "lucide-react";
-import { ReviewBar, ReviewSheet } from "@/components/review-sheet";
+import { ArrowRight, Folder, GitCompareArrows } from "lucide-react";
+import { ReviewBar, ReviewResult, ReviewSheet } from "@/components/review-sheet";
+import { ReviewChoice } from "@/components/review-choice";
 import { Button } from "@/components/ui/button";
 import { useStored } from "@/lib/extension";
 import { useI18n } from "@/lib/i18n";
@@ -24,39 +25,41 @@ export function MigrationPanel() {
   const pending = expired !== review.id && !approved;
   const permitted = !review.useMatches || consent === review.id;
   return (
-    <ReviewSheet id="migration-review" icon={ArrowLeftRight} title={t("compareAccess")}>
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-        <dt className="text-muted-foreground">{t("compareSource")}</dt>
-        <dd className="break-all" dir="ltr">
-          <bdi>{review.source}</bdi>
-        </dd>
-        <dt className="text-muted-foreground">{t("compareDestination")}</dt>
-        <dd className="break-all" dir="ltr">
-          <bdi>{review.destination}</bdi>
-        </dd>
-        <dt className="text-muted-foreground">
-          {t(review.side === "source" ? "compareFrom" : "compareTo")}
-        </dt>
-        <dd className="break-all" dir="ltr">
-          <bdi>{review.folder}</bdi>
-        </dd>
+    <ReviewSheet id="migration-review" title={t("compareAccess")}>
+      <dl className="grid items-center gap-3 @sm:grid-cols-[1fr_auto_1fr]">
+        <div className="min-w-0 space-y-1">
+          <dt className="type-caption text-muted-foreground">{t("compareSource")}</dt>
+          <dd className="font-medium" dir="ltr">
+            <bdi>{review.source}</bdi>
+          </dd>
+        </div>
+        <div aria-hidden className="flex items-center gap-2 text-muted-foreground">
+          <ArrowRight className="size-4 rotate-90 @sm:rotate-0" />
+        </div>
+        <div className="min-w-0 space-y-1 @sm:text-end">
+          <dt className="type-caption text-muted-foreground">{t("compareDestination")}</dt>
+          <dd className="font-medium" dir="ltr">
+            <bdi>{review.destination}</bdi>
+          </dd>
+        </div>
+        <div className="col-span-full flex flex-wrap items-start gap-x-5 gap-y-2 rounded-lg bg-accent px-3 py-3">
+          <dt className="flex items-center gap-2 text-muted-foreground">
+            <Folder aria-hidden className="size-4" />
+            {t(review.side === "source" ? "compareFrom" : "compareTo")}
+          </dt>
+          <dd className="break-all" dir="ltr">
+            <bdi>{review.folder}</bdi>
+          </dd>
+        </div>
       </dl>
       {expired === review.id ? (
         <p role="alert">{t("workspaceExpired")}</p>
       ) : (
-        <>
-          <p className="text-xs text-muted-foreground">{t("compareScope")}</p>
-          {approved && (
-            <p id="comparison-ready" role="status">
-              {t("compareReady")}
-            </p>
-          )}
-        </>
+        <p className="text-xs text-muted-foreground">{t("compareScope")}</p>
       )}
       {pending && review.useMatches && (
         <label className="flex items-start gap-2">
-          <input
-            type="checkbox"
+          <ReviewChoice
             id="compare-sync"
             className="mt-1"
             checked={consent === review.id}
@@ -67,7 +70,13 @@ export function MigrationPanel() {
           {t("compareSync")}
         </label>
       )}
-      <ReviewBar expires={expired === review.id ? undefined : review.expires}>
+      <ReviewBar
+        expires={expired === review.id ? undefined : review.expires}
+        result={
+          expired !== review.id &&
+          approved && <ReviewResult id="comparison-ready">{t("compareReady")}</ReviewResult>
+        }
+      >
         <Button
           id="stop-comparison"
           variant="outline"
@@ -86,6 +95,7 @@ export function MigrationPanel() {
                 });
             }}
           >
+            <GitCompareArrows aria-hidden className="size-4" />
             {t("compareApprove")}
           </Button>
         )}
