@@ -1,7 +1,10 @@
 import { useState, useEffect } from "react";
 import type { WorkspaceReview, WorkspaceReviewIntent } from "@ext/workspace.ts";
-import { FolderOpen } from "lucide-react";
-import { ReviewBar, ReviewSheet } from "@/components/review-sheet";
+import { Copy, FolderOpen, Save, Trash2 } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
+import { ReviewBar, ReviewResult, ReviewSheet, reviewSpring } from "@/components/review-sheet";
+import { ReviewChoice } from "@/components/review-choice";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { useStored } from "@/lib/extension";
@@ -18,6 +21,9 @@ function Review({ review, approved }: { review: WorkspaceReview; approved?: numb
   const [indices, setIndices] = useState(() => snapshot.pages.map((_, i) => i));
   const [expired, setExpired] = useState(() => expires <= Date.now());
   const [failed, setFailed] = useState(false);
+  const [related, setRelated] = useState("");
+  const reduce = useReducedMotion();
+  const Action = kind === "delete" ? Trash2 : kind === "restore" ? FolderOpen : Save;
   async function respond(intent: WorkspaceReviewIntent) {
     const result = await chrome.runtime.sendMessage<
       WorkspaceReviewIntent,
@@ -43,17 +49,29 @@ function Review({ review, approved }: { review: WorkspaceReview; approved?: numb
         <p role="alert">{t("workspaceExpired")}</p>
       ) : (
         <>
-          <ol className="max-h-72 divide-y overflow-y-auto">
+          <ol className="max-h-72 space-y-1 overflow-y-auto">
             {snapshot.pages.map((page, i) => {
               const url = new URL(page.url);
               const ordinal = continuation?.ordinals[i] ?? i;
               return (
-                <li key={i}>
-                  <label className="flex items-start gap-3 py-3 text-sm font-medium">
+                <li
+                  key={ordinal}
+                  className={cn(
+                    "rounded-lg transition-colors duration-150",
+                    related === page.url && "bg-(--omw-primary-tint)",
+                  )}
+                >
+                  <label
+                    className="flex items-start gap-3 p-3 text-sm font-medium"
+                    onPointerEnter={(event) => {
+                      if (event.pointerType === "mouse") setRelated(page.url);
+                    }}
+                    onPointerLeave={() => setRelated("")}
+                    onFocus={() => setRelated(page.url)}
+                    onBlur={() => setRelated("")}
+                  >
                     {kind !== "delete" && (
-                      <input
-                        className="mt-0.5 shrink-0"
-                        type="checkbox"
+                      <ReviewChoice
                         disabled={!!approved}
                         checked={(approved ?? indices).includes(i)}
                         onChange={(e) =>
@@ -70,9 +88,10 @@ function Review({ review, approved }: { review: WorkspaceReview; approved?: numb
                       <bdi>{page.title}</bdi>
                       {review.repeated.includes(ordinal) && (
                         <span
-                          className="ms-2 text-xs font-medium text-foreground"
+                          className="ms-2 inline-flex items-center gap-1 align-middle text-xs font-medium text-muted-foreground"
                           data-workspace-repeat={ordinal}
                         >
+                          <Copy aria-hidden className="size-4" />
                           {t("workspaceRepeat")}
                         </span>
                       )}
@@ -120,10 +139,14 @@ function Review({ review, approved }: { review: WorkspaceReview; approved?: numb
               </label>
             </div>
           )}
-          {approved ? <p role="status">{t("workspaceReady")}</p> : null}
         </>
       )}
-      <ReviewBar expires={expired || failed ? undefined : expires}>
+      <ReviewBar
+        expires={expired || failed ? undefined : expires}
+        result={
+          !expired && !failed && approved && <ReviewResult>{t("workspaceReady")}</ReviewResult>
+        }
+      >
         <Button
           variant="outline"
           id="cancel-workspace"
@@ -146,7 +169,19 @@ function Review({ review, approved }: { review: WorkspaceReview; approved?: numb
                 });
             }}
           >
+            <Action aria-hidden className="size-4" />
             {t(button)}
+            {kind !== "delete" && (
+              <motion.span
+                className="min-w-[2ch] border-s border-current/40 ps-2 tabular-nums"
+                key={indices.length}
+                initial={{ opacity: 0, y: reduce ? 0 : 3 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={reviewSpring}
+              >
+                {indices.length}
+              </motion.span>
+            )}
           </Button>
         )}
       </ReviewBar>
@@ -174,7 +209,6 @@ export function WorkspacePanel() {
   if (!review && !size) return null;
   return (
     <ReviewSheet
-      icon={FolderOpen}
       title={review ? review.snapshot.name : t("workspaceSize", { count: size ?? 0 })}
       subtitle={
         review && (
