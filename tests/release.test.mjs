@@ -163,6 +163,27 @@ test("release notes retain user headings, links and migration text without hashe
   assert.throws(() => releaseSection(changelog, "0.3.0"), /no release/u);
 });
 
+test("a minor release can require confirmation before the daemon updates", () => {
+  const release = { name: "oh-my-webbridge", newVersion: "0.7.0", type: "minor" };
+  const change = {
+    id: "bindings",
+    releases: [release],
+    summary: "# Rebind old tasks\n\n<!-- breaking -->\n\nChoose a profile.",
+  };
+  const notes = renderNotes({ changesets: [change] }, release);
+  assert.equal(notes.split("\n")[0], '<!-- omw-release: {"breaking":true,"security":false} -->');
+  assert.match(notes, /### Breaking changes\n\n#### Rebind old tasks/u);
+  assert.doesNotMatch(notes, /### New capabilities/u);
+  const example = {
+    ...change,
+    summary: "# Example\n\n```html\n<!-- breaking -->\n<!-- security -->\n```",
+  };
+  const other = { ...change, releases: [{ name: "another", type: "minor" }] };
+  const ordinary = renderNotes({ changesets: [example, other] }, release);
+  assert.match(ordinary, /"breaking":false,"security":false/u);
+  assert.doesNotMatch(ordinary, /### Breaking changes/u);
+});
+
 test("release notes start with the update flags and list security fixes first", () => {
   const release = { name: "oh-my-webbridge", newVersion: "1.0.0", type: "major" };
   const notes = renderNotes(
@@ -739,8 +760,11 @@ test("publication creates one draft, verifies it by id and publishes last", asyn
 });
 
 test("publication reuses a draft left by a failed run", async (t) => {
-  const result = await (await publishFixture(t, "omw-publish-draft-", [draftRelease(7)]))();
+  const result = await (
+    await publishFixture(t, "omw-publish-draft-", [{ ...draftRelease(7), body: "Stale notes" }])
+  )();
   assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.releases[0].body, "# 0.2.0\n\nFixture notes.\n");
   assert.deepEqual(
     result.releases.map((r) => [r.id, r.draft, r.assets.length]),
     [[7, false, 2]],

@@ -6,7 +6,7 @@ description: 儲存庫結構、工具鏈、建置輸出、測試指令與發行�
 
 {/* Generated from development.zh-tw.mdx by scripts/i18n.mjs. Edit the zh-TW page instead. */}
 
-這個儲存庫產出一個 Go 二進位檔、兩個擴充功能套件、一個 SDK 檔案與文件網站。建置需要 Go 1.27.3 或更新版本、Node 24 與 pnpm 11。封裝發行版本還需要 `PATH` 中有 `tar` 與 `zstd`。
+這個儲存庫產出一個 Go 二進位檔、兩個擴充功能套件、一個 SDK 檔案與文件網站。建置需要 Go 1.27.3 或更新版本、Node 24 與 pnpm 12。封裝發行版本還需要 `PATH` 中有 `tar` 與 `zstd`。
 
 ## 儲存庫結構 [#repository-layout]
 
@@ -34,7 +34,7 @@ description: 儲存庫結構、工具鏈、建置輸出、測試指令與發行�
 | --------------- | --------------------------------------------------------------------------- |
 | Go              | 1.27.3 或更新版本。唯一的第三方模組是 `github.com/coder/websocket`。        |
 | Node            | 24 或更新版本，設定於 `engines`。執行建置、測試、發行指令碼與文件網站。     |
-| pnpm            | 11，固定於 `packageManager`。執行任何指令碼之前，先用 `pnpm install` 安裝。 |
+| pnpm            | 12，固定於 `packageManager`。執行任何指令碼之前，先用 `pnpm install` 安裝。 |
 | TypeScript      | 7，嚴格模式。擴充功能與 SDK 在 `pnpm run check` 中一併檢查。                |
 | oxlint 與 oxfmt | 靜態檢查與格式化。`oxlint` 透過 `oxlint-tsgolint` 以型別感知模式執行。      |
 | Vite            | 8，建置擴充功能頁面。esbuild 打包 worker 與 SDK。                           |
@@ -129,6 +129,7 @@ zh-CN 的轉換先套用 OpenCC 的詞彙表（`twp` 轉 `cn`），再套用 `sc
 版本號與發行説明來自變更片段，而不是來自 commit 訊息，也不會發布到 npm。
 
 - 每個使用者可見的變更，在 `.changeset/` 下新增一個檔案，並以該變更命名。front matter 記錄升版類型：修正用 `patch`，新功能用 `minor`，破壞性行為用 `major`。
+- 在 1.0 之前，若次版本需要手動遷移，請將 `<!-- breaking -->` 獨立成段。發行説明會把遷移步驟列在 Breaking changes，daemon 會等到你執行 `omw update` 才更新。
 - 內文先寫一個簡短的 H1 標題，接着寫使用者看到的結果、適用的遷移或範圍説明，以及 PR 建立後的 PR 連結。變更片段以 GitHub Flavored Markdown 呈現，因此每個區塊都要正確關閉，原始 HTML 只用於註解，連結以行內方式書寫。
 - PR 若變更已發布的輸入，例如原始碼、建置指令碼、相依套件、發行工作流程或擴充功能 manifest，沒有新的變更片段就會讓 CI 失敗。測試與內部文件可以不附。編輯既有的變更片段不算數。
 - 推送到 `main` 會維護一個草稿 `release/next` 版本 PR。它的工作流程執行 `scripts/release-pr.mjs`，以 `scripts/release.mjs version` 消耗變更片段，同步套件、鎖定檔、daemon 與 manifest 的版本，並寫出 `CHANGELOG.md` 與 `docs/releases/<version>.md`。

@@ -100,10 +100,20 @@ await run(process.execPath, ["scripts/release.mjs", "version"]);
 await run("pnpm", ["run", "format"]);
 await run("pnpm", ["run", "build"]);
 await run("pnpm", ["run", "release:check"]);
-await run("git", ["add", "."]);
+await run("git", [
+  "add",
+  "--",
+  ".changeset",
+  "CHANGELOG.md",
+  `docs/releases/${release.newVersion}.md`,
+  "package.json",
+  "extension/manifest.json",
+  "extension/manifest.firefox.json",
+  "internal/bridge/protocol.go",
+]);
 const title = `chore(release): prepare ${release.newVersion}`;
 await pushBotBranch(branch, title);
-const body = `## Summary\n\nPrepare ${release.newVersion} from reviewed change fragments. Package, daemon and MV3 versions are synchronized; grouped release notes retain user-facing headings and PR links.\n\n## Verification\n\nVersion preparation, formatting, build and release metadata checks passed in the preparation job. Full checks are dispatched on this branch. Merge this PR to create the version tag and start the gated release pipeline.\n`;
+const body = `## Summary\n\nRelease [${release.newVersion}](docs/releases/${release.newVersion}.md) for the daemon, Chrome and Firefox.\n\nMerging this PR starts the release workflow for v${release.newVersion}.\n`;
 await mkdir("dist", { recursive: true });
 await writeFile("dist/version-pr.md", body);
 const prs = JSON.parse(

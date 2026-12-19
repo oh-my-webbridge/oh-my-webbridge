@@ -40,7 +40,6 @@ jobs:
       - name: Upload to draft, verify digests, then publish
         env:
           GH_TOKEN: ${{ github.token }}
-          OMW_RELEASE_GALLERY: "true"
         run: node scripts/publish-release.mjs
   stores:
     needs: [publish]

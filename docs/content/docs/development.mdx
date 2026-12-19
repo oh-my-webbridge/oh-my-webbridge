@@ -4,7 +4,7 @@ icon: Wrench
 description: Repository layout, toolchain, build output, test commands, and the release path.
 ---
 
-The repository produces one Go binary, two extension bundles, one SDK file and the documentation site. Building needs Go 1.27.3 or newer, Node 24 and pnpm 11. Packaging a release also needs `tar` and `zstd` on `PATH`.
+The repository produces one Go binary, two extension bundles, one SDK file and the documentation site. Building needs Go 1.27.3 or newer, Node 24 and pnpm 12. Packaging a release also needs `tar` and `zstd` on `PATH`.
 
 ## Repository layout
 
@@ -32,7 +32,7 @@ The repository produces one Go binary, two extension bundles, one SDK file and t
 | ---------------- | ---------------------------------------------------------------------------------------- |
 | Go               | 1.27.3 or newer. The only third-party module is `github.com/coder/websocket`.            |
 | Node             | 24 or newer, set in `engines`. Runs the build, tests, release scripts and the docs site. |
-| pnpm             | 11, pinned in `packageManager`. Install with `pnpm install` before any script runs.      |
+| pnpm             | 12, pinned in `packageManager`. Install with `pnpm install` before any script runs.      |
 | TypeScript       | 7, strict. The extension and SDK are checked as part of `pnpm run check`.                |
 | oxlint and oxfmt | Lint and format. `oxlint` runs type-aware through `oxlint-tsgolint`.                     |
 | Vite             | 8, builds the extension pages. esbuild bundles the workers and the SDK.                  |
@@ -127,6 +127,7 @@ The extension pages, the popup, the toolbar title and the activity layer use the
 Version numbers and release notes come from fragments, not from commit messages, and nothing is published to npm.
 
 - Add one file per user-visible change under `.changeset/`, named after the change. The front matter holds the bump: `patch` for a fix, `minor` for a capability, `major` for breaking behavior.
+- For a pre-1.0 minor release that requires manual migration, put `<!-- breaking -->` in its own paragraph. The daemon waits for `omw update` and the release notes list the migration under Breaking changes.
 - The body is a short H1 title followed by the result the user sees, migration or scope notes where they apply, and the PR link once the PR exists. Fragments are rendered as GitHub Flavored Markdown, so close every block, keep raw HTML to comments, and write links inline.
 - A PR that changes published inputs, such as source, build scripts, dependencies, the release workflows or the extension manifests, fails CI without a new fragment. Tests and internal docs can omit one. Editing an existing fragment does not count.
 - A push to `main` maintains a draft `release/next` version PR. Its workflow runs `scripts/release-pr.mjs`, which consumes the fragments with `scripts/release.mjs version`, synchronizes the package, lockfile, daemon and manifest versions, and writes `CHANGELOG.md` and `docs/releases/<version>.md`.

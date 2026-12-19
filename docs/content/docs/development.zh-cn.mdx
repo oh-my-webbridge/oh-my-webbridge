@@ -6,7 +6,7 @@ description: 仓库结构、工具链、构建输出、测试命令与发布流�
 
 {/* Generated from development.zh-tw.mdx by scripts/i18n.mjs. Edit the zh-TW page instead. */}
 
-这个仓库产出一个 Go 二进制文件、两个扩展程序套件、一个 SDK 文件与文档网站。构建需要 Go 1.27.3 或更新版本、Node 24 与 pnpm 11。封装发布版本还需要 `PATH` 中有 `tar` 与 `zstd`。
+这个仓库产出一个 Go 二进制文件、两个扩展程序套件、一个 SDK 文件与文档网站。构建需要 Go 1.27.3 或更新版本、Node 24 与 pnpm 12。封装发布版本还需要 `PATH` 中有 `tar` 与 `zstd`。
 
 ## 仓库结构 [#repository-layout]
 
@@ -34,7 +34,7 @@ description: 仓库结构、工具链、构建输出、测试命令与发布流�
 | --------------- | ------------------------------------------------------------------------- |
 | Go              | 1.27.3 或更新版本。唯一的第三方模块是 `github.com/coder/websocket`。      |
 | Node            | 24 或更新版本，设置于 `engines`。运行构建、测试、发布脚本与文档网站。     |
-| pnpm            | 11，固定于 `packageManager`。运行任何脚本之前，先用 `pnpm install` 安装。 |
+| pnpm            | 12，固定于 `packageManager`。运行任何脚本之前，先用 `pnpm install` 安装。 |
 | TypeScript      | 7，严格模式。扩展程序与 SDK 在 `pnpm run check` 中一并检查。              |
 | oxlint 与 oxfmt | 静态检查与格式化。`oxlint` 通过 `oxlint-tsgolint` 以类型感知模式运行。    |
 | Vite            | 8，构建扩展程序页面。esbuild 打包 worker 与 SDK。                         |
@@ -129,6 +129,7 @@ zh-CN 的转换先套用 OpenCC 的词汇表（`twp` 转 `cn`），再套用 `sc
 版本号与发布说明来自变更片段，而不是来自 commit 消息，也不会发布到 npm。
 
 - 每个用户可见的变更，在 `.changeset/` 下添加一个文件，并以该变更命名。front matter 记录升版类型：修正用 `patch`，新功能用 `minor`，破坏性行为用 `major`。
+- 在 1.0 之前，若次版本需要手动迁移，请将 `<!-- breaking -->` 独立成段。发布说明会把迁移步骤列在 Breaking changes，daemon 会等到你运行 `omw update` 才更新。
 - 内文先写一个简短的 H1 标题，接着写用户看到的结果、适用的迁移或范围说明，以及 PR 创建后的 PR 链接。变更片段以 GitHub Flavored Markdown 呈现，因此每个区块都要正确关闭，原始 HTML 只用于注解，链接以行内方式书写。
 - PR 若变更已发布的输入，例如源代码、构建脚本、相依套件、发布工作流程或扩展程序 manifest，没有新的变更片段就会让 CI 失败。测试与内部文档可以不附。编辑既有的变更片段不算数。
 - 推送到 `main` 会维护一个草稿 `release/next` 版本 PR。它的工作流程运行 `scripts/release-pr.mjs`，以 `scripts/release.mjs version` 消耗变更片段，同步套件、锁文件、daemon 与 manifest 的版本，并写出 `CHANGELOG.md` 与 `docs/releases/<version>.md`。
