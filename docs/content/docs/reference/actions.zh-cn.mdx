@@ -265,6 +265,8 @@ omw call --profile desk move migration '{"cmd":"compare","source":"desk","destin
 
 传入 `selector` 可读取符合元素的无障碍子树，也可用 `@e` 引用指定元素。除非 `compact` 为 `false`，`snapshot` 会略过未命名的容器与重复文字。`interactive: true` 会列出控制项，包括 ARIA 选项、开关与树状清单项目。
 
+在 Chrome 中，`StaticText` 引用可能指向文字节点。若文字位于选项内，请优先使用选项本身的引用。若文字与其他元素共用同一个容器，请直接指定要操作的控制项。
+
 不带参数的 `snapshot` 在树状文字达 24000 个字符时停止。此时 JSON 结果通常不超过 Claude Code 默认直接显示的 30,000 个字符。结果中的 `truncated` 位于 `tree` 之前。`truncated` 为 true 时，可用 `selector`、`maxDepth` 或 `interactive` 缩小范围，用 `find` 搜索，或把 `maxChars` 提高到 192000。
 
 | 动作            | 参数                                                                     | 备注                                                                                                                                                                  |
@@ -309,6 +311,8 @@ omw call --profile desk move migration '{"cmd":"compare","source":"desk","destin
 | `state`      | `visible`（默认）或 `hidden`，后者会反转条件。                                            |
 
 对于异步加载的面板，`wait {"idle":true}` 会等到文档加载完成，且一段时间内未观察到网络活动与 DOM 变动。默认等待 300 ms，也可将 `idle` 设为 50 到 5000 之间的毫秒数。可同时指定可见元素、文字、URL、表达式或加载条件。若已知最终要读取的内容，可直接等待该内容出现。
+
+Chrome 背景标签页的网址变更后，旧面板可能仍在画面上。请等待新面板特有的元素，例如 `wait {"selector":"main #settings"}`。若背景标签页由会话打开，桥接器会在等待文字、元素或页面闲置时暂时模拟焦点，让动画影格得以运行。网页能察觉这项变化，浏览器仍会保留目前选取的标签页。借用标签页或等待条件含有 `expression` 时，网页维持原本的可见状态。
 
 ## 框架 [#frames]
 

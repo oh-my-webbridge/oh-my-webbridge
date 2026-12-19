@@ -208,6 +208,7 @@ export async function releaseInherited(tabIds: number[]): Promise<void> {
 
 export type Remote = {
   type: string;
+  className?: string;
   value?: JsonObject | string | number | boolean | null;
   objectId?: string;
   description?: string;
@@ -420,7 +421,7 @@ export async function node(tabId: number, selector: string): Promise<{ backendNo
               {
                 objectId,
                 functionDeclaration:
-                  "function(){const b=this.getBoundingClientRect();if(!b.width||!b.height)return false;const s=getComputedStyle(this);if(s.visibility==='hidden'||s.visibility==='collapse')return false;for(let p=this.parentNode instanceof ShadowRoot?this.parentNode.host:this.parentElement;p;p=p.parentNode instanceof ShadowRoot?p.parentNode.host:p.parentElement){const ps=getComputedStyle(p);if(ps.overflowX==='hidden'||ps.overflowY==='hidden'||ps.overflowX==='clip'||ps.overflowY==='clip'){const pb=p.getBoundingClientRect();if(!pb.width||!pb.height)return false;}}return true;}",
+                  "function(){const el=this.nodeType===Node.TEXT_NODE?this.parentElement:this;if(!el)return false;const b=el.getBoundingClientRect();if(!b.width||!b.height)return false;const s=getComputedStyle(el);if(s.visibility==='hidden'||s.visibility==='collapse')return false;for(let p=el.parentNode instanceof ShadowRoot?el.parentNode.host:el.parentElement;p;p=p.parentNode instanceof ShadowRoot?p.parentNode.host:p.parentElement){const ps=getComputedStyle(p);if(ps.overflowX==='hidden'||ps.overflowY==='hidden'||ps.overflowX==='clip'||ps.overflowY==='clip'){const pb=p.getBoundingClientRect();if(!pb.width||!pb.height)return false;}}return true;}",
                 returnByValue: true,
               },
             );
@@ -495,14 +496,44 @@ export async function countNodes(tabId: number, selector: string): Promise<numbe
   }
   return (await locate(tabId, selector, ".length")).value as number;
 }
-export async function object(tabId: number, selector: string): Promise<string> {
-  if (selector.startsWith("@e")) {
-    const { backendNodeId } = lookupRef(tabId, selector);
+type Target = "node" | "element" | "box";
+async function object(tabId: number, selector: string, target: Target): Promise<string> {
+  if (selector.startsWith("@e") || selector.startsWith("role=")) {
+    const { backendNodeId } = selector.startsWith("@e")
+      ? lookupRef(tabId, selector)
+      : await node(tabId, selector);
     const { object } = await elementSend<{ object: Remote }>(tabId, selector, "DOM.resolveNode", {
       backendNodeId,
     });
     if (!object.objectId) nodeGone(selector);
     const objectId = object.objectId;
+    // Chrome exposes AX StaticText as a Text node, which has no element box.
+    // Never redirect a click to a container that could target a sibling control.
+    if (target !== "node" && object.className === "Text") {
+      try {
+        const { result } = await elementSend<{ result: Remote }>(
+          tabId,
+          selector,
+          "Runtime.callFunctionOn",
+          {
+            objectId,
+            functionDeclaration: `function(allowParent){
+              if (!this.isConnected) return false;
+              const parent = this.parentElement;
+              return allowParent && parent?.childElementCount === 0 ? parent : null;
+            }`,
+            arguments: [{ value: target === "box" }],
+          },
+        );
+        if (result.value === false) nodeGone(selector);
+        if (!result.objectId)
+          fail("element_action_failed", "text node: select the enclosing element");
+        return result.objectId;
+      } finally {
+        await release(tabId, objectId);
+      }
+    }
+    if (!selector.startsWith("@e")) return objectId;
     try {
       const { result } = await elementSend<{ result: Remote }>(
         tabId,
@@ -521,14 +552,9 @@ export async function object(tabId: number, selector: string): Promise<string> {
       throw error;
     }
   }
-  if (!selector.startsWith("role=")) {
-    const found = await locate(tabId, selector, "[0]");
-    if (!found.objectId) fail("element_missing", `no element matches ${selector}`);
-    return found.objectId;
-  }
-  const { object } = await nodeCommand<{ object: Remote }>(tabId, selector, "DOM.resolveNode");
-  if (!object.objectId) nodeGone(selector);
-  return object.objectId;
+  const found = await locate(tabId, selector, "[0]");
+  if (!found.objectId) fail("element_missing", `no element matches ${selector}`);
+  return found.objectId;
 }
 export type NodeContext = {
   objectId: string;
@@ -539,8 +565,9 @@ export async function withObject<T>(
   tabId: number,
   selector: string,
   fn: (node: NodeContext) => Promise<T>,
+  target: Target = "element",
 ): Promise<T> {
-  const objectId = await object(tabId, selector);
+  const objectId = await object(tabId, selector, target);
   try {
     const sendMethod = <R extends object>(method: string, params: JsonObject = {}): Promise<R> =>
       elementSend(tabId, selector, method, { objectId, ...params });
@@ -571,8 +598,12 @@ export async function onNode<T>(
   selector: string,
   functionDeclaration: string,
   args: (string | boolean)[] = [],
+  target: Target = "element",
 ): Promise<T> {
-  return withObject(tabId, selector, ({ callFunction }) =>
-    callFunction<T>(functionDeclaration, args),
+  return withObject(
+    tabId,
+    selector,
+    ({ callFunction }) => callFunction<T>(functionDeclaration, args),
+    target,
   );
 }

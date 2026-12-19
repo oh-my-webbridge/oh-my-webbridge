@@ -2879,6 +2879,31 @@ test("Chrome same-document fragment navigate waits for the fragment update and p
   assert.equal((await f.run("task", "get", { selector: ref })).value, "Send");
 });
 
+test("Chrome render waits restore background state on success and timeout and leave borrowed tabs alone", async (t) => {
+  const f = await borrowFixture(t, {
+    stored: { sessions: { task: { tabs: [5], borrowed: [6], current: 5, title: "task" } } },
+  });
+  f.tab.active = false;
+  reply({ "Runtime.evaluate": () => ({ result: { type: "boolean", value: true } }) });
+  const focus = () =>
+    f.calls
+      .filter((c) => c.method === "Emulation.setFocusEmulationEnabled")
+      .map((c) => c.params.enabled);
+  await f.run("task", "wait", { text: "ready", tabId: 6 });
+  await f.run("task", "wait", { expression: "document.hidden" });
+  await f.run("task", "wait", { idle: 50, expression: "document.hidden" });
+  f.tab.active = true;
+  await f.run("task", "wait", { text: "ready" });
+  assert.deepEqual(focus(), []);
+  f.tab.active = false;
+  await f.run("task", "wait", { idle: 50 });
+  assert.deepEqual(focus(), [true, false]);
+  await assert.rejects(f.run("task", "wait", { text: "ready", state: "hidden", timeoutMs: 100 }), {
+    code: "wait_timeout",
+  });
+  assert.deepEqual(focus(), [true, false, true, false]);
+});
+
 test("Chrome wait idle waits for in-flight network requests and DOM mutations started inside batch", async (t) => {
   const f = await borrowFixture(t);
   await f.borrow("task");

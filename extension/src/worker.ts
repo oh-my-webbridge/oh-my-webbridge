@@ -160,7 +160,7 @@ async function tracked(command: Command, budget: Budget): Promise<object> {
   const target = async (): Promise<void> => {
     let rect: Rect;
     try {
-      rect = await onNode<Rect>(tabId, selector!, measure);
+      rect = await onNode<Rect>(tabId, selector!, measure, [], "box");
     } catch {
       // The action reports a missing or detached element itself.
       return;
