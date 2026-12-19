@@ -31,6 +31,7 @@ type Review = FileReviewState & {
   original: Map<string, Entry>;
 };
 let current: Review | undefined;
+let busy = false;
 type Storage = {
   fileReview?: FileReviewState;
   fileGrant?: { id: string; source: string; search: string };
@@ -114,6 +115,16 @@ export async function localBookmarks(
   budget: Budget,
   session: string,
 ) {
+  if (busy) fail("busy", "another local bookmark operation is running");
+  busy = true;
+  try {
+    return await runLocalBookmarks(args, generation, budget, session);
+  } finally {
+    busy = false;
+  }
+}
+
+async function runLocalBookmarks(args: Args, generation: string, budget: Budget, session: string) {
   const { cmd, inspectionId, bookmarkId, candidateId } = args;
   if (!budget.stage) fail("unsupported", "use a paired daemon for file inspection");
   if (cmd === "prepare") {
@@ -221,10 +232,17 @@ export async function localBookmarks(
   }
   if (cmd !== "apply" || review.choice !== candidateId) return stale();
   const backup = { before: old, after: selected.url, at: Date.now() };
+  const previous = await chrome.storage.local.get("fileBackup");
   await chrome.storage.local.set({ fileBackup: backup });
-  await confirm(review, budget, true);
-  await checkFolder(review, budget);
-  await confirm(review, budget, true);
+  try {
+    await confirm(review, budget, true);
+    await checkFolder(review, budget);
+    await confirm(review, budget, true);
+  } catch (error) {
+    if (previous.fileBackup === undefined) await chrome.storage.local.remove("fileBackup");
+    else await chrome.storage.local.set({ fileBackup: previous.fileBackup });
+    throw error;
+  }
   current = undefined;
   try {
     await chrome.bookmarks.update(old.id, { url: selected.url });

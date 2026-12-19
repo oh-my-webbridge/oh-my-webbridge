@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
-import type { WorkspaceReview } from "@ext/workspace.ts";
+import type { WorkspaceReview, WorkspaceReviewIntent } from "@ext/workspace.ts";
+import { FolderOpen } from "lucide-react";
+import { ReviewBar, ReviewSheet } from "@/components/review-sheet";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { useStored } from "@/lib/extension";
@@ -11,10 +13,18 @@ type View = {
 
 function Review({ review, approved }: { review: WorkspaceReview; approved?: number[] }) {
   const { t } = useI18n();
-  const { snapshot, kind, session, id, expires, continuation } = review;
+  const { snapshot, kind, id, expires, continuation } = review;
   const [checkedTabs, setCheckedTabs] = useState(!continuation);
   const [indices, setIndices] = useState(() => snapshot.pages.map((_, i) => i));
   const [expired, setExpired] = useState(() => expires <= Date.now());
+  const [failed, setFailed] = useState(false);
+  async function respond(intent: WorkspaceReviewIntent) {
+    const result = await chrome.runtime.sendMessage<
+      WorkspaceReviewIntent,
+      boolean | { error: string }
+    >(intent);
+    setFailed(result !== true);
+  }
   useEffect(() => {
     const timer = setTimeout(() => setExpired(true), Math.max(0, expires - Date.now()));
     return () => clearTimeout(timer);
@@ -29,24 +39,20 @@ function Review({ review, approved }: { review: WorkspaceReview; approved?: numb
           : "workspaceSave";
   return (
     <div className="space-y-3" id="workspace-review">
-      <h2 className="break-all font-semibold">
-        <bdi>{snapshot.name}</bdi> · {t("workspaceVersion", { count: snapshot.revision })}
-      </h2>
-      <p className="break-all">{t("workspaceTask", { session, group: snapshot.group })}</p>
-      {kind === "restore" && <p>{t("workspaceContact")}</p>}
-      {expired ? (
+      {expired || failed ? (
         <p role="alert">{t("workspaceExpired")}</p>
       ) : (
         <>
-          <ol className="max-h-72 space-y-2 overflow-y-auto">
+          <ol className="max-h-72 divide-y overflow-y-auto">
             {snapshot.pages.map((page, i) => {
               const url = new URL(page.url);
               const ordinal = continuation?.ordinals[i] ?? i;
               return (
-                <li key={i} className="border-t pt-2">
-                  <label className="block break-all">
+                <li key={i}>
+                  <label className="flex items-start gap-3 py-3 text-sm font-medium">
                     {kind !== "delete" && (
                       <input
+                        className="mt-0.5 shrink-0"
                         type="checkbox"
                         disabled={!!approved}
                         checked={(approved ?? indices).includes(i)}
@@ -56,27 +62,47 @@ function Review({ review, approved }: { review: WorkspaceReview; approved?: numb
                           )
                         }
                       />
-                    )}{" "}
-                    {ordinal + 1}. <bdi>{page.title}</bdi>
-                    <strong className="block" dir="ltr">
-                      {url.origin}
-                    </strong>
-                    <span className="block font-mono text-xs" dir="ltr">
-                      {page.url}
+                    )}
+                    <span className="min-w-4 text-muted-foreground tabular-nums">
+                      {ordinal + 1}
                     </span>
-                    {/[?#]/u.test(page.url) && (
-                      <span className="block">{t("workspacePrivate")}</span>
-                    )}
-                    {review.repeated.includes(ordinal) && (
-                      <span className="block" data-workspace-repeat={ordinal}>
-                        {t("workspaceRepeat")}
+                    <span className="min-w-0 flex-1 space-y-1">
+                      <bdi>{page.title}</bdi>
+                      {review.repeated.includes(ordinal) && (
+                        <span
+                          className="ms-2 text-xs font-medium text-foreground"
+                          data-workspace-repeat={ordinal}
+                        >
+                          {t("workspaceRepeat")}
+                        </span>
+                      )}
+                      <span
+                        className="block select-all font-mono text-xs font-normal text-muted-foreground"
+                        dir="ltr"
+                      >
+                        {page.url.startsWith(url.origin) ? (
+                          <>
+                            <strong className="font-medium text-foreground">{url.origin}</strong>
+                            {page.url.slice(url.origin.length)}
+                          </>
+                        ) : (
+                          page.url
+                        )}
                       </span>
-                    )}
+                      {/[?#]/u.test(page.url) && (
+                        <span className="block text-xs text-destructive">
+                          {t("workspacePrivate")}
+                        </span>
+                      )}
+                    </span>
                   </label>
                 </li>
               );
             })}
           </ol>
+          {kind === "restore" && (
+            <p className="text-xs leading-relaxed text-muted-foreground">{t("workspaceContact")}</p>
+          )}
           {continuation && (
             <div className="space-y-1">
               {continuation.uncertain !== undefined && (
@@ -94,32 +120,36 @@ function Review({ review, approved }: { review: WorkspaceReview; approved?: numb
               </label>
             </div>
           )}
-          <p>{t("reviewUntil", { time: new Date(expires).toLocaleTimeString() })}</p>
-          {approved ? (
-            <p role="status">{t("workspaceReady")}</p>
-          ) : (
-            <Button
-              id="approve-workspace"
-              disabled={!indices.length || !checkedTabs}
-              onClick={(e) => {
-                if (e.isTrusted && checkedTabs && expires > Date.now())
-                  void chrome.storage.session.set({ workspaceSelection: { id, indices } });
-              }}
-            >
-              {t(button)}
-            </Button>
-          )}
+          {approved ? <p role="status">{t("workspaceReady")}</p> : null}
         </>
       )}
-      <Button
-        variant="outline"
-        id="cancel-workspace"
-        onClick={() =>
-          void chrome.storage.session.remove(["workspaceReview", "workspaceSelection"])
-        }
-      >
-        {t("workspaceCancel")}
-      </Button>
+      <ReviewBar expires={expired || failed ? undefined : expires}>
+        <Button
+          variant="outline"
+          id="cancel-workspace"
+          onClick={(event) => {
+            if (event.isTrusted) void respond({ workspaceReviewAction: "cancel", id });
+          }}
+        >
+          {t("workspaceCancel")}
+        </Button>
+        {!expired && !approved && !failed && (
+          <Button
+            id="approve-workspace"
+            disabled={!indices.length || !checkedTabs}
+            onClick={(e) => {
+              if (e.isTrusted && checkedTabs && expires > Date.now())
+                void respond({
+                  workspaceReviewAction: "approve",
+                  id,
+                  indices,
+                });
+            }}
+          >
+            {t(button)}
+          </Button>
+        )}
+      </ReviewBar>
     </div>
   );
 }
@@ -143,7 +173,18 @@ export function WorkspacePanel() {
   const review = view?.workspaceReview;
   if (!review && !size) return null;
   return (
-    <section className="space-y-2 rounded-xl border bg-card p-4 text-sm">
+    <ReviewSheet
+      icon={FolderOpen}
+      title={review ? review.snapshot.name : t("workspaceSize", { count: size ?? 0 })}
+      subtitle={
+        review && (
+          <>
+            {t("workspaceTask", { session: review.session, group: review.snapshot.group })} ·{" "}
+            {t("workspaceVersion", { count: review.snapshot.revision })}
+          </>
+        )
+      }
+    >
       {review && (
         <Review
           key={review.id}
@@ -153,9 +194,6 @@ export function WorkspacePanel() {
           }
         />
       )}
-      {!!size && (
-        <p className="text-xs text-muted-foreground">{t("workspaceSize", { count: size })}</p>
-      )}
-    </section>
+    </ReviewSheet>
   );
 }
