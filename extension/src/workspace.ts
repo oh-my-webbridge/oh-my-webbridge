@@ -48,6 +48,49 @@ type Navigate = (command: Command, budget: Budget) => Promise<object>;
 const bytes = (value: object) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
 const key = (generation: string) => "workspaceRun." + generation;
 let editing = false;
+let reviewTail = Promise.resolve();
+function serializeReview<T>(run: () => Promise<T>): Promise<T> {
+  const result = reviewTail.then(run);
+  reviewTail = result.then(
+    () => {},
+    () => {},
+  );
+  return result;
+}
+
+export type WorkspaceReviewIntent =
+  | { workspaceReviewAction: "cancel"; id: string }
+  | { workspaceReviewAction: "approve"; id: string; indices: number[] };
+
+export function updateWorkspaceReview(intent: WorkspaceReviewIntent): Promise<boolean> {
+  return serializeReview(async () => {
+    const { workspaceReview, workspaceSelection } = await chrome.storage.session.get<{
+      workspaceReview?: WorkspaceReview;
+      workspaceSelection?: { id: string };
+    }>(["workspaceReview", "workspaceSelection"]);
+    if (!workspaceReview || workspaceReview.id !== intent.id) return false;
+    if (intent.workspaceReviewAction === "cancel") {
+      await chrome.storage.session.remove(["workspaceReview", "workspaceSelection"]);
+    } else {
+      const count = workspaceReview.snapshot.pages.length;
+      if (
+        workspaceSelection?.id === intent.id ||
+        workspaceReview.expires <= Date.now() ||
+        workspaceReview.epoch !== accessEpoch() ||
+        !Array.isArray(intent.indices) ||
+        !intent.indices.length ||
+        intent.indices.length > count ||
+        intent.indices.some((i) => !Number.isInteger(i) || i < 0 || i >= count) ||
+        new Set(intent.indices).size !== intent.indices.length
+      )
+        return false;
+      await chrome.storage.session.set({
+        workspaceSelection: { id: intent.id, indices: intent.indices },
+      });
+    }
+    return true;
+  });
+}
 
 async function records() {
   const { workspaces = [] } = await chrome.storage.local.get<{ workspaces?: Workspace[] }>(
@@ -433,21 +476,23 @@ async function workspace(cmd: Command, budget: Budget, execute: Navigate) {
   if (editing || run?.receipt.state === "opening") fail("busy", "workspace operation in progress");
   editing = true;
   try {
-    const rows = await records();
-    switch (args.cmd) {
-      case "list":
-        return { items: rows.map(summary) };
-      case "preview":
-      case "plan":
-      case "delete_preview":
-        return await preview(args, session, cmd.session, generation, budget, rows, run);
-      case "save":
-      case "restore":
-      case "delete":
-        return await consume(args, session, generation, budget, rows, run);
-      default:
-        fail("invalid_args", "unknown workspace command");
-    }
+    return await serializeReview(async () => {
+      const rows = await records();
+      switch (args.cmd) {
+        case "list":
+          return { items: rows.map(summary) };
+        case "preview":
+        case "plan":
+        case "delete_preview":
+          return await preview(args, session, cmd.session, generation, budget, rows, run);
+        case "save":
+        case "restore":
+        case "delete":
+          return await consume(args, session, generation, budget, rows, run);
+        default:
+          fail("invalid_args", "unknown workspace command");
+      }
+    });
   } finally {
     editing = false;
   }
@@ -471,7 +516,9 @@ export function watchWorkspaces() {
         (changes.channel && !changes.channel.newValue)
       )
         void chrome.storage.local.remove("workspaces");
-      void chrome.storage.session.remove(["workspaceReview", "workspaceSelection"]);
+      void serializeReview(() =>
+        chrome.storage.session.remove(["workspaceReview", "workspaceSelection"]),
+      );
     }
     if (area === "session" && changes.sessions) {
       const previous = changes.sessions.oldValue as Record<string, Session> | undefined;
@@ -480,12 +527,13 @@ export function watchWorkspaces() {
         if (!s.generation || current?.[name]?.generation === s.generation) continue;
         opening.delete(s.generation);
         void chrome.storage.session.remove(key(s.generation));
-        void chrome.storage.session
-          .get<{ workspaceReview?: WorkspaceReview }>("workspaceReview")
-          .then(({ workspaceReview }) => {
-            if (workspaceReview?.generation === s.generation)
-              return chrome.storage.session.remove(["workspaceReview", "workspaceSelection"]);
-          });
+        void serializeReview(async () => {
+          const { workspaceReview } = await chrome.storage.session.get<{
+            workspaceReview?: WorkspaceReview;
+          }>("workspaceReview");
+          if (workspaceReview?.generation === s.generation)
+            await chrome.storage.session.remove(["workspaceReview", "workspaceSelection"]);
+        });
       }
     }
   });

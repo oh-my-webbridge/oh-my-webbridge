@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import type { TabReview } from "@ext/task-tabs.ts";
+import { Volume2 } from "lucide-react";
+import { ReviewBar, ReviewSheet } from "@/components/review-sheet";
 import { Button } from "@/components/ui/button";
 import { useStored } from "@/lib/extension";
 import { useI18n } from "@/lib/i18n";
@@ -18,47 +20,78 @@ export function TabApproval() {
   }, [review]);
   if (!review) return null;
   const eligible = review.entries.filter((e) => !e.reason);
+  const skipped = review.entries.filter((e) => e.reason);
   return (
-    <section id="task-tab-review" className="space-y-3 rounded-xl border bg-card p-4 text-sm">
-      <h2 className="font-semibold">
-        {t("taskReview", { session: review.session, count: eligible.length })}
-      </h2>
+    <ReviewSheet
+      id="task-tab-review"
+      icon={Volume2}
+      title={t("taskReview", { session: review.session, count: eligible.length })}
+    >
       {expired === review.id ? (
         <p role="alert">{t("workspaceExpired")}</p>
       ) : (
         <>
-          {eligible.map((e) => (
-            <div className="break-all border-t pt-2" key={e.tabId}>
-              <span>
-                #{e.tabId} · <bdi>{e.title}</bdi>
-              </span>
-              <p className="font-mono text-xs" dir="ltr">
-                {e.origin}
+          <div className="divide-y">
+            {eligible.map((e) => (
+              <div
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-3"
+                key={e.tabId}
+              >
+                <bdi className="font-medium">{e.title}</bdi>
+                <span className="row-span-2 text-xs tabular-nums text-muted-foreground">
+                  #{e.tabId}
+                </span>
+                <p className="text-xs text-muted-foreground" dir="ltr">
+                  {e.origin}
+                </p>
+              </div>
+            ))}
+          </div>
+          {skipped.length > 0 && (
+            <div className="space-y-2 border-t py-3">
+              <p className="text-xs text-muted-foreground">
+                {t("taskSkipped", { count: skipped.length })}
               </p>
+              {skipped.map((e) => (
+                <div key={e.tabId}>
+                  <p className="text-sm font-medium">
+                    #{e.tabId} · <bdi>{e.title}</bdi>
+                  </p>
+                  {e.origin && (
+                    <p className="break-words font-mono text-xs text-muted-foreground" dir="ltr">
+                      {e.origin}
+                    </p>
+                  )}
+                </div>
+              ))}
             </div>
-          ))}
-          <p>{t("reviewUntil", { time: new Date(review.expires).toLocaleTimeString() })}</p>
-          {view?.approvedTabs === review.id ? (
-            <p role="status">{t("workspaceReady")}</p>
-          ) : (
-            <Button
-              id="approve-tabs"
-              onClick={(event) => {
-                if (event.isTrusted && review.expires > Date.now())
-                  void chrome.storage.session.set({ approvedTabs: review.id });
-              }}
-            >
-              {t(review.muted ? "taskMute" : "taskUnmute")}
-            </Button>
+          )}
+          {view?.approvedTabs === review.id && (
+            <p role="status" className="text-sm font-medium">
+              {t("workspaceReady")}
+            </p>
           )}
         </>
       )}
-      <Button
-        variant="outline"
-        onClick={() => void chrome.storage.session.remove(["tabReview", "approvedTabs"])}
-      >
-        {t("workspaceCancel")}
-      </Button>
-    </section>
+      <ReviewBar expires={expired === review.id ? undefined : review.expires}>
+        <Button
+          variant="outline"
+          onClick={() => void chrome.storage.session.remove(["tabReview", "approvedTabs"])}
+        >
+          {t("workspaceCancel")}
+        </Button>
+        {expired !== review.id && view?.approvedTabs !== review.id && (
+          <Button
+            id="approve-tabs"
+            onClick={(event) => {
+              if (event.isTrusted && review.expires > Date.now())
+                void chrome.storage.session.set({ approvedTabs: review.id });
+            }}
+          >
+            {t(review.muted ? "taskMute" : "taskUnmute")}
+          </Button>
+        )}
+      </ReviewBar>
+    </ReviewSheet>
   );
 }

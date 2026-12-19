@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { quote, type Intent, type Handoff, type Item } from "@ext/inbox.ts";
 import { destination } from "@ext/records.ts";
+import { Clock3, Send } from "lucide-react";
+import { ReviewBar, ReviewSheet } from "@/components/review-sheet";
 import { Button } from "@/components/ui/button";
 import { useConnection, useControls, useStored } from "@/lib/extension";
 import { useI18n } from "@/lib/i18n";
@@ -9,7 +11,7 @@ type Submit = (intent: Intent) => Promise<void>;
 type View = { handoff?: Handoff; inboxItems?: Item[]; inboxIssue?: string };
 
 function Review({ draft, submit }: { draft: Handoff; submit: Submit }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const connection = useConnection();
   const controls = useControls();
   const live = useStored(
@@ -25,52 +27,79 @@ function Review({ draft, submit }: { draft: Handoff; submit: Submit }) {
   const [full, setFull] = useState(false);
   const [session, setSession] = useState("");
   const [indices, setIndices] = useState(() => draft.entries.map((_, i) => i));
+  const [timedOut, setTimedOut] = useState(() => draft.expires <= Date.now());
+  useEffect(() => {
+    const timer = setTimeout(() => setTimedOut(true), Math.max(0, draft.expires - Date.now()));
+    return () => clearTimeout(timer);
+  }, [draft.expires]);
   const ready = connection?.state === "connected" && connection.channel?.encrypted;
   const expired = session !== "" && live?.[session]?.generation !== draft.choices[session];
   return (
-    <div className="space-y-3" id="inbox-review">
-      {draft.entries.map(({ tabId, content }, index) => {
-        const item = quote(content, full);
-        const owner = controls?.[tabId];
-        return (
-          <label className="block space-y-1 border-t pt-3" key={tabId}>
-            <input
-              type="checkbox"
-              checked={indices.includes(index)}
-              onChange={(event) =>
-                setIndices(
-                  event.target.checked
-                    ? [...indices, index].sort((a, b) => a - b)
-                    : indices.filter((i) => i !== index),
-                )
-              }
-            />
-            <span className="ms-2">
-              {owner ? t("tabControlled", { session: owner.session }) : t("tabNotControlled")}
-            </span>
-            <p className="break-words whitespace-pre-wrap">
-              <bdi>{item.text ?? item.title}</bdi>
-            </p>
-            <p className="break-all font-mono text-xs" dir="ltr">
-              {item.source}
-            </p>
-            {item.url && (
-              <p className="break-all font-mono text-xs" dir="ltr">
-                {item.url}
-              </p>
-            )}
-          </label>
-        );
-      })}
-      <label className="block">
-        <input type="checkbox" checked={full} onChange={(event) => setFull(event.target.checked)} />{" "}
-        {t("includeUrlDetails")}
-      </label>
-      <p>{ready ? t("inboxOnline") : t("inboxOffline")}</p>
-      <label className="block">
+    <div className="space-y-3">
+      {!ready && (
+        <p className="text-xs text-muted-foreground" role="status">
+          {t("inboxOffline")}
+        </p>
+      )}
+      <div>
+        <div className="divide-y">
+          {draft.entries.map(({ tabId, content }, index) => {
+            const item = quote(content, full);
+            const owner = controls?.[tabId];
+            return (
+              <label
+                className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 py-3"
+                key={tabId}
+              >
+                <input
+                  data-inbox-entry={index}
+                  className="row-span-4 mt-0.5"
+                  type="checkbox"
+                  checked={indices.includes(index)}
+                  onChange={(event) =>
+                    setIndices(
+                      event.target.checked
+                        ? [...indices, index].sort((a, b) => a - b)
+                        : indices.filter((i) => i !== index),
+                    )
+                  }
+                />
+                <span className="block break-words whitespace-pre-wrap text-sm font-medium">
+                  <bdi>{item.text ?? item.title}</bdi>
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {owner ? t("tabControlled", { session: owner.session }) : t("tabNotControlled")}
+                </span>
+                <span className="block break-all font-mono text-xs text-muted-foreground" dir="ltr">
+                  {item.source}
+                </span>
+                {item.url && (
+                  <span
+                    className="block break-all font-mono text-xs text-muted-foreground"
+                    dir="ltr"
+                  >
+                    {item.url}
+                  </span>
+                )}
+              </label>
+            );
+          })}
+        </div>
+        <label className="flex items-start gap-3 pt-1 text-xs text-muted-foreground">
+          <input
+            id="inbox-include-url"
+            className="mt-0.5"
+            type="checkbox"
+            checked={full}
+            onChange={(event) => setFull(event.target.checked)}
+          />
+          {t("includeUrlDetails")}
+        </label>
+      </div>
+      <label className="flex flex-wrap items-center justify-between gap-3 border-t pt-4 font-medium">
         {t("sendTask")}
         <select
-          className="ms-2 rounded border bg-card p-1"
+          className="h-9 w-56 max-w-full rounded-lg border border-input bg-card px-3 text-sm font-normal focus-visible:outline-ring"
           id="inbox-destination"
           value={session}
           onChange={(event) => setSession(event.target.value)}
@@ -87,20 +116,17 @@ function Review({ draft, submit }: { draft: Handoff; submit: Submit }) {
           ))}
         </select>
       </label>
-      {expired && <p role="alert">{t("retryHandoff")}</p>}
-      <p>{t("sendExpiry", { time: new Date(draft.expires).toLocaleTimeString() })}</p>
+      {(expired || timedOut) && <p role="alert">{t("retryHandoff")}</p>}
       <p className="text-xs text-muted-foreground">{t("inboxWarning")}</p>
-      <div className="flex gap-2">
-        <Button
-          id="inbox-send"
-          disabled={!ready || !session || expired || !indices.length}
-          onClick={(event) => {
-            if (event.isTrusted)
-              void submit({ inbox: "send", review: draft.id, session, indices, full });
-          }}
-        >
-          {t("deliverCount", { count: indices.length })}
-        </Button>
+      {!timedOut && (
+        <p className="flex items-start gap-2 text-xs text-muted-foreground">
+          <Clock3 aria-hidden className="size-4 shrink-0" />
+          <span>
+            {t("sendExpiry", { time: new Date(draft.expires).toLocaleTimeString(language) })}
+          </span>
+        </p>
+      )}
+      <ReviewBar>
         <Button
           variant="outline"
           id="inbox-cancel"
@@ -108,7 +134,17 @@ function Review({ draft, submit }: { draft: Handoff; submit: Submit }) {
         >
           {t("discardHandoff")}
         </Button>
-      </div>
+        <Button
+          id="inbox-send"
+          disabled={!ready || !session || expired || timedOut || !indices.length}
+          onClick={(event) => {
+            if (event.isTrusted && draft.expires > Date.now())
+              void submit({ inbox: "send", review: draft.id, session, indices, full });
+          }}
+        >
+          {t("deliverCount", { count: indices.length })}
+        </Button>
+      </ReviewBar>
     </div>
   );
 }
@@ -133,9 +169,9 @@ function Picker({ submit }: { submit: Submit }) {
       </Button>
       {options.length > 0 && (
         <>
-          <div className="max-h-64 space-y-2 overflow-y-auto">
+          <div className="max-h-64 divide-y overflow-y-auto">
             {options.map((tab) => (
-              <label key={tab.id} className="block break-all">
+              <label key={tab.id} className="block py-2">
                 <input
                   type="checkbox"
                   data-inbox-tab={tab.id}
@@ -149,7 +185,12 @@ function Picker({ submit }: { submit: Submit }) {
                     )
                   }
                 />{" "}
-                <bdi>{tab.title}</bdi> <bdi>{tab.url}</bdi>
+                <span className="ms-2 text-sm font-medium">
+                  <bdi>{tab.title}</bdi>
+                </span>
+                <span className="block break-all text-xs text-muted-foreground" dir="ltr">
+                  {tab.url}
+                </span>
               </label>
             ))}
           </div>
@@ -177,8 +218,7 @@ export function Inbox() {
   };
   const issue = error || data?.inboxIssue;
   return (
-    <section className="space-y-3 rounded-xl border bg-card p-4 text-sm">
-      <h2 className="font-medium">{t("sendToOMW")}</h2>
+    <ReviewSheet id="inbox-review" icon={Send} title={t("sendToOMW")}>
       {issue && (
         <p role="alert">
           {t(
@@ -197,32 +237,45 @@ export function Inbox() {
       ) : (
         <Picker submit={submit} />
       )}
-      {data?.inboxItems?.map((item) => (
-        <div
-          key={item.id}
-          className="flex flex-wrap items-center justify-between gap-2 border-t pt-2"
-        >
-          <span className="break-all">
-            <bdi>{item.session}</bdi> · {item.origin} (
-            {t(
-              item.status === "acknowledged"
-                ? "inboxAck"
-                : item.status === "read"
-                  ? "inboxRead"
-                  : "inboxPending",
-            )}
-            )
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            data-revoke={item.id}
-            onClick={() => void submit({ inbox: "revoke", id: item.id })}
-          >
-            {t("revokeItem")}
-          </Button>
+      {!!data?.inboxItems?.length && (
+        <div className="divide-y border-t">
+          {data.inboxItems.map((item) => (
+            <div key={item.id} className="flex items-center justify-between gap-3 py-3">
+              <div className="min-w-0 space-y-1">
+                <p
+                  className={
+                    item.status === "pending"
+                      ? "text-xs font-medium"
+                      : "text-xs text-muted-foreground"
+                  }
+                >
+                  {t(
+                    item.status === "acknowledged"
+                      ? "inboxAck"
+                      : item.status === "read"
+                        ? "inboxRead"
+                        : "inboxPending",
+                  )}
+                </p>
+                <p className="break-words text-sm font-medium">
+                  <bdi>{item.session}</bdi>
+                </p>
+                <p className="break-all text-xs text-muted-foreground" dir="ltr">
+                  {item.origin}
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                data-revoke={item.id}
+                onClick={() => void submit({ inbox: "revoke", id: item.id })}
+              >
+                {t("revokeItem")}
+              </Button>
+            </div>
+          ))}
         </div>
-      ))}
-    </section>
+      )}
+    </ReviewSheet>
   );
 }
