@@ -162,6 +162,7 @@
   "syncWith": "同步对象",
   "bookmarkBackups": "本机书签备份",
   "backupExpires": "到期时间",
+  "reviewBy": "确认期限",
   "saveBackup": "下载 JSON",
   "deleteBackup": "删除备份",
   "inspectBookmarkEdit": "上次写入的结果尚未确认。请先检查文件夹，再继续编辑。",
