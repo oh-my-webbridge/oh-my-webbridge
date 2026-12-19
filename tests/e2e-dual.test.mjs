@@ -969,7 +969,7 @@ test(
             [1, 1],
           );
           for (const [i, p] of peers.entries()) {
-            const label = "Shelf / Guides (" + folders[i].folder + ")";
+            const label = "Shelf / Guides · ID " + folders[i].folder;
             await until(
               () =>
                 p.evaluate(
@@ -1194,7 +1194,7 @@ test(
           await click("#inbox-tabs");
           for (const tab of selected) await click('[data-inbox-tab="' + tab + '"]');
           await click("#inbox-preview");
-          await visible("#inbox-review");
+          await visible("#inbox-destination");
           assert.equal(
             await evaluate(
               'document.querySelector("#inbox-review").textContent.includes("private=")',
@@ -1238,7 +1238,7 @@ test(
         assert.deepEqual(afterAck.receipts, [{ id: item.id, ...ack }]);
         assert.equal((await read(client, item.id)).error.code, "item_unavailable");
         await preview();
-        await click("#inbox-review > label:nth-of-type(2) input");
+        await click("#inbox-include-url");
         const second = await send();
         assert.notEqual(second.id, item.id);
         const limited = await call(client, "inbox", { cmd: "list", limit: 1 }, browser);
@@ -1281,9 +1281,9 @@ test(
         assert.equal((await request("list")).items.length, 10);
         await preview(selected);
         await click("#inbox-send");
-        await visible('section:has(#inbox-review) > [role="alert"]');
+        await visible('#inbox-review [role="alert"]');
         assert.deepEqual(await list(), before);
-        await click("#inbox-review > label:first-of-type input");
+        await click("#inbox-review [data-inbox-entry='0']");
         await send();
         assert.equal((await list()).total, 50);
         await close();
@@ -1339,6 +1339,18 @@ test(
         assert.equal((await call(target, "list_tabs")).tabs.length, 0);
         const { planId } = await send(target, plan);
         const restore = { cmd: "restore", planId };
+        const duplicate = { workspaceReviewAction: "approve", id: planId, indices: [0, 0] };
+        assert.equal(
+          await ui.evaluate(`chrome.runtime.sendMessage(${JSON.stringify(duplicate)})`),
+          false,
+        );
+        for (const action of ["cancel", "approve"]) {
+          const stale = { workspaceReviewAction: action, id: cancelled.planId, indices: [0] };
+          assert.equal(
+            await ui.evaluate(`chrome.runtime.sendMessage(${JSON.stringify(stale)})`),
+            false,
+          );
+        }
         await denied(target, restore, "approval_required");
         await ui.visible("#approve-workspace");
         if (browser === "chrome")

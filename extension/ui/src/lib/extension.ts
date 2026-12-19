@@ -18,10 +18,11 @@ export function useStored<T>(
 ): T | undefined {
   const [value, setValue] = useState<T>();
   useEffect(() => {
-    let live = true;
+    let version = 0;
     const load = async (): Promise<void> => {
+      const requested = ++version;
       const next = await read();
-      if (live) setValue(next);
+      if (requested === version) setValue(next);
     };
     const changed = (changes: Record<string, chrome.storage.StorageChange>, name: string): void => {
       if (name === area && keys.some((key) => key in changes)) void load();
@@ -29,7 +30,7 @@ export function useStored<T>(
     void load();
     chrome.storage.onChanged.addListener(changed);
     return () => {
-      live = false;
+      version++;
       chrome.storage.onChanged.removeListener(changed);
     };
     // The keys and reader are fixed per call site.
