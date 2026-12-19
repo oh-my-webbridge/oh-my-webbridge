@@ -15,7 +15,9 @@ const chromeBin = process.env.CHROME_BIN;
 
 test(
   "one daemon routes sessions between Chrome and Firefox",
-  { skip: !chromeBin || !process.env.FIREFOX_BIN, timeout: 240000 },
+  // Scheduled visits alone span about two minutes of real browser alarms.
+  // Leave time for the file, migration and restart cases on shared runners.
+  { skip: !chromeBin || !process.env.FIREFOX_BIN, timeout: 360000 },
   async (t) => {
     const dir = await mkdtemp(join(tmpdir(), "omw-e2e-dual-"));
     // Cleanup runs in reverse order: browsers, daemon, site, then the directory.
