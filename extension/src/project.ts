@@ -183,7 +183,7 @@ export function project(options: Pick<Args, "type" | "selector" | "external">): 
     }
     if (options.type !== "tables" || !(node instanceof HTMLTableRowElement)) continue;
     const table = node.closest("table");
-    if (!table || !root.contains(table)) continue;
+    if (!table) continue;
     const section = node.parentElement;
     const state = tables.get(table) ?? { id: tables.size, headers: [], spans: [], section };
     tables.set(table, state);
@@ -214,7 +214,7 @@ export function project(options: Pick<Args, "type" | "selector" | "external">): 
     state.section = section;
     append({
       tableId: state.id,
-      caption: table.caption ? label(table.caption) : null,
+      caption: table.caption && root.contains(table.caption) ? label(table.caption) : null,
       row,
       group,
       cells,
