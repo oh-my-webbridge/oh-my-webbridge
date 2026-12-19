@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { TabReview } from "@ext/task-tabs.ts";
-import { Volume2 } from "lucide-react";
-import { ReviewBar, ReviewSheet } from "@/components/review-sheet";
+import { Volume2, VolumeX, Pin } from "lucide-react";
+import { ReviewBar, ReviewResult, ReviewSheet } from "@/components/review-sheet";
 import { Button } from "@/components/ui/button";
 import { useStored } from "@/lib/extension";
 import { useI18n } from "@/lib/i18n";
@@ -21,10 +21,10 @@ export function TabApproval() {
   if (!review) return null;
   const eligible = review.entries.filter((e) => !e.reason);
   const skipped = review.entries.filter((e) => e.reason);
+  const Action = review.muted ? VolumeX : Volume2;
   return (
     <ReviewSheet
       id="task-tab-review"
-      icon={Volume2}
       title={t("taskReview", { session: review.session, count: eligible.length })}
     >
       {expired === review.id ? (
@@ -33,47 +33,46 @@ export function TabApproval() {
         <>
           <div className="divide-y">
             {eligible.map((e) => (
-              <div
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-3"
-                key={e.tabId}
-              >
+              <div className="space-y-1 py-3" key={e.tabId}>
                 <bdi className="font-medium">{e.title}</bdi>
-                <span className="row-span-2 text-xs tabular-nums text-muted-foreground">
-                  #{e.tabId}
-                </span>
                 <p className="text-xs text-muted-foreground" dir="ltr">
-                  {e.origin}
+                  {e.origin} <span className="ms-2 tabular-nums">#{e.tabId}</span>
                 </p>
               </div>
             ))}
           </div>
           {skipped.length > 0 && (
             <div className="space-y-2 border-t py-3">
-              <p className="text-xs text-muted-foreground">
+              <p className="flex items-center gap-2 text-xs text-muted-foreground">
                 {t("taskSkipped", { count: skipped.length })}
               </p>
               {skipped.map((e) => (
-                <div key={e.tabId}>
-                  <p className="text-sm font-medium">
-                    #{e.tabId} · <bdi>{e.title}</bdi>
-                  </p>
-                  {e.origin && (
-                    <p className="break-words font-mono text-xs text-muted-foreground" dir="ltr">
-                      {e.origin}
+                <div key={e.tabId} className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-1">
+                    {e.title && <bdi className="font-medium">{e.title}</bdi>}
+                    <p className="text-xs text-muted-foreground" dir="ltr">
+                      {e.origin} <span className="ms-2 tabular-nums">#{e.tabId}</span>
                     </p>
+                  </div>
+                  {e.reason === "pinned" && (
+                    <span className="type-caption flex items-center gap-1 text-muted-foreground">
+                      <Pin aria-hidden className="size-4" />
+                      {t("tabPinned")}
+                    </span>
                   )}
                 </div>
               ))}
             </div>
           )}
-          {view?.approvedTabs === review.id && (
-            <p role="status" className="text-sm font-medium">
-              {t("workspaceReady")}
-            </p>
-          )}
         </>
       )}
-      <ReviewBar expires={expired === review.id ? undefined : review.expires}>
+      <ReviewBar
+        expires={expired === review.id ? undefined : review.expires}
+        result={
+          expired !== review.id &&
+          view?.approvedTabs === review.id && <ReviewResult>{t("workspaceReady")}</ReviewResult>
+        }
+      >
         <Button
           variant="outline"
           onClick={() => void chrome.storage.session.remove(["tabReview", "approvedTabs"])}
@@ -88,6 +87,7 @@ export function TabApproval() {
                 void chrome.storage.session.set({ approvedTabs: review.id });
             }}
           >
+            <Action aria-hidden className="size-4" />
             {t(review.muted ? "taskMute" : "taskUnmute")}
           </Button>
         )}
