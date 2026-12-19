@@ -2,9 +2,9 @@
 
 Runtime dependencies of the daemon:
 
-- `github.com/coder/websocket` v1.8.15, ISC, [LICENSE.txt](https://github.com/coder/websocket/blob/master/LICENSE.txt).
+- `github.com/coder/websocket` v1.8.17, ISC, [LICENSE.txt](https://github.com/coder/websocket/blob/master/LICENSE.txt).
 - `github.com/gofrs/flock` v0.13.2, BSD-3-Clause, [LICENSE](https://github.com/gofrs/flock/blob/main/LICENSE).
-- `golang.org/x/sys` v0.49.0, BSD-3-Clause, [LICENSE](https://github.com/golang/sys/blob/master/LICENSE).
+- `golang.org/x/sys` v0.51.0, BSD-3-Clause, [LICENSE](https://github.com/golang/sys/blob/master/LICENSE).
 
 The Go standard library and runtime retain their upstream licenses.
 
