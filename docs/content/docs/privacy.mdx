@@ -15,19 +15,33 @@ To carry out a command from the daemon, the extension reads data from the browse
 - the requests and responses of a tab while a session records its network traffic
 - the addresses and titles of open tabs, for the CDP target list (`/json/list`) and when a session looks for a tab to borrow
 
+In the extension settings, you choose which browser records a task can search. Bookmarks, browsing history and Chrome’s Reading List each require separate permission. Turning off any of these three sources revokes its permission.
+
+- A **bookmark** search reads titles and addresses. Edits also use folder names and require your approval. Sync requires approval in both profiles. To repair local file links, the daemon checks paths, file sizes and modification times in the directories you specify.
+- A **history** search reads page titles, addresses and visit times. Bookmark suggestions count the days you visited each page.
+- A **Reading List** search reads titles, addresses, dates added and read status.
+- You can search **downloads** and enable **List downloads and check their sources** separately. The extension reads file names, addresses, sizes, start times and status. To trace a download, it also checks the final address and the referring page. If the task requests history and you’ve granted access, it checks visits in the ten minutes before the download.
+
+When you approve a scheduled check, the browser revisits the page with your current login for up to seven days. The extension reads the text in the area you selected. A task can request the lines added or removed between two saved versions.
+
 When you open the popup, it reads the address and title of the active tab. On a page that the extension can access, it also reads the page language, the structured-data types, the length of the selected text, and how many tables, form fields, code blocks, videos, images and articles the page has. The popup uses these values to rank prompt suggestions and does not send them anywhere.
 
 ## Where the data goes
 
-After pairing, the extension sends command results to the daemon at `127.0.0.1:17373` on the same computer. The daemon accepts connections from the same computer only and returns the result to the program that sent the command, such as an agent or a script. That program decides what happens to the data next; an agent can pass page content to its model provider.
+After pairing, the extension sends command results to the daemon at `127.0.0.1:17373` on the same computer. The daemon accepts connections from the same computer only and returns the result to the program that sent the command, such as an agent or a script. An agent can pass the results, including browser records and page content, to its model provider.
+
+When you choose **Send to OMW**, you review the page, link, image address or selected text and choose the receiving task. By default the extension removes query strings and fragments from the addresses it shares. It sends selected text as written. The extension keeps inbox items in browser session storage. They expire after 30 minutes.
 
 The extension requests public release metadata from `api.github.com` about once a day. GitHub receives ordinary connection information, such as your IP address. The request omits cookies, credentials, installed versions, daemon tokens and browser activity. You can turn off **Automatically check for releases** in the extension settings.
 
-The daemon requests the public release list from `api.github.com` 30 seconds after it starts and every six hours, and downloads release archives from `github.com` when it installs an update. The request carries the daemon version in its `User-Agent` and no token, browser data or settings. `OMW_UPDATE=off`, or `"update": "off"` in `config.json`, stops these requests; see [Updates](./reference/cli.mdx#update).
+The daemon requests the public release list from `api.github.com` 30 seconds after it starts and every six hours after that. It downloads release archives from `github.com` when it installs an update. The request carries the daemon version in its `User-Agent` and no token, browser data or settings. `OMW_UPDATE=off`, or `"update": "off"` in `config.json`, stops these requests. See [Updates](./reference/cli.mdx#update).
 
 ## Data on disk
 
 - The extension keeps the daemon token, settings and release check cache in the browser's extension storage. Session state lives in session storage, which the browser clears when it restarts.
+- The extension stores bookmark recovery copies and edit receipts locally. The backup for the most recent local file repair includes the old and new paths.
+- Saved workspaces contain tab titles and addresses. For scheduled checks, the extension stores the schedule, page address, selectors and up to ten versions of the selected text.
+- For bookmark sync, the daemon stores profile, folder and bookmark IDs in `bookmark-pairs.json` along with a hash of each matched title and address.
 - The daemon keeps its configuration, including the token, the session bindings and the result of the last update check in its configuration directory: `~/Library/Application Support/oh-my-webbridge` on macOS, `~/.config/oh-my-webbridge` on Linux, `%AppData%\oh-my-webbridge` on Windows, or the directory in `OMW_HOME`. Screenshots and PDFs go to the path given in the command, or to `artifacts` in that directory.
 - Files that the `download` action saves go to the browser's download folder.
 - [Contributor mode](./reference/cli.mdx#contributor-mode) is off by default. If you turn it on, the CLI keeps local action statistics and counts of symptoms you report in the configuration directory. It excludes command arguments, page content, session names and raw error messages. `omw contributor off` stops recording. `omw contributor clear` erases the records.
