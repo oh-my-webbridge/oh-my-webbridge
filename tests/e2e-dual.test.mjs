@@ -1237,8 +1237,17 @@ test(
         assert.deepEqual(afterAck.receipts, [{ id: item.id, ...ack }]);
         assert.equal((await read(client, item.id)).error.code, "item_unavailable");
         await preview();
-        await click("#inbox-include-url");
+        await click('#inbox-review [role="switch"][aria-labelledby="url-detail-label"]');
         const second = await send();
+        await visible(
+          '#inbox-review time[datetime="' + new Date(second.expires).toISOString() + '"]',
+        );
+        assert.equal(
+          await evaluate(
+            'document.querySelector("#inbox-review").textContent.includes("private=")',
+          ),
+          false,
+        );
         assert.notEqual(second.id, item.id);
         const limited = await call(client, "inbox", { cmd: "list", limit: 1 }, browser);
         assert.deepEqual(limited.items, [second]);
