@@ -155,7 +155,7 @@ export async function startSite() {
         #mask{overflow:hidden;width:60px;height:24px;border:2px solid}
         #coupon{width:120px;height:48px}
         </style><h1>Order A</h1>
-        <section><button id="buy">Pay</button><i></i></section><input>
+        <section><button id="buy">Pay</button><i></i></section><input><input id="named-input" type="button" value="Save">
         <div id="shell"><span id="inside">Order C</span></div><div id="glass"></div>
         <div id="scaled"><div id="mask"><div id="coupon">Offer</div></div></div>
         <script>if(frameElement.id==="other")document.querySelector("h1").textContent="Order B"</script></html>`,
