@@ -3,12 +3,12 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@axiom_ai/api": "1.4.0",
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "@playwright/mcp": "0.0.85",
-    "chrome-devtools-mcp": "1.13.0",
+    "@axiom_ai/api": "1.5.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@playwright/mcp": "0.0.88",
+    "chrome-devtools-mcp": "1.17.0",
     "pi-chrome-use": "1.1.1",
-    "puppeteer-core": "25.17.0",
+    "puppeteer-core": "26.3.0",
     "selenium-webdriver": "4.52.0"
   }
 }
