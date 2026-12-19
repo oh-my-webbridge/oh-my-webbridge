@@ -157,6 +157,7 @@
   "editBookmarks": "允許在確認後修改書籤",
   "syncBookmarks": "在兩邊確認後同步書籤",
   "syncFolder": "同步資料夾",
+  "bookmarkAddAt": "新增至第 {position} 位",
   "noBookmarkEdits": "保留這個資料夾的內容",
   "syncWith": "同步對象",
   "bookmarkBackups": "本機書籤備份",

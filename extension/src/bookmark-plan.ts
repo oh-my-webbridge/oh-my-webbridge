@@ -52,7 +52,7 @@ function path(rows: Entry[], record: Entry) {
 export function folderLabel(rows: Entry[], id: string) {
   const selected = node(rows, id);
   const names = [...path(rows, selected), selected.title].filter(Boolean);
-  return names.join(" / ") + " (" + selected.id + ")";
+  return names.join(" / ") + " · ID " + selected.id;
 }
 
 export function checkFolderSize(rows: Entry[], id: string, creates = 0) {

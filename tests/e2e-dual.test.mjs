@@ -944,7 +944,7 @@ test(
             [1, 1],
           );
           for (const [i, p] of peers.entries()) {
-            const label = "Shelf / Guides (" + folders[i].folder + ")";
+            const label = "Shelf / Guides · ID " + folders[i].folder;
             await until(
               () =>
                 p.evaluate(

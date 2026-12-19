@@ -157,6 +157,7 @@
   "editBookmarks": "允许在确认后修改书签",
   "syncBookmarks": "在两边确认后同步书签",
   "syncFolder": "同步文件夹",
+  "bookmarkAddAt": "添加至第 {position} 位",
   "noBookmarkEdits": "保留这个文件夹的内容",
   "syncWith": "同步对象",
   "bookmarkBackups": "本机书签备份",
