@@ -1,0 +1,46 @@
+name: Element selection or interaction
+description: A locator misses a control, a snapshot reference fails, or an action has no visible effect.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search open and closed issues for the action and error code first. Use a disposable example with invented labels. Omit real sites, page data, identifiers and credentials.
+        [Report vulnerabilities privately](https://github.com/oh-my-webbridge/oh-my-webbridge/security/advisories/new).
+  - type: textarea
+    id: observed
+    attributes:
+      label: Observed behavior
+      description: Which action failed? Include the error code and a redacted message, or describe how you checked a reported success.
+      placeholder: Clicking a StaticText reference returned element_action_failed. The option remained unselected.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Describe the control, frame and selector. For a reference, give the role and how you obtained it. Note any intervening render or navigation.
+      placeholder: |
+        1. Open a custom listbox with a span inside each option.
+        2. Take a snapshot while the list is open.
+        3. Click the label's reference, then read the selected value.
+    validations:
+      required: true
+  - type: textarea
+    id: comparison
+    attributes:
+      label: What changed the result?
+      description: On a harmless example, compare a fresh reference with the enclosing control or a role selector. Mention hidden duplicates or overlays if observed.
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      placeholder: Select the option or explain which element to target.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Browser, extension and daemon versions
+      description: Copy only the versions from `omw status`. Include the last working version if known.
+    validations:
+      required: true
