@@ -88,7 +88,7 @@ function Review({ review, approved }: { review: WorkspaceReview; approved?: numb
                       <bdi>{page.title}</bdi>
                       {review.repeated.includes(ordinal) && (
                         <span
-                          className="ms-2 inline-flex items-center gap-1 align-middle text-xs font-medium text-muted-foreground"
+                          className="flex items-center gap-1 text-xs font-semibold text-foreground sm:ms-2 sm:inline-flex sm:align-middle"
                           data-workspace-repeat={ordinal}
                         >
                           <Copy aria-hidden className="size-4" />
@@ -102,6 +102,7 @@ function Review({ review, approved }: { review: WorkspaceReview; approved?: numb
                         {page.url.startsWith(url.origin) ? (
                           <>
                             <strong className="font-medium text-foreground">{url.origin}</strong>
+                            <wbr />
                             {page.url.slice(url.origin.length)}
                           </>
                         ) : (
