@@ -224,7 +224,7 @@ export function applyActivity(state: ActivityState): void {
     if (!shown) pointer.style.transition = "none";
     pointer.style.translate = `${x}px ${y}px`;
     if (!shown) {
-      void pointer.offsetWidth;
+      pointer.getBoundingClientRect();
       pointer.style.transition = "";
     }
     pointer.toggleAttribute("data-on", true);

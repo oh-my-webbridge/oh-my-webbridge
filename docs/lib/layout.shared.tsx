@@ -71,6 +71,5 @@ export function fill(text: string, values: Record<string, string | number>): str
  */
 export const layoutOptions: BaseLayoutProps = {
   nav: { enabled: true },
-  i18n: false,
   themeSwitch: { enabled: false },
 };

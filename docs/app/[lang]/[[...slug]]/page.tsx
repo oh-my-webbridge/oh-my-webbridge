@@ -55,10 +55,10 @@ export default async function DocPage(props: PageProps) {
   const { page, locale } = await resolvePage(props);
   const MDX = page.data.body;
   const markdownUrl = pageMarkdownPath(page);
-  const commits = await readPageHistory(page.path);
+  const [commits, { toc }] = await Promise.all([readPageHistory(page.path), page.data.load()]);
   return (
     <DocsPage
-      toc={commits.length > 0 ? [...page.data.toc, ...pageHistoryToc] : page.data.toc}
+      toc={commits.length > 0 ? [...toc, ...pageHistoryToc] : toc}
       full={page.data.full}
       // The table of contents is the section navigation of the page, named by its heading.
       tableOfContent={{

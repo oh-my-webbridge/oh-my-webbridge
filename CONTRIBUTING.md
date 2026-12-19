@@ -6,9 +6,9 @@ Contributions are welcome. Keep the core architecture small: a single static Go 
 
 ## Prerequisites
 
-- **Go**: `1.27.3` or newer (the only external Go dependency is `github.com/coder/websocket`)
+- **Go**: `1.27.3` or newer
 - **Node.js**: `24` or newer
-- **pnpm**: `11` (install workspace dependencies with `pnpm install`)
+- **pnpm**: `12` (install workspace dependencies with `pnpm install`)
 - **Optional for E2E & packaging**: `CHROME_BIN` (Chrome / Chrome for Testing binary), `FIREFOX_BIN`, `tar`, and `zstd`
 
 Detailed layout, extension page structure, and release mechanics are documented in [Development](https://oh-my-webbridge.github.io/en/development/).
