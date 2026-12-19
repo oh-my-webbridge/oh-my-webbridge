@@ -1,28 +1,41 @@
 import type { Review, Recovery, Receipt } from "@ext/bookmarks.ts";
 import type { Entry } from "@ext/bookmark-tree.ts";
 import { useState, useEffect } from "react";
-import { Bookmark, ChevronRight, Folder } from "lucide-react";
-import { ReviewBar, ReviewSheet } from "@/components/review-sheet";
+import { ArrowLeftRight, BookmarkCheck, ChevronRight, Folder, Plus } from "lucide-react";
+import { ReviewBar, ReviewResult, ReviewSheet } from "@/components/review-sheet";
+import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "@/components/ui/collapsible";
+import { cn } from "@/lib/utils";
 import { useStored } from "@/lib/extension";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 
-function RecordView({ label, item, path }: { label?: string; item: Entry; path?: string[] }) {
+function RecordView({
+  label,
+  item,
+  path,
+  added,
+}: {
+  label?: string;
+  item: Entry;
+  path?: string[];
+  added?: boolean;
+}) {
   const folder = path?.filter(Boolean).join(" / ");
   return (
-    <div className="flex items-start gap-3 py-3">
+    <div
+      className={cn(
+        "flex items-start gap-3 py-3",
+        added && "rounded-lg bg-(--omw-primary-tint) px-3",
+      )}
+    >
       <span className="min-w-5 text-xs leading-5 tabular-nums text-muted-foreground">
-        {item.index + 1}
+        {added ? <Plus className="size-4 text-foreground" aria-hidden /> : item.index + 1}
       </span>
       <div className="min-w-0 flex-1">
         {label && (
           <p className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
             <span className="font-medium text-foreground">{label}</span>
-            {folder && (
-              <>
-                <bdi>{folder}</bdi>
-              </>
-            )}
+            {folder && <bdi>{folder}</bdi>}
           </p>
         )}
         <bdi className="font-medium">{item.title}</bdi>
@@ -149,7 +162,7 @@ export function Approval() {
   }, [review]);
   if (!review || expired === review.id) return null;
   return (
-    <ReviewSheet icon={Bookmark} id="bookmark-review" title={t("reviewBookmarks")}>
+    <ReviewSheet key={review.id} id="bookmark-review" title={t("reviewBookmarks")}>
       {review.sync && (
         <div className="space-y-4">
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 gap-y-2">
@@ -159,32 +172,39 @@ export function Approval() {
               <bdi>{review.sync.folder}</bdi>
             </dd>
             <dt className="text-muted-foreground">{t("syncWith")}</dt>
-            <dd>
+            <dd className="flex items-start gap-2">
+              <ArrowLeftRight className="mt-0.5 size-4 shrink-0" aria-hidden />
               <bdi>{review.sync.peer}</bdi>
             </dd>
           </dl>
-          <details className="group border-t pt-3" open={review.sync.links.length <= 5}>
-            <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium focus-visible:outline-ring">
-              <ChevronRight aria-hidden className="size-4 group-open:rotate-90" />
+          <Collapsible className="border-t" defaultOpen={review.sync.links.length <= 5}>
+            <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-2 rounded-sm text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
+              <ChevronRight
+                aria-hidden
+                className="size-4 group-aria-expanded:rotate-90 motion-safe:transition-transform motion-safe:duration-200"
+              />
               {t("beforeChange")} ({review.sync.links.length})
-            </summary>
-            <div className="max-h-52 divide-y overflow-y-auto">
-              {review.sync.links.map((item) => (
-                <RecordView key={item.id} item={item} />
-              ))}
-            </div>
-          </details>
+            </CollapsibleTrigger>
+            <CollapsiblePanel className="transition-[height,opacity] ease-[cubic-bezier(0.23,1,0.32,1)] data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-opacity">
+              <div className="max-h-52 divide-y overflow-y-auto px-3">
+                {review.sync.links.map((item) => (
+                  <RecordView key={item.id} item={item} />
+                ))}
+              </div>
+            </CollapsiblePanel>
+          </Collapsible>
           {review.changes.length === 0 && <p>{t("noBookmarkEdits")}</p>}
         </div>
       )}
       {review.changes.map((change, i) => (
-        <div key={i} className="divide-y border-t">
+        <div key={i} className={change.op === "create" ? undefined : "divide-y border-t"}>
           {change.before && (
             <RecordView item={change.before} path={change.from} label={t("beforeChange")} />
           )}
           {change.after && (
             <RecordView
               item={change.after}
+              added={change.op === "create"}
               path={review.sync ? undefined : change.to}
               label={
                 change.op === "create"
@@ -196,7 +216,7 @@ export function Approval() {
         </div>
       ))}
       {review.approved ? (
-        <p role="status">{t("confirmedChanges")}</p>
+        <ReviewBar result={<ReviewResult>{t("confirmedChanges")}</ReviewResult>} />
       ) : (
         <ReviewBar expires={review.expires}>
           <Button
@@ -214,6 +234,7 @@ export function Approval() {
               if (event.isTrusted) void respond(review.id, true);
             }}
           >
+            <BookmarkCheck aria-hidden className="size-4" />
             {t("approveChanges")}
           </Button>
         </ReviewBar>

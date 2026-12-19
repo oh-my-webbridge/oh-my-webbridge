@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { WatchReview } from "@ext/watch.ts";
-import { CalendarClock } from "lucide-react";
-import { ReviewBar, ReviewSheet } from "@/components/review-sheet";
+import { CalendarClock, Repeat2, CalendarDays, ScanText } from "lucide-react";
+import { ReviewBar, ReviewResult, ReviewSheet } from "@/components/review-sheet";
 import { Button } from "@/components/ui/button";
 import { useStored } from "@/lib/extension";
 import { useI18n } from "@/lib/i18n";
@@ -24,7 +24,6 @@ export function WatchApproval() {
   return (
     <ReviewSheet
       id="watch-review"
-      icon={CalendarClock}
       title={t("watchAccess")}
       subtitle={t("tabControlled", { session: watch.session })}
     >
@@ -36,21 +35,44 @@ export function WatchApproval() {
             <p className="select-all break-words font-mono text-sm font-medium" dir="ltr">
               {watch.url}
             </p>
-            <div>
-              <p className="mb-1 text-xs text-muted-foreground">{t("watchPreview")}</p>
-              <blockquote className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words border-s-2 border-primary py-1 ps-3 text-sm font-medium">
+            <div className="rounded-lg bg-accent px-4 py-3">
+              <p className="type-caption flex items-center gap-2 text-muted-foreground">
+                <ScanText className="size-4" aria-hidden />
+                {t("watchPreview")}
+              </p>
+              <blockquote className="my-2 max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-medium">
                 <bdi>{watch.text}</bdi>
               </blockquote>
+              <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs">
+                <div className="flex flex-wrap gap-2">
+                  <dt className="text-muted-foreground">{t("watchTarget")}</dt>
+                  <dd className="font-mono" dir="ltr">
+                    {watch.selector}
+                  </dd>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <dt className="text-muted-foreground">{t("watchReadyMarker")}</dt>
+                  <dd className="font-mono" dir="ltr">
+                    {watch.ready}
+                  </dd>
+                </div>
+              </dl>
             </div>
-            <dl className="divide-y text-sm">
-              <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2">
-                <dt className="text-muted-foreground">{t("watchFrequency")}</dt>
+            <dl className="grid gap-y-3 py-1 text-sm @sm:grid-cols-[auto_minmax(0,1fr)] @sm:gap-x-6">
+              <div className="grid gap-y-1 @sm:col-span-full @sm:grid-cols-subgrid">
+                <dt className="flex items-center gap-2 text-muted-foreground">
+                  <Repeat2 aria-hidden className="size-4" />
+                  {t("watchFrequency")}
+                </dt>
                 <dd className="font-medium">
                   {t("watchInterval", { minutes: watch.intervalMinutes })}
                 </dd>
               </div>
-              <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2">
-                <dt className="text-muted-foreground">{t("watchExpiry")}</dt>
+              <div className="grid gap-y-1 @sm:col-span-full @sm:grid-cols-subgrid">
+                <dt className="flex items-center gap-2 text-muted-foreground">
+                  <CalendarDays aria-hidden className="size-4" />
+                  {t("watchExpiry")}
+                </dt>
                 <dd className="font-medium">
                   {new Date(watch.expires).toLocaleString(language, {
                     dateStyle: "medium",
@@ -63,29 +85,16 @@ export function WatchApproval() {
             <p className="text-xs text-muted-foreground">
               {t("watchSave", { count: watch.retention })}
             </p>
-            <dl className="divide-y text-xs">
-              <div className="grid gap-1 py-2 sm:grid-cols-[8rem_1fr]">
-                <dt className="text-muted-foreground">{t("watchTarget")}</dt>
-                <dd className="break-words font-mono" dir="ltr">
-                  {watch.selector}
-                </dd>
-              </div>
-              <div className="grid gap-1 py-2 sm:grid-cols-[8rem_1fr]">
-                <dt className="text-muted-foreground">{t("watchReadyMarker")}</dt>
-                <dd className="break-words font-mono" dir="ltr">
-                  {watch.ready}
-                </dd>
-              </div>
-            </dl>
           </div>
-          {view?.watchApproved === watch.id && (
-            <p role="status" className="text-sm font-medium">
-              {t("workspaceReady")}
-            </p>
-          )}
         </>
       )}
-      <ReviewBar expires={expired === watch.id ? undefined : watch.validUntil}>
+      <ReviewBar
+        expires={expired === watch.id ? undefined : watch.validUntil}
+        result={
+          expired !== watch.id &&
+          view?.watchApproved === watch.id && <ReviewResult>{t("workspaceReady")}</ReviewResult>
+        }
+      >
         <Button
           variant="outline"
           onClick={() => void chrome.storage.session.remove(["watchReview", "watchApproved"])}
@@ -100,6 +109,7 @@ export function WatchApproval() {
                 void chrome.storage.session.set({ watchApproved: watch.id });
             }}
           >
+            <CalendarClock aria-hidden className="size-4" />
             {t("watchApprove")}
           </Button>
         )}
