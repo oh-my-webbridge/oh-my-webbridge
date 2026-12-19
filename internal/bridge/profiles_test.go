@@ -2,9 +2,32 @@ package bridge
 
 import (
 	"crypto/rand"
+	"fmt"
 	"path/filepath"
 	"testing"
 )
+
+func TestProfileRegistryLimit(t *testing.T) {
+	h := NewHub()
+	for i := range maxProfiles {
+		alias := fmt.Sprintf("offline-%d", i)
+		h.profiles[rand.Text()] = pairedProfile{Browser: Firefox, Peer: alias, Alias: alias}
+	}
+	record := bindingRecord{Version: bindingsVersion, Profiles: h.profiles}
+	if err := record.validateProfiles(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.register(&link{browser: Chrome, seal: &sealer{peer: "new"}}, nil); err == nil {
+		t.Fatal("registered a profile beyond the limit")
+	}
+	if len(h.profiles) != maxProfiles || h.revision != 0 {
+		t.Fatal("a rejected registration changed the registry")
+	}
+	h.profiles[rand.Text()] = pairedProfile{Browser: Chrome, Peer: "new", Alias: "new"}
+	if err := record.validateProfiles(); err == nil {
+		t.Fatal("loaded a registry beyond the limit")
+	}
+}
 
 func TestProfileBindingsRequireConfirmation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), BindingsFile)

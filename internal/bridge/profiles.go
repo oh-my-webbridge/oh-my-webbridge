@@ -27,7 +27,13 @@ type sessionRoute struct {
 var profileAlias = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}$`)
 var opaqueID = regexp.MustCompile(`^[A-Z2-7]{26}$`)
 
+// Each browser can retain its paired profiles plus an offline owner per session.
+const maxProfiles = 2 * (maxPeerKeys + MaxSessions)
+
 func (r *bindingRecord) validateProfiles() error {
+	if len(r.Profiles) > maxProfiles {
+		return errors.New("too many saved profiles")
+	}
 	if (r.Version == 1 && (len(r.Profiles) > 0 || len(r.Routes) > 0)) || (r.Version == bindingsVersion && len(r.Profiles) == 0) {
 		return errors.New("profile records do not match the bindings version")
 	}
@@ -59,8 +65,11 @@ func (h *Hub) profileID(alias string) string {
 func (h *Hub) register(l *link, enrolled []string) error {
 	l.id = l.browser
 	if l.seal == nil {
-		if h.live(l.browser) != nil || h.hasPaired(l.browser) {
+		if h.live(l.browser) != nil {
 			return &Fault{"browser_busy", "browser already connected"}
+		}
+		if h.hasPaired(l.browser) {
+			return &Fault{"browser_busy", "connect the paired extension for this browser"}
 		}
 		return nil
 	}
@@ -88,7 +97,7 @@ func (h *Hub) register(l *link, enrolled []string) error {
 			delete(h.profiles, id)
 		}
 	}
-	if len(h.profiles) >= 2*maxPeerKeys+2*MaxSessions {
+	if len(h.profiles) >= maxProfiles {
 		return &Fault{"busy", "profile registry is full"}
 	}
 	l.id = rand.Text()
@@ -140,7 +149,7 @@ func (h *Hub) selectLink(name, browser, alias string) (*link, error) {
 	if bound != "" {
 		browser = bound
 		if h.routes[name].Profile == "" && (owner != "" || h.hasPaired(browser)) {
-			return nil, &Fault{"session_profile", "the original profile must confirm this session"}
+			return nil, &Fault{"session_profile", "connect the original profile, then use omw profiles list and omw profiles bind ID SESSION"}
 		}
 	}
 	if owner != "" {

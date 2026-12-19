@@ -52,7 +52,7 @@ func readBindings(path string) (*bindingRecord, error) {
 		return nil, err
 	}
 	if record.Version != 1 && record.Version != bindingsVersion {
-		return nil, fmt.Errorf("version %d, expected %d", record.Version, bindingsVersion)
+		return nil, fmt.Errorf("version %d, expected 1 or %d", record.Version, bindingsVersion)
 	}
 	counts := map[string]int{}
 	for session, browser := range record.Bindings {
