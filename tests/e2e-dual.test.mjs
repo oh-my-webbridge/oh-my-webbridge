@@ -968,7 +968,7 @@ test(
             [1, 1],
           );
           for (const [i, p] of peers.entries()) {
-            const label = "Shelf / Guides (" + folders[i].folder + ")";
+            const label = "Shelf / Guides · ID " + folders[i].folder;
             await until(
               () =>
                 p.evaluate(
@@ -1179,7 +1179,7 @@ test(
           await click("#inbox-tabs");
           for (const tab of selected) await click('[data-inbox-tab="' + tab + '"]');
           await click("#inbox-preview");
-          await visible("#inbox-review");
+          await visible("#inbox-destination");
           assert.equal(
             await evaluate(
               'document.querySelector("#inbox-review").textContent.includes("private=")',
@@ -1223,7 +1223,7 @@ test(
         assert.deepEqual(afterAck.receipts, [{ id: item.id, ...ack }]);
         assert.equal((await read(client, item.id)).error.code, "item_unavailable");
         await preview();
-        await click("#inbox-review > label:nth-of-type(2) input");
+        await click("#inbox-include-url");
         const second = await send();
         assert.notEqual(second.id, item.id);
         const limited = await call(client, "inbox", { cmd: "list", limit: 1 }, browser);
@@ -1266,9 +1266,9 @@ test(
         assert.equal((await request("list")).items.length, 10);
         await preview(selected);
         await click("#inbox-send");
-        await visible('section:has(#inbox-review) > [role="alert"]');
+        await visible('#inbox-review [role="alert"]');
         assert.deepEqual(await list(), before);
-        await click("#inbox-review > label:first-of-type input");
+        await click("#inbox-review [data-inbox-entry='0']");
         await send();
         assert.equal((await list()).total, 50);
         if (isFx) await firefox.send("browsingContext.close", { context: page });

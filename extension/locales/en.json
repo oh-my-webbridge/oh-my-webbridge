@@ -177,6 +177,7 @@
   "editBookmarks": "Allow bookmark edits after review",
   "syncBookmarks": "Sync bookmarks after review in both profiles",
   "syncFolder": "Sync folder",
+  "bookmarkAddAt": "Add at position {position}",
   "noBookmarkEdits": "Keep this folder as it is",
   "syncWith": "Other profile",
   "bookmarkBackups": "Bookmark backups in this profile",
