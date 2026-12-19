@@ -96,6 +96,10 @@ const published = JSON.parse(
     "-f",
     `body=${notes}`,
     "-f",
+    `name=${version}`,
+    "-f",
+    `target_commitish=${sha}`,
+    "-f",
     "make_latest=true",
   ),
 );

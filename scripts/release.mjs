@@ -194,13 +194,24 @@ export function renderNotes(plan, release) {
   lines.push(
     "### Downloads",
     "",
-    "Choose the native archive for your operating system and CPU and verify it against `SHA256SUMS`. The install script downloads and verifies the archive for you: `curl -fsSL https://oh-my-webbridge.github.io/install.sh | bash` on macOS, Linux, WSL and Git Bash, or `irm https://oh-my-webbridge.github.io/install.ps1 | iex` in Windows PowerShell. Windows archives are `.zip` files that hold `bin/omw.exe`. macOS and Linux archives come as `.tar.gz` and as `.tar.zst` with zstd level 3. Load the extracted Chrome MV3 directory in Chrome. The agent kit includes the SDK and guide.",
+    "Choose the archive for your operating system and CPU. Check its digest against `SHA256SUMS`, or use the installer to download and verify it.",
     "",
-    `The release workflow submits \`omw-${release.newVersion}-chrome-mv3.zip\` to the Chrome Web Store and the unsigned add-on to addons.mozilla.org; each store publishes the version after its review.`,
+    "- **macOS, Linux, WSL or Git Bash** · `curl -fsSL https://oh-my-webbridge.github.io/install.sh | bash`",
+    "- **Windows PowerShell** · `irm https://oh-my-webbridge.github.io/install.ps1 | iex`",
     "",
-    `Firefox release builds install \`omw-${release.newVersion}-firefox-mv3-unsigned.xpi\` permanently only after it is signed. For development, load the extracted Firefox MV3 directory as a temporary add-on in \`about:debugging\`. See [Firefox installation](${documentation}/firefox/#install).`,
+    "Windows archives include `bin/omw.exe`. macOS and Linux builds come as `.tar.gz` and `.tar.zst`. The agent kit contains the SDK and guide.",
     "",
-    "Browser benchmarks report interface costs on a deterministic fixture; they do not establish real-site reliability. Platform acceptance and remaining differences are recorded in the repository.",
+    "### Browser extensions",
+    "",
+    "The Chrome Web Store and Firefox Add-ons publish updates after review.",
+    "",
+    `**Chrome** · Unzip \`omw-${release.newVersion}-chrome-mv3.zip\`. Load the extracted Chrome MV3 directory in Chrome.`,
+    "",
+    `**Firefox** · Firefox release builds install \`omw-${release.newVersion}-firefox-mv3-unsigned.xpi\` permanently only after it is signed. For development, load the extracted Firefox MV3 directory as a temporary add-on in \`about:debugging\`. See [Firefox installation](${documentation}/firefox/#install).`,
+    "",
+    "### Benchmarks",
+    "",
+    "The benchmark files report interface costs on a fixed test site. Real sites may behave differently.",
   );
   return lines.join("\n") + "\n";
 }

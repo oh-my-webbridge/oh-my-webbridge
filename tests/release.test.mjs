@@ -674,6 +674,8 @@ test("fragments close their blocks, limit raw HTML to comments and define no lab
     "#### Pair once per profile",
     "#### Quieter task pages",
     "### Downloads",
+    "### Browser extensions",
+    "### Benchmarks",
   ]);
   const notes = await release("notes", "0.1.2");
   assert.equal(notes.code, 0, notes.stderr);
@@ -765,6 +767,7 @@ test("publication reuses a draft left by a failed run", async (t) => {
   )();
   assert.equal(result.code, 0, result.stderr);
   assert.equal(result.releases[0].body, "# 0.2.0\n\nFixture notes.\n");
+  assert.equal(result.releases[0].name, "0.2.0");
   assert.deepEqual(
     result.releases.map((r) => [r.id, r.draft, r.assets.length]),
     [[7, false, 2]],
