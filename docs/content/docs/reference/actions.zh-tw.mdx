@@ -278,6 +278,8 @@ omw call --profile desk move migration '{"cmd":"compare","source":"desk","destin
 | `locate`        | `by`、`value`、`name`、`nth`、`cmd`、`text`、`property`、`attribute`     | 依 `by`（`role`、`text`、`label`、`placeholder`、`alt`、`title`、`testid`、`css`、`xpath`）建立選擇器，並執行 `cmd`，這是一個元素動作，預設為 `get`。                 |
 | `dialog_status` | 無                                                                       | 以 `dialog` 回傳待處理的 JavaScript 對話框，或回傳 `null`。                                                                                                           |
 
+在 Chrome 中，`evaluate` 會在頁面的全域範圍執行。頂層的 `const`、`let` 與 `class` 宣告會保留到下一個文件為止，之後的呼叫再次宣告同名變數會失敗。請將宣告放在 IIFE 內。
+
 ## 輸入 [#input]
 
 | 動作                               | 引數                                                               | 備註                                                                                                                                                                |
@@ -308,7 +310,7 @@ omw call --profile desk move migration '{"cmd":"compare","source":"desk","destin
 | `load`       | `load` 等待 `readyState === "complete"`；`domcontentloaded` 等待文件離開 `loading` 狀態。 |
 | `state`      | `visible`（預設）或 `hidden`，後者會反轉條件。                                            |
 
-對於非同步載入的面板，`wait {"idle":true}` 會等到文件載入完成，且一段時間內未觀察到網路活動與 DOM 變動。預設等待 300 ms，也可將 `idle` 設為 50 到 5000 之間的毫秒數。可同時指定可見元素、文字、URL、運算式或載入條件。若已知最終要讀取的內容，可直接等待該內容出現。
+對於非同步載入的面板，`wait {"idle":true}` 會等到文件載入完成，且一段時間內未觀察到網路活動與 DOM 變動。預設等待 300 ms，也可將 `idle` 設為 50 到 5000 之間的毫秒數。可同時指定可見元素、文字、URL、運算式或載入條件。若已知最終要讀取的內容，可直接等待該內容出現。持續開啟的請求（例如郵件用戶端的長輪詢或串流連線）會讓 `idle` 一直無法成立；在這類頁面請改為等待文字、選擇器或 URL。
 
 Chrome 背景分頁的網址變更後，舊面板可能仍在畫面上。請等待新面板特有的元素，例如 `wait {"selector":"main #settings"}`。若背景分頁由工作階段開啟，橋接器會在等待文字、元素或頁面閒置時暫時模擬焦點，讓動畫影格得以執行。網頁能察覺這項變化，瀏覽器仍會保留目前選取的分頁。借用分頁或等待條件含有 `expression` 時，網頁維持原本的可見狀態。
 
@@ -337,6 +339,8 @@ Chrome 背景分頁的網址變更後，舊面板可能仍在畫面上。請等�
 | `download`    | `url`（HTTP(S)）、`filename`                                                                                                       | 在瀏覽器所在的主機上回傳 `path`、`sizeBytes`、`mimeType` 與 `id`。取消或逾時會中斷下載。                                                                                        |
 
 編碼後的結果超過 32 MiB 的螢幕截圖，會以 `result_too_large` 失敗。
+
+切換 Chrome 為擴充功能提供的「允許存取檔案網址」開關會重新載入擴充功能，而重新載入會釋放所有工作階段的分頁，頁面本身仍保持開啟。需要上傳檔案的任務請先開啟此開關，切換之後再以 `borrow_tab` 取回頁面。
 
 ## 網路、主控台、儲存空間與 cookie [#network-console-storage-and-cookies]
 
