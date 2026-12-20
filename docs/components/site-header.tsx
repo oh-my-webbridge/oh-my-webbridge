@@ -1,4 +1,4 @@
-import { GitBranch } from "lucide-react";
+import { GitBranch, Star } from "lucide-react";
 import Link from "next/link";
 import { iconButton } from "./icon-button";
 import { LanguageMenu } from "./language-menu";
@@ -19,7 +19,7 @@ export function SiteHeader({ locale }: { locale: Locale }) {
       <div className="mx-auto flex h-full max-w-(--fd-layout-width) items-center justify-between gap-4 px-4 sm:px-6">
         {/*
           The wordmark and the byline name the link; the spaces keep the words apart for screen readers.
-          Below 360px the three 44px menu buttons leave room for the wordmark only.
+          Below 360px the menu buttons leave room for the wordmark only.
         */}
         <Link
           href={`/${locale}`}
@@ -45,6 +45,16 @@ export function SiteHeader({ locale }: { locale: Locale }) {
           >
             <GitBranch aria-hidden="true" />
             <span className="hidden text-sm font-medium sm:inline">GitHub</span>
+          </a>
+          <a
+            href={repositoryUrl}
+            className={`${iconButton} hover:text-amber-500 dark:hover:text-amber-400`}
+            aria-label={text.star}
+            title={text.star}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <Star aria-hidden="true" />
           </a>
           <LanguageMenu locale={locale} />
           <ThemeMenu locale={locale} />

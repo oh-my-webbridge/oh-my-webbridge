@@ -5,6 +5,7 @@
   "previewWarning": "THERE WILL BE COMPATIBILITY-BREAKING CHANGES.",
   "description": "A local daemon and browser extensions that let an agent or script work in the Chrome or Firefox you already use.",
   "repository": "GitHub repository: oh-my-webbridge/oh-my-webbridge",
+  "star": "Star on GitHub",
   "language": "Language",
   "languageCurrent": "Language: {language}",
   "theme": "Theme",

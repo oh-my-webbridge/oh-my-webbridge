@@ -5,6 +5,7 @@
   "previewWarning": "之後的版本一定會有破壞相容性的變更。",
   "description": "本機 daemon 與瀏覽器擴充功能，讓 Agent 或指令碼在你平常使用的 Chrome 或 Firefox 裡工作。",
   "repository": "GitHub 儲存庫：oh-my-webbridge/oh-my-webbridge",
+  "star": "在 GitHub 上 Star",
   "language": "語言",
   "languageCurrent": "語言：{language}",
   "theme": "主題",
