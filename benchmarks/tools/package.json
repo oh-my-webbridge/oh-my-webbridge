@@ -9,6 +9,6 @@
     "chrome-devtools-mcp": "1.17.0",
     "pi-chrome-use": "1.1.1",
     "puppeteer-core": "26.3.0",
-    "selenium-webdriver": "4.52.0"
+    "selenium-webdriver": "4.55.0"
   }
 }
