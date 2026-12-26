@@ -549,6 +549,261 @@ test("published build inputs require fragments while internal docs do not", asyn
   await check(fragments);
 });
 
+test("non-published dependency and action pin updates pass without a fragment while published dependency updates require one", async (t) => {
+  const { dir, write, run } = await scriptFixture(t, "omw-dep-gate-", [
+    "package.json",
+    "extension/manifest.json",
+    "extension/manifest.firefox.json",
+    "extension/ui/package.json",
+    "internal/bridge/protocol.go",
+    "scripts/release.mjs",
+    ".changeset/config.json",
+    ".changeset/README.md",
+    "CHANGELOG.md",
+    "README.md",
+    "docs/package.json",
+    "benchmarks/tools/package.json",
+    "benchmarks/tools/package-lock.json",
+    ".github/workflows/release.yml",
+  ]);
+  await symlink(resolve("node_modules"), join(dir, "node_modules"), "dir");
+  const lockfile = ({
+    adblocker = "2.20.3",
+    adblockerChild = "1.3.1",
+    ws = "8.23.3",
+    docsDep = "16.1.5",
+    typesNode = "26.6.12",
+    pnpmVersion = "12.30.1",
+  } = {}) => `---
+lockfileVersion: '9.0'
+importers:
+  .:
+    packageManagerDependencies:
+      pnpm:
+        specifier: ${pnpmVersion}
+        version: ${pnpmVersion}
+packages:
+  pnpm@${pnpmVersion}:
+    resolution: {integrity: sha512-pnpm-${pnpmVersion}}
+---
+lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      '@ghostery/adblocker':
+        specifier: ${adblocker}
+        version: ${adblocker}
+    devDependencies:
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+      '@types/node':
+        specifier: ${typesNode}
+        version: ${typesNode}
+      ws:
+        specifier: ${ws}
+        version: ${ws}
+  docs:
+    dependencies:
+      fumadocs-mdx:
+        specifier: ${docsDep}
+        version: ${docsDep}
+  extension/ui:
+    dependencies:
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+    devDependencies:
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      vite:
+        specifier: ^8.4.4
+        version: 8.4.4(@types/node@${typesNode})(esbuild@0.28.2)
+  packages/brand: {}
+packages:
+  '@ghostery/adblocker@${adblocker}':
+    resolution: {integrity: sha512-adblocker-${adblocker}}
+  '@ghostery/url-parser@${adblockerChild}':
+    resolution: {integrity: sha512-parser-${adblockerChild}}
+  '@types/node@${typesNode}':
+    resolution: {integrity: sha512-types-node-${typesNode}}
+  '@types/react@19.3.4':
+    resolution: {integrity: sha512-types-react}
+  esbuild@0.28.2:
+    resolution: {integrity: sha512-esbuild}
+  fumadocs-mdx@${docsDep}:
+    resolution: {integrity: sha512-fumadocs-${docsDep}}
+  react@19.3.1:
+    resolution: {integrity: sha512-react}
+  vite@8.4.4:
+    resolution: {integrity: sha512-vite}
+  ws@${ws}:
+    resolution: {integrity: sha512-ws-${ws}}
+snapshots:
+  '@ghostery/adblocker@${adblocker}':
+    dependencies:
+      '@ghostery/url-parser': ${adblockerChild}
+  '@ghostery/url-parser@${adblockerChild}': {}
+  '@types/node@${typesNode}': {}
+  '@types/react@19.3.4': {}
+  esbuild@0.28.2: {}
+  fumadocs-mdx@${docsDep}: {}
+  react@19.3.1: {}
+  vite@8.4.4(@types/node@${typesNode})(esbuild@0.28.2):
+    dependencies:
+      esbuild: 0.28.2
+    optionalDependencies:
+      '@types/node': ${typesNode}
+  ws@${ws}: {}
+`;
+  await write("pnpm-lock.yaml", lockfile());
+  for (const args of [
+    ["init", "-q", "-b", "main"],
+    ["add", "."],
+    ["commit", "-q", "-m", "baseline"],
+  ])
+    assert.equal((await run("git", args)).code, 0, `git ${args.join(" ")}`);
+  const base = (await run("git", ["rev-parse", "HEAD"])).stdout.trim();
+  const commit = async (message) => {
+    await run("git", ["add", "."]);
+    assert.equal((await run("git", ["commit", "-q", "-m", message])).code, 0, message);
+  };
+  const check = () => run(process.execPath, ["scripts/release.mjs", "check", base]);
+  const updateJson = async (file, mutate) => {
+    const value = JSON.parse(await readFile(join(dir, file), "utf8"));
+    mutate(value);
+    await write(file, JSON.stringify(value, null, 2) + "\n");
+  };
+
+  // Docs-only dependency bump (package.json + pnpm-lock.yaml) needs no fragment.
+  await updateJson("docs/package.json", (pkg) => {
+    pkg.dependencies["fumadocs-mdx"] = "16.1.6";
+  });
+  await write("pnpm-lock.yaml", lockfile({ docsDep: "16.1.6" }));
+  await commit("chore(deps): bump fumadocs-mdx");
+  const docsPass = await check();
+  assert.equal(docsPass.code, 0, docsPass.stderr);
+
+  // Non-published root devDependency bump (ws) needs no fragment.
+  await run("git", ["reset", "--hard", base]);
+  await updateJson("package.json", (pkg) => {
+    pkg.devDependencies.ws = "8.23.4";
+  });
+  await write("pnpm-lock.yaml", lockfile({ ws: "8.23.4" }));
+  await commit("chore(deps-dev): bump ws");
+  const devDepPass = await check();
+  assert.equal(devDepPass.code, 0, devDepPass.stderr);
+
+  // @types-only bump that only changes peer suffixes on vite needs no fragment.
+  await run("git", ["reset", "--hard", base]);
+  await updateJson("package.json", (pkg) => {
+    pkg.devDependencies["@types/node"] = "26.6.13";
+  });
+  await write("pnpm-lock.yaml", lockfile({ typesNode: "26.6.13" }));
+  await commit("chore(deps-dev): bump @types/node");
+  const typesPass = await check();
+  assert.equal(typesPass.code, 0, typesPass.stderr);
+
+  // Extension UI @types-only devDependency bump needs no fragment.
+  await run("git", ["reset", "--hard", base]);
+  await updateJson("extension/ui/package.json", (pkg) => {
+    pkg.devDependencies["@types/react"] = "^19.3.5";
+  });
+  await commit("chore(deps-dev): bump @types/react");
+  const uiTypesPass = await check();
+  assert.equal(uiTypesPass.code, 0, uiTypesPass.stderr);
+
+  // Benchmark comparator dependency updates need no fragment.
+  await run("git", ["reset", "--hard", base]);
+  await updateJson("benchmarks/tools/package.json", (pkg) => {
+    pkg.dependencies["selenium-webdriver"] = "4.55.0";
+  });
+  await write("benchmarks/tools/package-lock.json", '{"lockfileVersion":3,"packages":{}}\n');
+  await commit("chore(deps): bump selenium-webdriver");
+  const benchDepsPass = await check();
+  assert.equal(benchDepsPass.code, 0, benchDepsPass.stderr);
+
+  // Pin-only GitHub Actions SHA bump in release.yml needs no fragment.
+  await run("git", ["reset", "--hard", base]);
+  const releaseYml = await readFile(join(dir, ".github/workflows/release.yml"), "utf8");
+  await write(
+    ".github/workflows/release.yml",
+    releaseYml.replace(
+      "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "actions/checkout@1111111111111111111111111111111111111111",
+    ),
+  );
+  await commit("build(deps): bump actions/checkout");
+  const workflowPinPass = await check();
+  assert.equal(workflowPinPass.code, 0, workflowPinPass.stderr);
+
+  // Published runtime, build, transitive, packageManager and workflow changes still require a fragment.
+  for (const { label, apply } of [
+    {
+      label: "root runtime dependency",
+      apply: async () => {
+        await updateJson("package.json", (pkg) => {
+          pkg.dependencies["@ghostery/adblocker"] = "2.20.4";
+        });
+        await write("pnpm-lock.yaml", lockfile({ adblocker: "2.20.4" }));
+      },
+    },
+    {
+      label: "root published build devDependency",
+      apply: async () => {
+        await updateJson("package.json", (pkg) => {
+          pkg.devDependencies.esbuild = "0.28.3";
+        });
+      },
+    },
+    {
+      label: "transitive published dependency in pnpm-lock.yaml",
+      apply: async () => {
+        await write("pnpm-lock.yaml", lockfile({ adblockerChild: "1.3.2" }));
+      },
+    },
+    {
+      label: "packageManager update in pnpm-lock.yaml",
+      apply: async () => {
+        await write("pnpm-lock.yaml", lockfile({ pnpmVersion: "12.30.2" }));
+      },
+    },
+    {
+      label: "extension/ui runtime dependency",
+      apply: async () => {
+        await updateJson("extension/ui/package.json", (pkg) => {
+          pkg.dependencies.react = "^19.3.2";
+        });
+      },
+    },
+    {
+      label: "extension/ui build devDependency",
+      apply: async () => {
+        await updateJson("extension/ui/package.json", (pkg) => {
+          pkg.devDependencies.vite = "^8.4.5";
+        });
+      },
+    },
+    {
+      label: "workflow step edit in release.yml",
+      apply: async () => {
+        await write(
+          ".github/workflows/release.yml",
+          releaseYml.replace("timeout-minutes: 10", "timeout-minutes: 15"),
+        );
+      },
+    },
+  ]) {
+    await run("git", ["reset", "--hard", base]);
+    await apply();
+    await commit(label);
+    const result = await check();
+    assert.notEqual(result.code, 0, `${label} should require a fragment`);
+    assert.match(result.stderr, /user-visible changes need a new \.changeset/u, label);
+  }
+});
+
 // Release notes and CHANGELOG.md place fragments one after another. An open
 // comment or <pre> block ends only at its closing marker, and an HTML element
 // such as <details> stays open after its Markdown block ends, so either would

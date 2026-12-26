@@ -1,6 +1,6 @@
 import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
 import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { isDeepStrictEqual, promisify } from "node:util";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { fromMarkdown } from "mdast-util-from-markdown";
@@ -8,6 +8,7 @@ import { gfmFromMarkdown, gfmToMarkdown } from "mdast-util-gfm";
 import { toMarkdown } from "mdast-util-to-markdown";
 import { gfm } from "micromark-extension-gfm";
 import { parseFragment } from "parse5";
+import { parse as parseYaml, parseAllDocuments } from "yaml";
 const exec = promisify(execFile);
 const repository = "https://github.com/oh-my-webbridge/oh-my-webbridge";
 // The documentation site, built from docs/content/docs. A page path is the
@@ -48,8 +49,187 @@ const workflowScripts = new Set([
   "scripts/release-pr.mjs",
   "scripts/filter-pr.mjs",
 ]);
+// Comparator packages under benchmarks/tools measure external browsers and
+// frameworks rather than changing oh-my-webbridge itself.
+const nonPublishedFiles = new Set([
+  "benchmarks/tools/package.json",
+  "benchmarks/tools/package-lock.json",
+]);
+// Only devDependencies that bundle, render or archive shipped artifacts affect
+// published outputs; lint, test, type and docs tooling changes do not.
+const publishedDevDependencies = {
+  "package.json": new Set(["@resvg/resvg-js", "esbuild", "fflate"]),
+  "extension/ui/package.json": new Set([
+    "@tailwindcss/vite",
+    "@vitejs/plugin-react",
+    "tailwindcss",
+    "vite",
+  ]),
+};
+const lockfileImporters = [
+  { name: ".", devDeps: publishedDevDependencies["package.json"] },
+  { name: "extension/ui", devDeps: publishedDevDependencies["extension/ui/package.json"] },
+  { name: "packages/brand", devDeps: new Set() },
+];
+const publishedWorkflowFiles = new Set([
+  ".github/workflows/benchmark.yml",
+  ".github/workflows/package.yml",
+  ".github/workflows/release.yml",
+]);
 const isFragment = (file) =>
   /^\.changeset\/[^/]+\.md$/u.test(file) && file !== ".changeset/README.md";
+
+async function readGitFile(ref, file) {
+  try {
+    return (await exec("git", ["show", `${ref}:${file}`], { maxBuffer: 64 << 20 })).stdout;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeManifest(pkg, buildDevDeps) {
+  if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) return null;
+  const copy = { ...pkg };
+  if (copy.devDependencies && typeof copy.devDependencies === "object") {
+    const kept = {};
+    for (const [name, version] of Object.entries(copy.devDependencies)) {
+      if (
+        buildDevDeps.has(name) ||
+        (typeof version === "string" && version.startsWith("workspace:"))
+      )
+        kept[name] = version;
+    }
+    copy.devDependencies = kept;
+  }
+  return copy;
+}
+
+export function manifestAffectsPublished(beforeText, afterText, buildDevDeps) {
+  if (beforeText === null || afterText === null) return true;
+  try {
+    const before = normalizeManifest(JSON.parse(beforeText), buildDevDeps);
+    const after = normalizeManifest(JSON.parse(afterText), buildDevDeps);
+    if (!before || !after) return true;
+    return !isDeepStrictEqual(before, after);
+  } catch {
+    return true;
+  }
+}
+
+function publishedLockfileSignature(text) {
+  const docs = parseAllDocuments(text);
+  if (!docs.length || docs.some((doc) => doc.errors.length > 0)) return null;
+  const parsed = docs.map((doc) => doc.toJS());
+  if (
+    parsed.some((doc) => !doc || typeof doc !== "object") ||
+    !parsed.some(
+      (doc) =>
+        typeof doc.lockfileVersion === "string" &&
+        doc.importers &&
+        typeof doc.importers === "object",
+    )
+  )
+    return null;
+  const packageManager = [];
+  const resolvedPackages = {};
+  for (const doc of parsed) {
+    const pm = doc.importers?.["."]?.packageManagerDependencies;
+    if (pm) packageManager.push({ deps: pm, packages: doc.packages ?? null });
+    const importers = doc.importers ?? {};
+    const packages = doc.packages ?? {};
+    const snapshots = doc.snapshots ?? {};
+    const hasWorkspaceImporter = lockfileImporters.some(({ name }) => {
+      const importer = importers[name];
+      return (
+        importer &&
+        (importer.dependencies || importer.devDependencies || importer.optionalDependencies)
+      );
+    });
+    if (!hasWorkspaceImporter) continue;
+    const queue = [];
+    const seen = new Set();
+    const enqueue = (name, version) => {
+      if (typeof version !== "string" || version.startsWith("link:")) return;
+      const key = Object.hasOwn(snapshots, version) ? version : `${name}@${version}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      queue.push(key);
+    };
+    for (const { name, devDeps } of lockfileImporters) {
+      const importer = importers[name];
+      if (!importer || typeof importer !== "object") continue;
+      for (const section of [importer.dependencies, importer.optionalDependencies]) {
+        if (!section || typeof section !== "object") continue;
+        for (const [dep, info] of Object.entries(section)) enqueue(dep, info?.version);
+      }
+      if (importer.devDependencies && typeof importer.devDependencies === "object") {
+        for (const [dep, info] of Object.entries(importer.devDependencies)) {
+          if (
+            devDeps.has(dep) ||
+            (typeof info?.specifier === "string" && info.specifier.startsWith("workspace:"))
+          )
+            enqueue(dep, info?.version);
+        }
+      }
+    }
+    for (let i = 0; i < queue.length; i++) {
+      const key = queue[i];
+      const paren = key.indexOf("(");
+      const pkgKey = paren === -1 ? key : key.slice(0, paren);
+      if (pkgKey.startsWith("@types/")) continue;
+      resolvedPackages[pkgKey] = Object.hasOwn(packages, pkgKey) ? packages[pkgKey] : key;
+      const snapshot = snapshots[key];
+      if (!snapshot || typeof snapshot !== "object") continue;
+      for (const section of [snapshot.dependencies, snapshot.optionalDependencies]) {
+        if (!section || typeof section !== "object") continue;
+        for (const [childName, childVersion] of Object.entries(section))
+          enqueue(childName, childVersion);
+      }
+    }
+  }
+  return { packageManager, resolvedPackages };
+}
+
+export function lockfileAffectsPublished(beforeText, afterText) {
+  if (beforeText === null || afterText === null) return true;
+  const before = publishedLockfileSignature(beforeText);
+  const after = publishedLockfileSignature(afterText);
+  if (!before || !after) return true;
+  return !isDeepStrictEqual(before, after);
+}
+
+function normalizeWorkflow(value) {
+  if (Array.isArray(value)) return value.map(normalizeWorkflow);
+  if (!value || typeof value !== "object") return value;
+  const copy = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === "uses" && typeof entry === "string") {
+      const match = /^([^@\s]+)@[^\s]+$/u.exec(entry);
+      copy[key] = match ? match[1] : entry;
+    } else copy[key] = normalizeWorkflow(entry);
+  }
+  return copy;
+}
+
+export function workflowAffectsPublished(beforeText, afterText) {
+  if (beforeText === null || afterText === null) return true;
+  try {
+    const before = parseYaml(beforeText);
+    const after = parseYaml(afterText);
+    if (
+      !before ||
+      typeof before !== "object" ||
+      Array.isArray(before) ||
+      !after ||
+      typeof after !== "object" ||
+      Array.isArray(after)
+    )
+      return true;
+    return !isDeepStrictEqual(normalizeWorkflow(before), normalizeWorkflow(after));
+  } catch {
+    return true;
+  }
+}
 
 // Fragment headings sit below the version (H2) and change-type (H3) headings.
 // Lower parsed H1-H3 headings by three levels so the version section and
@@ -336,13 +516,40 @@ async function check(base) {
     const added = await changed("--no-renames", "--diff-filter=A");
     const deleted = await changed("--no-renames", "--diff-filter=D");
     const newFragments = (await changed("-M", "--diff-filter=A")).filter(isFragment);
-    const published = files.filter(
+    const mergeBase = (await exec("git", ["merge-base", base, "HEAD"])).stdout.trim();
+    const publishedCandidates = files.filter(
       (f) =>
         !workflowScripts.has(f) &&
+        !nonPublishedFiles.has(f) &&
         (publishedFiles.has(f) ||
           /^(?:cmd|internal|extension|sdk|skills|third_party|scripts)\//u.test(f) ||
           (f.startsWith("benchmarks/") && !f.endsWith(".md"))),
     );
+    const published = [];
+    for (const file of publishedCandidates) {
+      if (Object.hasOwn(publishedDevDependencies, file)) {
+        const [before, after] = await Promise.all([
+          readGitFile(mergeBase, file),
+          readGitFile("HEAD", file),
+        ]);
+        if (manifestAffectsPublished(before, after, publishedDevDependencies[file]))
+          published.push(file);
+      } else if (file === "pnpm-lock.yaml") {
+        const [before, after] = await Promise.all([
+          readGitFile(mergeBase, file),
+          readGitFile("HEAD", file),
+        ]);
+        if (lockfileAffectsPublished(before, after)) published.push(file);
+      } else if (publishedWorkflowFiles.has(file)) {
+        const [before, after] = await Promise.all([
+          readGitFile(mergeBase, file),
+          readGitFile("HEAD", file),
+        ]);
+        if (workflowAffectsPublished(before, after)) published.push(file);
+      } else {
+        published.push(file);
+      }
+    }
     const previous = JSON.parse(
       (await exec("git", ["show", `${base}:package.json`])).stdout,
     ).version;
