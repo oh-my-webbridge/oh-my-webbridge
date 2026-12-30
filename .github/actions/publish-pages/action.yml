@@ -1,0 +1,62 @@
+name: publish-pages
+description: Clone oh-my-webbridge.github.io, apply updates, and push if changed.
+inputs:
+  deploy-key:
+    description: SSH deploy key for oh-my-webbridge/oh-my-webbridge.github.io.
+    required: true
+  message:
+    description: Commit message for the Pages repository.
+    required: true
+  coauthor:
+    description: Optional Co-authored-by trailer value.
+    default: ""
+  sync:
+    description: Bash script executed with PAGES_DIR set to the cloned Pages working tree.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Publish to oh-my-webbridge/oh-my-webbridge.github.io
+      shell: bash
+      env:
+        DEPLOY_KEY: ${{ inputs.deploy-key }}
+        PAGES_MESSAGE: ${{ inputs.message }}
+        OMW_COAUTHOR: ${{ inputs.coauthor }}
+        PAGES_SYNC: ${{ inputs.sync }}
+      run: |
+        set -euo pipefail
+        install -m 700 -d ~/.ssh
+        printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/pages
+        chmod 600 ~/.ssh/pages
+        ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts
+        export GIT_SSH_COMMAND="ssh -i ~/.ssh/pages -o IdentitiesOnly=yes"
+        pages_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/omw-pages.XXXXXX")"
+        trap 'rm -rf "$pages_dir"' EXIT
+        git clone --depth 1 git@github.com:oh-my-webbridge/oh-my-webbridge.github.io.git "$pages_dir"
+        git -C "$pages_dir" checkout -B main
+        export PAGES_DIR="$pages_dir"
+        bash -euo pipefail -c "$PAGES_SYNC"
+        touch "$pages_dir/.nojekyll"
+        cd "$pages_dir"
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add -A
+        if git diff --cached --quiet; then
+          echo "The site is unchanged."
+          exit 0
+        fi
+        commit_args=(-m "$PAGES_MESSAGE")
+        if [ -n "$OMW_COAUTHOR" ]; then
+          commit_args+=(-m "Co-authored-by: $OMW_COAUTHOR")
+        fi
+        git commit "${commit_args[@]}"
+        for attempt in 1 2 3; do
+          if git push origin HEAD:main; then
+            exit 0
+          fi
+          if [ "$attempt" = 3 ]; then
+            exit 1
+          fi
+          git fetch --depth 1 origin main
+          git rebase origin/main
+        done
