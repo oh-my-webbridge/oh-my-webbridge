@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import {
   chmod,
   lstat,
@@ -66,7 +68,7 @@ async function createLocalRelease(t) {
     .digest("hex");
   await writeFile(join(fromDir, "SHA256SUMS"), `${hash}  ${asset}\n`);
 
-  return { work, fromDir, version, binPath };
+  return { work, fromDir, version, binPath, asset, assetPath, sums: `${hash}  ${asset}\n` };
 }
 
 function cleanEnv(home, configHome, extra = {}) {
@@ -261,4 +263,60 @@ test("install.sh installs ~/.claude/skills when Claude Code is installed and han
   assert.equal((await stat(join(homeC, ".agents/skills/oh-my-webbridge/SKILL.md"))).isFile(), true);
   assert.equal((await stat(join(customClaude, "skills/oh-my-webbridge/SKILL.md"))).isFile(), true);
   assert.equal(await exists(join(homeC, ".claude/skills/oh-my-webbridge")), false);
+});
+
+test("install.sh resolves latest.json and SHA256SUMS from GitHub Pages without --from", async (t) => {
+  const release = await createLocalRelease(t);
+  if (!release) {
+    t.skip(`unsupported platform for install.sh test: ${process.platform}/${process.arch}`);
+    return;
+  }
+
+  const seen = [];
+  const server = createServer(async (req, res) => {
+    seen.push(req.url);
+    if (req.url === "/releases/latest.json") {
+      res.setHeader("Content-Type", "application/json");
+      res.end(
+        JSON.stringify({ tag_name: `v${release.version}`, version: release.version }, null, 2),
+      );
+      return;
+    }
+    if (req.url === `/releases/v${release.version}/SHA256SUMS`) {
+      res.end(release.sums);
+      return;
+    }
+    if (req.url === `/download/v${release.version}/${release.asset}`) {
+      res.end(await readFile(release.assetPath));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+
+  const caseDir = join(release.work, "case-pages");
+  const home = join(caseDir, "home");
+  const configHome = join(caseDir, "omw-home");
+  const binDir = join(caseDir, "bin");
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  await exec("bash", ["docs/public/install.sh", "--dir", binDir, "--no-start"], {
+    env: cleanEnv(home, configHome, {
+      OMW_PAGES_URL: baseUrl,
+      OMW_DOWNLOAD_URL: `${baseUrl}/download`,
+      PATH: `${binDir}:/usr/bin:/bin:/usr/sbin:/sbin`,
+    }),
+    timeout: 60000,
+  });
+
+  assert.deepEqual(seen, [
+    "/releases/latest.json",
+    `/releases/v${release.version}/SHA256SUMS`,
+    `/download/v${release.version}/${release.asset}`,
+  ]);
+  assert.equal((await stat(join(binDir, "omw"))).isFile(), true);
+  assert.equal((await stat(join(home, ".agents/skills/oh-my-webbridge/SKILL.md"))).isFile(), true);
 });

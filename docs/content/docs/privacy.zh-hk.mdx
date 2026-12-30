@@ -34,9 +34,9 @@ description: 擴充功能與 daemon 讀取哪些資料、資料送往何處，�
 
 選擇「傳送到 OMW」時，你可以先檢視網頁、連結、圖片網址或所選文字，再選擇接收內容的任務。擴充功能預設會移除網址中從 `?` 或 `#` 開始的部分，所選文字則會原樣送出。收件匣中的項目保存在瀏覽器的工作階段儲存空間，30 分鐘後到期。
 
-擴充功能大約每天向 `api.github.com` 查詢公開的發行版本資料。GitHub 會收到一般連線資訊，例如你的 IP 位址。請求不包含 Cookie、憑證、已安裝的版本、daemon token 或瀏覽活動。你可以在擴充功能設定中關閉「自動檢查發行版本」。
+擴充功能大約每天向 `oh-my-webbridge.github.io` 查詢公開的發行版本資料。GitHub Pages 會收到一般連線資訊，例如你的 IP 位址。請求不包含 Cookie、憑證、已安裝的版本、daemon token 或瀏覽活動。你可以在擴充功能設定中關閉「自動檢查發行版本」。
 
-daemon 啓動 30 秒後會向 `api.github.com` 查詢公開的發行版本清單，之後每六小時查詢一次。安裝更新時，daemon 會從 `github.com` 下載安裝套件。請求的 `User-Agent` 帶有 daemon 版本，不包含 token、瀏覽器資料或設定。設定 `OMW_UPDATE=off`，或在 `config.json` 中設定 `"update": "off"`，即可停止這些請求。詳見[更新](./reference/cli.mdx#update)。
+daemon 啓動 30 秒後會向 `oh-my-webbridge.github.io` 查詢公開的發行版本清單，之後每六小時查詢一次。安裝更新時，daemon 會從 `github.com` 下載安裝套件。請求的 `User-Agent` 帶有 daemon 版本，不包含 token、瀏覽器資料或設定。設定 `OMW_UPDATE=off`，或在 `config.json` 中設定 `"update": "off"`，即可停止這些請求。詳見[更新](./reference/cli.mdx#update)。
 
 ## 磁碟上的資料 [#data-on-disk]
 

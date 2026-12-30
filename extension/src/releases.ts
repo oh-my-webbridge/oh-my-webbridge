@@ -1,5 +1,5 @@
 const repository = "oh-my-webbridge/oh-my-webbridge";
-export const latestReleaseEndpoint = `https://api.github.com/repos/${repository}/releases/latest`;
+export const latestReleaseEndpoint = "https://oh-my-webbridge.github.io/releases/latest.json";
 const stableVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;
 const releaseOrder = new Intl.Collator("en", { numeric: true });
 const interval = 24 * 60 * 60 * 1000;
@@ -38,7 +38,7 @@ async function fetchLatest(signal: AbortSignal): Promise<string> {
     referrerPolicy: "no-referrer",
     signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
   });
-  if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
+  if (!response.ok) throw new Error(`Release metadata returned HTTP ${response.status}`);
   const release = (await response.json()) as {
     tag_name?: string;
     draft?: boolean;
@@ -52,7 +52,7 @@ async function fetchLatest(signal: AbortSignal): Promise<string> {
     !tag.startsWith("v") ||
     !stableVersion.test(tag.slice(1))
   )
-    throw new Error("GitHub returned an invalid stable release tag");
+    throw new Error("Release metadata returned an invalid stable release tag");
   return tag.slice(1);
 }
 

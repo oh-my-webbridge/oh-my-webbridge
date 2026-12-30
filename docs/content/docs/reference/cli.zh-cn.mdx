@@ -250,7 +250,7 @@ omw update --check
 omw update --daemon
 ```
 
-daemon 启动 30 秒后会到 GitHub 查找发布版本（过去六小时内已查找过则略过），之后每六小时查找一次。遇到较新的发布版本时，处理方式取决于更新模式：
+daemon 启动 30 秒后会到 GitHub Pages 查找发布版本（过去六小时内已查找过则略过），之后每六小时查找一次。遇到较新的发布版本时，处理方式取决于更新模式：
 
 | 模式           | 没有破坏性变更的发布版本       | 含破坏性变更的发布版本 |
 | -------------- | ------------------------------ | ---------------------- |
@@ -260,7 +260,7 @@ daemon 启动 30 秒后会到 GitHub 查找发布版本（过去六小时内已�
 
 `OMW_UPDATE` 设置模式，并优先于 `config.json` 中的 `"update"`。发布说明列出破坏性变更的发布版本即视为含破坏性变更；提醒涵盖所有比运行中版本更新的发布版本，所以含破坏性变更的版本之后即使还有修正版，仍需要运行 `omw update`。
 
-自动更新会下载适用于该平台的封存盘（`.tar.gz`，Windows 为 `.zip`），以该发布版本的 `SHA256SUMS` 与 GitHub 回报的摘要核对，运行新的可执行文件确认版本，再取代同一目录中运行中的可执行文件。没有命令在处理中时，daemon 会重新启动：`omw service install` 的 launchd 工作或 systemd 单元会再次启动它，否则 daemon 会像 `omw start` 一样自行启动新的可执行文件。位于套件管理工具目录（Homebrew、Nix、Scoop、Snap）或用户无法写入之目录的可执行文件不会被更动，提醒中会显示原因。
+自动更新会下载适用于该平台的封存盘（`.tar.gz`，Windows 为 `.zip`），以该发布版本的 `SHA256SUMS` 与发布索引中的摘要核对，运行新的可执行文件确认版本，再取代同一目录中运行中的可执行文件。没有命令在处理中时，daemon 会重新启动：`omw service install` 的 launchd 工作或 systemd 单元会再次启动它，否则 daemon 会像 `omw start` 一样自行启动新的可执行文件。位于套件管理工具目录（Homebrew、Nix、Scoop、Snap）或用户无法写入之目录的可执行文件不会被更动，提醒中会显示原因。
 
 除了 `serve`，每个命令都会在自己的输出之前把提醒印到 stderr，所以 stdout 仍可供程序解析：
 
@@ -280,7 +280,7 @@ daemon 启动 30 秒后会到 GitHub 查找发布版本（过去六小时内已�
     Install it now: omw update
 ```
 
-`omw update` 会安装最新的发布版本（包括含破坏性变更的版本），然后要求运行中的 daemon 重新启动，并最多等待 20 秒让它回报新版本。`omw update --check` 只输出最新的发布版本，不安装任何东西。`omw update --daemon` 通过 `POST /update` 立即唤醒运行中的 daemon 运行更新检查（在 Unix 上发送 `SIGHUP` 也能立即唤醒检查循环），并在安装完成且没有在途命令后自动重新启动。`OMW_UPDATE_URL` 可把发布版本清单换成格式与 GitHub releases API 相同的镜像。
+`omw update` 会安装最新的发布版本（包括含破坏性变更的版本），然后要求运行中的 daemon 重新启动，并最多等待 20 秒让它回报新版本。`omw update --check` 只输出最新的发布版本，不安装任何东西。`omw update --daemon` 通过 `POST /update` 立即唤醒运行中的 daemon 运行更新检查（在 Unix 上发送 `SIGHUP` 也能立即唤醒检查循环），并在安装完成且没有在途命令后自动重新启动。`OMW_UPDATE_URL` 可把发布版本清单换成与发布索引或 GitHub releases API 格式相同的镜像。
 
 浏览器扩展程序通过 Chrome Web Store 与 Firefox Add-ons 更新。没有破坏性变更的发布版本保留相同的通信协议，所以更新后的 daemon 可与已安装的扩展程序搭配使用。
 
