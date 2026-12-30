@@ -102,7 +102,7 @@ func fetchPage(ctx context.Context, client *http.Client, url, current string) (r
 	if err != nil {
 		return nil, false, 0, err
 	}
-	if strings.HasSuffix(url, ".json") {
+	if strings.HasSuffix(req.URL.Path, ".json") {
 		req.Header.Set("Accept", "application/json")
 	} else {
 		req.Header.Set("Accept", "application/vnd.github+json")

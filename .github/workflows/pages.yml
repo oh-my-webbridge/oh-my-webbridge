@@ -1,7 +1,7 @@
 name: docs
 on:
   push:
-    branches: [main, assets]
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -37,7 +37,7 @@ jobs:
       releases: ${{ steps.scope.outputs.releases }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: github.event_name != 'workflow_dispatch' && github.ref != 'refs/heads/assets'
+        if: github.event_name != 'workflow_dispatch'
         with:
           fetch-depth: 0
       - name: Determine changed lanes
@@ -53,8 +53,6 @@ jobs:
             installer="${{ inputs.sync_installer }}"
             media="${{ inputs.sync_media }}"
             releases="${{ inputs.sync_releases }}"
-          elif [ "${{ github.ref }}" = "refs/heads/assets" ]; then
-            media=true
           else
             if [ "${{ github.event_name }}" = "pull_request" ]; then
               base="${{ github.event.pull_request.base.sha }}"
@@ -97,6 +95,7 @@ jobs:
           echo "media=$media" >> "$GITHUB_OUTPUT"
           echo "releases=$releases" >> "$GITHUB_OUTPUT"
   build:
+    needs: plan
     if: needs.plan.outputs.docs == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -141,7 +140,6 @@ jobs:
       url: https://oh-my-webbridge.github.io
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: needs.plan.outputs.installer == 'true' || needs.plan.outputs.releases == 'true'
         with:
           fetch-depth: 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

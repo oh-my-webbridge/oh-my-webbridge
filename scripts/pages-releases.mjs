@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
@@ -131,11 +132,22 @@ async function fetchSums(repo, sumsAsset) {
   return stdout;
 }
 
+async function ghReleaseByTag(repo, tag) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await ghJson("api", `repos/${repo}/releases/tags/${tag}`);
+    } catch (error) {
+      if (attempt >= 5 || !String(error.stderr).includes("404")) throw error;
+      await delay(2000);
+    }
+  }
+}
+
 async function syncFromGitHub({ outDir, repo, pagesOrigin, tag, releaseDir }) {
   const existing = tag ? await readExistingIndex(outDir) : null;
   let rawReleases;
   if (tag && existing) {
-    rawReleases = [await ghJson("api", `repos/${repo}/releases/tags/${tag}`)];
+    rawReleases = [await ghReleaseByTag(repo, tag)];
   } else {
     const lines = (
       await exec("gh", ["api", `repos/${repo}/releases`, "--paginate", "--jq", ".[]"], {
