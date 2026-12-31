@@ -383,18 +383,21 @@ test(
 
     const openLibrarySettings = async () => {
       const settings = await context.newPage();
-      await settings.goto(new URL("app.html#permissions", worker.url()).href);
-      const fxSettings = await firefox.openExtensionPage("app.html#permissions");
+      await settings.goto(new URL("app.html#approvals", worker.url()).href);
+      const fxSettings = await firefox.openExtensionPage("app.html#approvals");
       const toggle = async (browser, grant, enabled) => {
         const selector = '[role="switch"][data-access="' + grant + '"]';
         if (browser === "chrome") {
+          await settings.locator('[data-settings-tab="permissions"]').click({ timeout: 5000 });
           await settings.locator(selector).click({ timeout: 5000 });
           await until(
             async () =>
               (await settings.locator(selector).getAttribute("aria-checked")) === String(enabled),
             "Chrome " + grant,
           );
+          await settings.locator('[data-settings-tab="approvals"]').click({ timeout: 5000 });
         } else {
+          await firefox.click(fxSettings, '[data-settings-tab="permissions"]');
           await until(
             () =>
               firefox.evaluate(
@@ -412,6 +415,7 @@ test(
               ),
             "Firefox " + grant,
           );
+          await firefox.click(fxSettings, '[data-settings-tab="approvals"]');
         }
       };
       return { settings, fxSettings, toggle };
