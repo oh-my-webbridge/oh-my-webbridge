@@ -69,7 +69,7 @@ func TestDetectTargetsAndInstallDetected(t *testing.T) {
 func TestInstallDetectedClaudeCodeCustomConfigDir(t *testing.T) {
 	work := t.TempDir()
 	home := filepath.Join(work, "home")
-	customClaude := filepath.Join(work, "custom-claude")
+	customClaude := filepath.Join(work, "custom-home")
 	configDir := filepath.Join(work, "omw-home")
 
 	if err := os.MkdirAll(filepath.Join(home, ".local", "bin"), 0700); err != nil {
@@ -102,5 +102,67 @@ func TestInstallDetectedClaudeCodeCustomConfigDir(t *testing.T) {
 	}
 	if !foundClaude {
 		t.Fatalf("Claude Code not installed into %s: %+v", customClaude, installed)
+	}
+	entries, err := List(configDir)
+	if err != nil || len(entries) != 2 || entries[1].Client != "Claude Code" {
+		t.Fatalf("tracked custom client: %+v, %v", entries, err)
+	}
+}
+
+func TestInstallDetectedTracksOnlyLiveTargets(t *testing.T) {
+	home := t.TempDir()
+	configDir := t.TempDir()
+	legacy := filepath.Join(home, ".codex", "skills")
+	if err := Install(legacy, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := Record(configDir, legacy, "0.6.0", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	opts := DetectOptions{
+		Home:     home,
+		Getenv:   func(string) string { return "" },
+		LookPath: func(string) (string, error) { return "", os.ErrNotExist },
+	}
+	if _, err := InstallDetected(configDir, "0.7.0", time.Now(), opts); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := List(configDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || !sameSkillPath(entries[0].Dir, filepath.Join(home, ".agents", "skills")) {
+		t.Fatalf("tracked skills after migration: %+v", entries)
+	}
+}
+
+func TestInstallDetectedKeepsRenamedSymlinkTargetRefreshable(t *testing.T) {
+	home := t.TempDir()
+	configDir := t.TempDir()
+	parent := filepath.Join(home, ".agents", "skills")
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(home, "custom-guide")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(parent, "oh-my-webbridge")); err != nil {
+		if os.IsPermission(err) {
+			t.Skip(err)
+		}
+		t.Fatal(err)
+	}
+	opts := DetectOptions{
+		Home:     home,
+		Getenv:   func(string) string { return "" },
+		LookPath: func(string) (string, error) { return "", os.ErrNotExist },
+	}
+	if _, err := InstallDetected(configDir, "0.7.0", time.Now(), opts); err != nil {
+		t.Fatal(err)
+	}
+	refreshed, err := RefreshInstalled(configDir, "0.7.1", time.Now())
+	if err != nil || len(refreshed) != 1 || !sameSkillPath(refreshed[0], parent) {
+		t.Fatalf("refresh via alias: %v, %v", refreshed, err)
 	}
 }

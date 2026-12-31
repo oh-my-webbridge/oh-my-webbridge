@@ -22,6 +22,7 @@ const StateFile = "skills.json"
 
 // Entry tracks one installed skill parent directory and its installed version.
 type Entry struct {
+	Client  string    `json:"client,omitempty"`
 	Dir     string    `json:"dir"`
 	Version string    `json:"version"`
 	Updated time.Time `json:"updated"`
@@ -38,15 +39,17 @@ func List(configDir string) ([]Entry, error) {
 // Record stores parent in configDir/skills.json with version so future daemon
 // releases can refresh it automatically.
 func Record(configDir, parent, version string, now time.Time) error {
-	if configDir == "" {
-		return nil
-	}
 	abs, err := filepath.Abs(parent)
 	if err != nil {
 		return err
 	}
-	abs = canonicalSkillParent(abs)
-	key := canonicalSkillKey(abs)
+	return recordTargets(configDir, []TargetStatus{{Dir: abs, Version: version}}, now)
+}
+
+func recordTargets(configDir string, targets []TargetStatus, now time.Time) error {
+	if configDir == "" || len(targets) == 0 {
+		return nil
+	}
 	if err := os.MkdirAll(configDir, 0700); err != nil {
 		return err
 	}
@@ -60,18 +63,24 @@ func Record(configDir, parent, version string, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	ts := now.UTC()
-	found := false
+	entries, _ = normalizeAndDeduplicateEntries(entries, targets[0].Version)
+	byKey := make(map[string]int, len(entries))
 	for i := range entries {
-		if entries[i].Dir == abs || canonicalSkillKey(entries[i].Dir) == key {
-			entries[i].Version = version
-			entries[i].Updated = ts
-			found = true
-			break
-		}
+		byKey[canonicalSkillKey(entries[i].Dir)] = i
 	}
-	if !found {
-		entries = append(entries, Entry{Dir: abs, Version: version, Updated: ts})
+	for _, target := range targets {
+		parent := canonicalSkillParent(target.Dir)
+		key := canonicalSkillKey(parent)
+		entry := Entry{Client: target.Client, Dir: parent, Version: target.Version, Updated: now.UTC()}
+		if i, ok := byKey[key]; ok {
+			if entry.Client == "" {
+				entry.Client = entries[i].Client
+			}
+			entries[i] = entry
+		} else {
+			byKey[key] = len(entries)
+			entries = append(entries, entry)
+		}
 	}
 	return writeEntries(configDir, statePath, entries)
 }
@@ -205,7 +214,8 @@ func writeEntries(dir, path string, entries []Entry) error {
 }
 
 func canonicalSkillParent(abs string) string {
-	if resolved, err := resolveSymlinkDir(filepath.Join(abs, "oh-my-webbridge")); err == nil && resolved != "" {
+	// A recorded parent must still resolve <parent>/oh-my-webbridge on refresh.
+	if resolved, err := resolveSymlinkDir(filepath.Join(abs, "oh-my-webbridge")); err == nil && filepath.Base(resolved) == "oh-my-webbridge" {
 		return filepath.Dir(resolved)
 	}
 	if resolved, err := resolveSymlinkDir(abs); err == nil && resolved != "" {
@@ -376,7 +386,7 @@ func cleanupLegacyCodexSkill(codexSkills, canonicalTarget string) (bool, error) 
 	if err != nil {
 		return false, err
 	}
-	if info.Mode()&os.ModeSymlink != 0 || sameSkillPath(codexTarget, canonicalTarget) {
+	if info.Mode()&os.ModeSymlink != 0 {
 		if err := os.Remove(codexTarget); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return false, err
 		}
@@ -384,7 +394,7 @@ func cleanupLegacyCodexSkill(codexSkills, canonicalTarget string) (bool, error) 
 		slog.Info("removed duplicate codex skill link", "path", codexTarget)
 		return true, nil
 	}
-	if !info.IsDir() {
+	if !info.IsDir() || sameSkillPath(codexTarget, canonicalTarget) {
 		return false, nil
 	}
 	managed, err := isManagedSkillCopy(codexTarget)

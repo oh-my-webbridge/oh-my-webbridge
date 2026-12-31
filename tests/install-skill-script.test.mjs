@@ -114,6 +114,34 @@ test("install.sh installs once into ~/.agents/skills and skips ~/.codex and stra
   assert.equal((await stat(join(home, ".agents/skills/oh-my-webbridge/SKILL.md"))).isFile(), true);
   assert.equal(await exists(join(home, ".codex/skills/oh-my-webbridge")), false);
   assert.equal(await exists(join(home, ".claude/skills/oh-my-webbridge")), false);
+  assert.equal(await exists(join(home, ".agents/skills/.oh-my-webbridge.lock")), false);
+  assert.match(stdout, /omw setup/);
+});
+
+test("install.sh respects --no-skill in the next step and reports partial installs", async (t) => {
+  const release = await createLocalRelease(t);
+  if (!release) {
+    t.skip(`unsupported platform for install.sh test: ${process.platform}/${process.arch}`);
+    return;
+  }
+  const home = join(release.work, "home");
+  const config = join(release.work, "config");
+  const binDir = join(release.work, "bin");
+  const env = cleanEnv(home, config, { PATH: `${binDir}:/usr/bin:/bin:/usr/sbin:/sbin` });
+  const args = ["docs/public/install.sh", "--from", release.fromDir, "--dir", binDir, "--no-start"];
+  const skipped = await exec("bash", [...args, "--no-skill"], { env, timeout: 60000 });
+  assert.match(skipped.stdout, /omw pair/);
+  assert.doesNotMatch(skipped.stdout, /omw setup/);
+  assert.equal(await exists(join(home, ".agents")), false);
+
+  await mkdir(join(home, ".cursor"), { recursive: true });
+  await writeFile(join(home, ".cursor/skills"), "occupied");
+  await mkdir(join(home, ".pi/agent"), { recursive: true });
+  const partial = await exec("bash", args, { env, timeout: 60000 });
+  assert.match(partial.stderr, /\.cursor\/skills/);
+  assert.match(partial.stdout, /\.pi\/agent\/skills/);
+  assert.equal(await readFile(join(home, ".cursor/skills"), "utf8"), "occupied");
+  assert.equal(await exists(join(home, ".pi/agent/skills/oh-my-webbridge/SKILL.md")), true);
 });
 
 test("install.sh removes unmodified legacy ~/.codex/skills duplicate and preserves custom files", async (t) => {
@@ -157,8 +185,8 @@ test("install.sh removes unmodified legacy ~/.codex/skills duplicate and preserv
     { env: cleanEnv(home, configHome, { CODEX_HOME: customCodex }), timeout: 60000 },
   );
 
-  assert.match(first.stdout, /removed duplicate agent skill in .*\.codex\/skills\/oh-my-webbridge/);
-  assert.match(first.stdout, /removed duplicate agent skill link in .*custom-codex\/skills/);
+  assert.match(first.stderr, /removed duplicate codex skill.*\.codex\/skills\/oh-my-webbridge/);
+  assert.match(first.stderr, /removed duplicate codex skill link.*custom-codex\/skills/);
   assert.equal(await exists(join(home, ".codex/skills/oh-my-webbridge")), false);
   assert.equal(await exists(join(customCodex, "skills/oh-my-webbridge")), false);
   assert.equal((await stat(join(home, ".agents/skills/oh-my-webbridge/SKILL.md"))).isFile(), true);
@@ -177,7 +205,10 @@ test("install.sh removes unmodified legacy ~/.codex/skills duplicate and preserv
     ["docs/public/install.sh", "--from", release.fromDir, "--dir", binDir, "--no-start"],
     { env: cleanEnv(home, configHome), timeout: 60000 },
   );
-  assert.match(second.stderr, /warning: kept .*\.codex\/skills\/oh-my-webbridge/);
+  assert.match(
+    second.stderr,
+    /kept duplicate skill with custom files.*\.codex\/skills\/oh-my-webbridge/,
+  );
   assert.equal(
     await readFile(join(home, ".codex/skills/oh-my-webbridge/notes.md"), "utf8"),
     "user notes\n",
@@ -191,7 +222,10 @@ test("install.sh removes unmodified legacy ~/.codex/skills duplicate and preserv
     ["docs/public/install.sh", "--from", release.fromDir, "--dir", binDir, "--no-start"],
     { env: cleanEnv(home, configHome), timeout: 60000 },
   );
-  assert.match(third.stderr, /warning: kept .*\.codex\/skills\/oh-my-webbridge/);
+  assert.match(
+    third.stderr,
+    /kept duplicate skill with custom files.*\.codex\/skills\/oh-my-webbridge/,
+  );
   assert.equal(await exists(join(home, ".codex/skills/oh-my-webbridge/custom-dir")), true);
 });
 

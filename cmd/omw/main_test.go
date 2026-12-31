@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -198,5 +199,23 @@ func TestHandleProposalDecisionEnforcesCollisionSelection(t *testing.T) {
 	approvedID = ""
 	if err := handleProposalDecision(cfg, "sid-1", candidates[1:], "", &out); err != nil || approvedID != "p-official" {
 		t.Fatalf("single candidate Enter: err=%v approved=%q", err, approvedID)
+	}
+}
+
+func TestInstallSkillAutoRejectsConflictingTargets(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("OMW_HOME", filepath.Join(home, "config"))
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("PATH", "")
+	for _, args := range [][]string{{"--auto", "--refresh"}, {"--auto", filepath.Join(home, "custom")}} {
+		if err := installSkillCommand(args, io.Discard); err == nil || !strings.Contains(err.Error(), "usage:") {
+			t.Errorf("install-skill %q: %v", args, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, ".agents")); !os.IsNotExist(err) {
+		t.Fatalf("invalid arguments changed the home directory: %v", err)
 	}
 }

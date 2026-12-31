@@ -76,7 +76,8 @@ func TestRecordAndRefreshDeduplicatesSymlinkedSkills(t *testing.T) {
 		t.Fatal(err)
 	}
 	absReal, _ := filepath.Abs(realParent)
-	if len(entries) != 1 || entries[0].Dir != absReal {
+	absAlias, _ := filepath.Abs(aliasParent)
+	if len(entries) != 1 || !sameSkillPath(entries[0].Dir, absReal) || entries[0].Dir == absAlias {
 		t.Fatalf("expected canonical single entry [%s], got %+v", absReal, entries)
 	}
 

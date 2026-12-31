@@ -395,7 +395,12 @@ cleanup_legacy_codex_skill() {
   return 1
 }
 
-if [ "$SKILL" = 1 ]; then
+next_command=pair
+# Older releases and the Windows binary in WSL need explicit shell paths.
+if [ "$SKILL" = 1 ] && [ "$WSL" = 0 ] && [[ "$("$DEST" help)" == *"omw install-skill --auto"* ]]; then
+  "$DEST" install-skill --auto || warn "some agent skills could not be installed"
+  next_command=setup
+elif [ "$SKILL" = 1 ]; then
   canonical_dir="$HOME/.agents/skills"
   dirs=("$canonical_dir")
   if has_claude_code; then
@@ -430,7 +435,8 @@ if [ "$SKILL" = 1 ]; then
       fi
       codex_skills="$codex_home/skills"
       if [ -e "$codex_skills/oh-my-webbridge" ] || [ -L "$codex_skills/oh-my-webbridge" ]; then
-        if ! same_dir "$codex_skills" "$canonical_dir"; then
+        if ! same_dir "$codex_skills" "$canonical_dir" &&
+           { [ -L "$codex_skills/oh-my-webbridge" ] || ! same_dir "$codex_skills/oh-my-webbridge" "$canonical_dir/oh-my-webbridge"; }; then
           if cleanup_legacy_codex_skill "$codex_skills"; then
             pruned=1
           fi
@@ -439,39 +445,26 @@ if [ "$SKILL" = 1 ]; then
     done
     [ "$pruned" = 1 ] && { "$DEST" install-skill --refresh >/dev/null 2>&1 || true; }
   fi
-
-  claude_skills_dir="$(claude_config_dir)/skills"
-  # Sync any additional detected agent clients (Cursor, Windsurf, Antigravity, OpenCode, Pi).
-  auto_out="$("$DEST" install-skill --auto 2>/dev/null || true)"
-  if [ -n "$auto_out" ]; then
-    while IFS= read -r line; do
-      [ -n "$line" ] || continue
-      client_path="${line#*: }"
-      client_path="${client_path%% (v*}"
-      case "$client_path" in
-        "$canonical_dir"|"$claude_skills_dir") ;;
-        *) [ -n "$client_path" ] && ok "agent skill in $client_path/oh-my-webbridge" ;;
-      esac
-    done <<EOF
-$auto_out
-EOF
-  fi
 fi
 
 # ---- next steps ------------------------------------------------------------
 
-setup_cmd="omw setup"
+cli_cmd=omw
 case ":$PATH:" in
   *":$INSTALL_DIR:"*) ;;
   *)
     if [ "$TARGET" != windows ]; then
-      setup_cmd="$DEST setup"
+      printf -v cli_cmd '%q' "$DEST"
       warn "$INSTALL_DIR is not on PATH; add it to your shell profile (~/.zshrc or ~/.bashrc):"
       # shellcheck disable=SC2016 # $PATH is for the user's profile.
       printf '    export PATH="%s:$PATH"\n' "$INSTALL_DIR" >&2
     fi
     ;;
 esac
+setup_cmd="$cli_cmd $next_command"
+if [ "$START" = 0 ] && [ "$next_command" = pair ]; then
+  setup_cmd="$cli_cmd start && $setup_cmd"
+fi
 cat <<EOF
 
 ${GREEN}oh-my-webbridge $VERSION is installed.${RESET}
@@ -479,8 +472,8 @@ ${GREEN}oh-my-webbridge $VERSION is installed.${RESET}
 Next:
   1. Add the extension: https://chromewebstore.google.com/detail/gfhmonnkmdapbocacedanaplhgkofebi
      or https://addons.mozilla.org/firefox/addon/oh-my-webbridge/
-  2. Pair your browser with "$setup_cmd" (or "omw pair") — opens the setup page automatically.
-  3. Verify anytime with "omw doctor".
+  2. Pair your browser with "$setup_cmd".
+  3. Check the connection with "$cli_cmd doctor".
 EOF
 if [ "$TARGET" = windows ]; then
   cat <<'EOF'
@@ -493,7 +486,7 @@ EOF
 fi
 if [ "$START" = 1 ] && [ "${OMW_NON_INTERACTIVE:-0}" != 1 ] && [ -t 0 ] && [ -r /dev/tty ]; then
   printf '\nRun "%s" now to pair your browser? [y/N] ' "$setup_cmd" >/dev/tty
-  if IFS= read -r reply </dev/tty && [ "${reply:-}" = "y" ] || [ "${reply:-}" = "Y" ]; then
-    "$DEST" setup
+  if IFS= read -r reply </dev/tty && [[ "$reply" == [yY] ]]; then
+    "$DEST" "$next_command"
   fi
 fi
