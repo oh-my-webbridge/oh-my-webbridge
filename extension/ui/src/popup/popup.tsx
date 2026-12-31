@@ -158,7 +158,7 @@ export function Popup(): React.ReactElement {
                     {t("pendingBannerTitle", { count: pending.length })}
                   </div>
                   <div className="truncate text-[11px] text-muted-foreground">
-                    {pending[0]!.title}
+                    {t(pending[0]!.title)}
                   </div>
                 </div>
                 <Button onClick={() => openPage("app.html#approvals")} size="xs">

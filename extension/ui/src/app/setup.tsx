@@ -1,14 +1,8 @@
 import { startPairV1, type PairDiscovery, type PairV1Client } from "@ext/channel.ts";
-import {
-  claimPairV1,
-  pair,
-  peerMessage,
-  proposePairV1,
-  readPingDiscovery,
-  refreshSkillsStatus,
-} from "@ext/status.ts";
+import type { MessageKey } from "@ext/i18n.ts";
+import { claimPairV1, pair, peerMessage, proposePairV1 } from "@ext/status.ts";
 import { CheckIcon, CopyIcon, KeyRoundIcon, RefreshCwIcon, TerminalIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type * as React from "react";
 import { CommandRow } from "@/components/command-row";
 import { PromptExamples } from "@/components/prompt-examples";
@@ -35,12 +29,6 @@ import {
 } from "@/lib/extension";
 import { useI18n } from "@/lib/i18n";
 
-type PairSubState =
-  | { kind: "waiting" }
-  | { kind: "discovered"; seconds: number }
-  | { kind: "proposal"; sas: string };
-
-// Flat 1px architectural card showing live state diagnosis and a one-click copyable Agent prompt.
 function AgentPromptBox({
   statusNote,
   prompt,
@@ -50,6 +38,7 @@ function AgentPromptBox({
 }): React.ReactElement {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   useEffect(() => {
     if (!copied) return;
@@ -58,44 +47,86 @@ function AgentPromptBox({
   }, [copied]);
 
   const copyPrompt = async (): Promise<void> => {
-    await navigator.clipboard.writeText(prompt);
-    setCopied(true);
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setCopyFailed(false);
+      setCopied(true);
+    } catch {
+      setCopyFailed(true);
+    }
   };
 
   return (
     <div className="border border-border bg-(--omw-rail)">
-      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1.5">
         <span className="flex items-center gap-1.5 font-mono text-[11px] font-medium text-muted-foreground">
           <TerminalIcon aria-hidden className="size-3.5" />
           {t("setupAgentPromptTitle")}
         </span>
-        <Button onClick={() => void copyPrompt()} size="xs" variant="outline">
-          {copied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
+        <Button
+          className="max-w-full whitespace-normal max-sm:h-auto max-sm:min-h-7 max-sm:px-1 max-sm:text-xs"
+          onClick={() => void copyPrompt()}
+          size="xs"
+          variant="outline"
+        >
+          {copied ? (
+            <CheckIcon aria-hidden className="size-[14px]" />
+          ) : (
+            <CopyIcon aria-hidden className="size-[14px]" />
+          )}
           {copied ? t("copied") : t("copyPrompt")}
         </Button>
       </div>
       <div className="space-y-2 p-3">
         <p className="text-xs leading-5 text-muted-foreground">{statusNote}</p>
-        <p className="select-all border border-border bg-background px-3 py-2 font-mono text-xs leading-5 text-foreground">
+        <p className="select-all wrap-anywhere bg-background px-3 py-2 font-mono text-xs leading-5 text-foreground">
           {prompt}
         </p>
+        {copyFailed && (
+          <p className="text-xs text-destructive" role="alert">
+            {t("promptCopyFailed")}
+          </p>
+        )}
       </div>
     </div>
   );
 }
 
-function ManualPairForm(): React.ReactElement {
+function finishPairing(): void {
+  if (location.hash.includes("?")) location.replace("#setup");
+}
+
+function ManualPairForm({
+  busy,
+  setBusy,
+}: {
+  busy: boolean;
+  setBusy: (value: boolean) => void;
+}): React.ReactElement {
   const { t } = useI18n();
   const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<MessageKey>();
   const submit = async (value: string): Promise<void> => {
+    if (busy) return;
     setBusy(true);
     setError(undefined);
-    const result = await pair(value);
-    setBusy(false);
-    if (!result.ok) {
-      setError(t(result.reason === "offline" ? "pairOffline" : "pairInvalid"));
+    try {
+      const result = await pair(value);
+      if (result.ok) {
+        finishPairing();
+        return;
+      }
+      setError(
+        result.reason === "offline"
+          ? "pairOffline"
+          : result.reason === "invalid"
+            ? "pairInvalid"
+            : "pairFailed",
+      );
+    } catch {
+      setError("pairFailed");
+    } finally {
+      setBusy(false);
       setCode("");
     }
   };
@@ -103,8 +134,9 @@ function ManualPairForm(): React.ReactElement {
   return (
     <Field invalid={error !== undefined}>
       <FieldLabel>{t("pairCodeLabel")}</FieldLabel>
-      <div className="flex items-center gap-3">
+      <div className="flex w-full items-center gap-2 px-0.5">
         <OTPField
+          className="min-w-0 gap-[4px] sm:gap-2"
           disabled={busy}
           length={6}
           onValueChange={setCode}
@@ -120,140 +152,141 @@ function ManualPairForm(): React.ReactElement {
           <OTPFieldInput aria-label={digit(5)} />
           <OTPFieldInput aria-label={digit(6)} />
         </OTPField>
-        {busy && <Spinner className="size-4 text-muted-foreground" />}
+        {busy && <Spinner className="size-4 shrink-0 text-muted-foreground" />}
       </div>
-      {error && <FieldError match>{error}</FieldError>}
+      {error && <FieldError match>{t(error)}</FieldError>}
     </Field>
   );
 }
 
-function launchedSid(): string {
-  const qIndex = location.hash.indexOf("?");
-  if (qIndex < 0) return "";
-  return new URLSearchParams(location.hash.slice(qIndex + 1)).get("sid") ?? "";
-}
-
 function PairV1Flow({
-  daemonReady,
-  connected,
-  onPairState,
+  discovery,
+  targetSid,
+  rejectedReason,
 }: {
-  daemonReady: boolean;
-  connected: boolean;
-  onPairState: (state: PairSubState) => void;
+  discovery?: PairDiscovery;
+  targetSid: string | null;
+  rejectedReason?: string;
 }): React.ReactElement {
   const { t } = useI18n();
-  const [discovery, setDiscovery] = useState<PairDiscovery>();
   const [proposal, setProposal] = useState<{
     sid: string;
     proposalId: string;
     client: PairV1Client;
   }>();
   const [busy, setBusy] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [error, setError] = useState<MessageKey>();
   const autoProposedSid = useRef("");
 
-  // Poll GET /ping for active Pair v1 discovery metadata when daemon is ready & unpaired.
-  useEffect(() => {
-    if (!daemonReady || connected) return;
-    let active = true;
-    const poll = async (): Promise<void> => {
-      const next = await readPingDiscovery();
-      if (!active) return;
-      setDiscovery(next);
-      if (!next) {
-        setProposal(undefined);
-      }
-    };
-    void poll();
-    const timer = setInterval(() => void poll(), 1500);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [daemonReady, connected]);
-
-  useEffect(() => {
-    if (proposal) {
-      onPairState({ kind: "proposal", sas: proposal.client.sas });
-    } else if (discovery) {
-      onPairState({ kind: "discovered", seconds: discovery.expires_in_seconds });
-    } else {
-      onPairState({ kind: "waiting" });
-    }
-  }, [proposal, discovery, onPairState]);
-
-  const initiateProposal = async (disc: PairDiscovery): Promise<void> => {
-    setBusy(true);
+  const initiateProposal = useCallback(async (disc: PairDiscovery): Promise<void> => {
     try {
       const browser = isFirefox ? "firefox" : "chrome";
       const client = await startPairV1(disc, location.origin, browser);
       const res = await proposePairV1(disc, client, version);
       if (res.ok) {
         setProposal({ sid: disc.sid, proposalId: res.proposalId, client });
+      } else {
+        setError(
+          res.reason === "busy"
+            ? "pairBusy"
+            : res.reason === "offline"
+              ? "pairOffline"
+              : "pairEnded",
+        );
       }
+    } catch {
+      setError("pairFailed");
     } finally {
       setBusy(false);
     }
-  };
+  }, []);
 
   // Auto-initiate when launched via /pair/launch?sid=<sid> matching discovery.
+  const auto = !!targetSid && targetSid === discovery?.sid && !proposal && !error && !manual;
   useEffect(() => {
-    const targetSid = launchedSid();
-    if (!targetSid || !discovery || proposal || busy || connected) return;
-    if (discovery.sid === targetSid && autoProposedSid.current !== targetSid) {
-      autoProposedSid.current = targetSid;
+    if (auto && discovery && !busy && autoProposedSid.current !== discovery.sid) {
+      autoProposedSid.current = discovery.sid;
       void initiateProposal(discovery);
     }
-  }, [discovery, proposal, busy, connected]);
+  }, [discovery, auto, busy, initiateProposal]);
 
   // Poll claim while a Pair v1 proposal awaits terminal confirmation.
   useEffect(() => {
-    if (!proposal || connected) return;
-    let active = true;
+    if (!proposal || manual) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
     const poll = async (): Promise<void> => {
-      const res = await claimPairV1(proposal.sid, proposal.proposalId, proposal.client);
-      if (!active) return;
-      if (res.state === "failed") {
+      const res = await claimPairV1(
+        proposal.sid,
+        proposal.proposalId,
+        proposal.client,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      if (res.state === "pending") {
+        timer = setTimeout(() => void poll(), 700);
+      } else if (res.state === "paired") {
+        finishPairing();
+      } else {
+        setError(res.state === "rejected" ? "pairEnded" : "pairFailed");
         setProposal(undefined);
       }
     };
-    const timer = setInterval(() => void poll(), 700);
+    timer = setTimeout(() => void poll(), 700);
     return () => {
-      active = false;
-      clearInterval(timer);
+      controller.abort();
+      clearTimeout(timer);
     };
-  }, [proposal, connected]);
+  }, [proposal, manual]);
 
-  if (proposal) {
+  if (proposal && !manual) {
     return (
       <div className="space-y-3">
         <div className="divide-y divide-border border border-border bg-(--omw-rail)">
-          <div className="flex items-center justify-between px-4 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 px-4 py-2 text-xs">
             <span className="text-muted-foreground">{t("pairV1SasLabel")}</span>
             <span className="font-mono text-[11px] text-muted-foreground">
               {t("pairV1OriginBound")}
             </span>
           </div>
-          <div className="flex items-center justify-between px-4 py-3">
-            <div className="font-mono text-[26px] font-semibold tracking-[0.14em] tabular-nums">
+          <div className="flex flex-wrap items-center justify-between px-4 py-3">
+            <div
+              className="whitespace-nowrap font-mono text-[26px] font-semibold tracking-[0.14em] tabular-nums"
+              role="status"
+            >
               {proposal.client.sas}
             </div>
             <Spinner className="size-4 text-muted-foreground" />
           </div>
         </div>
         <p className="text-xs text-muted-foreground">{t("pairV1Waiting")}</p>
-        <Button onClick={() => setProposal(undefined)} size="xs" variant="ghost">
+        <Button
+          className="h-auto min-h-7 max-w-full whitespace-normal"
+          onClick={() => setManual(true)}
+          size="xs"
+          variant="ghost"
+        >
           {t("pairV1UseManual")}
         </Button>
+        <AgentPromptBox
+          prompt={t("setupPairPromptProposal")}
+          statusNote={t("setupPairStateProposal")}
+        />
       </div>
     );
   }
 
   return (
     <div className="space-y-3">
+      {error && (
+        <p className="text-destructive text-sm" role="alert">
+          {t(error)}
+        </p>
+      )}
       {discovery && (
         <div className="border border-border bg-(--omw-rail) px-4 py-3 text-xs">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium text-foreground">{t("pairDiscoverTitle")}</span>
             <span className="font-mono text-[11px] text-live-ink tabular-nums">
               {discovery.expires_in_seconds}s
@@ -261,16 +294,43 @@ function PairV1Flow({
           </div>
           <p className="mt-1 text-muted-foreground">{t("pairDiscoverBody")}</p>
           <div className="mt-3">
-            <Button disabled={busy} onClick={() => void initiateProposal(discovery)} size="sm">
+            <Button
+              className="h-auto min-h-8 max-w-full whitespace-normal sm:min-h-7"
+              disabled={busy || auto}
+              onClick={() => {
+                setError(undefined);
+                setManual(false);
+                if (proposal?.sid === discovery.sid) return;
+                setBusy(true);
+                void initiateProposal(discovery);
+              }}
+              size="sm"
+            >
               <KeyRoundIcon aria-hidden />
-              {t("pairV1Start")}
+              {t(proposal?.sid === discovery.sid ? "pairV1UseAuto" : "pairV1Start")}
             </Button>
           </div>
         </div>
       )}
       <p className="text-sm">{t("stepPairBody")}</p>
-      <CommandRow command="omw pair" />
-      <ManualPairForm />
+      {!discovery && <CommandRow command="omw pair --code" />}
+      <ManualPairForm busy={busy || auto} setBusy={setBusy} />
+      {rejectedReason && <p className="text-destructive text-sm">{rejectedReason}</p>}
+      {discovery ? (
+        <AgentPromptBox
+          prompt={t("setupPairPromptDiscovered")}
+          statusNote={t("setupPairStateDiscovered")}
+        />
+      ) : (
+        <AgentPromptBox
+          prompt={
+            rejectedReason
+              ? t("setupPairPromptRejected", { reason: rejectedReason })
+              : t("setupPairPromptWaiting", { browser: isFirefox ? "Firefox" : "Chrome" })
+          }
+          statusNote={rejectedReason ? t("setupPairStateRejected") : t("setupPairStateWaiting")}
+        />
+      )}
     </div>
   );
 }
@@ -279,12 +339,20 @@ export function Setup(): React.ReactElement {
   const { t } = useI18n();
   const connection = useConnection();
   const token = useToken();
-  const [skills, reloadSkills] = useSkills(token);
-  const [pairState, setPairState] = useState<PairSubState>({ kind: "waiting" });
-  const connected = connection?.state === "connected" || connection?.state === "paused";
+  const { entries: skills, error: skillError, loading: skillsLoading, refresh } = useSkills(token);
+  const params = new URLSearchParams(location.hash.split("?")[1]);
+  const targetSid = params.get("sid");
+  const connected =
+    !targetSid &&
+    !params.has("repair") &&
+    (connection?.state === "connected" || connection?.state === "paused");
   const daemon = useDaemon(!connected);
   const [scripts, requestScripts] = useUserScripts();
-  const done = [connected || daemon === true, connected, ...(isFirefox ? [scripts === true] : [])];
+  const done = [
+    connected || daemon?.running === true,
+    connected,
+    ...(isFirefox ? [scripts === true] : []),
+  ];
   const states: StepState[] = [];
   let open = false;
   for (const finished of done) {
@@ -302,55 +370,29 @@ export function Setup(): React.ReactElement {
       ? t(connection.versions ? peerMessage(connection.versions) : "pairRejected")
       : undefined;
 
-  const pairStatusNote = rejectedReason
-    ? t("setupPairStateRejected", { reason: rejectedReason })
-    : pairState.kind === "proposal"
-      ? t("setupPairStateProposal", { sas: pairState.sas })
-      : pairState.kind === "discovered"
-        ? t("setupPairStateDiscovered", { seconds: pairState.seconds })
-        : t("setupPairStateWaiting");
-
-  const pairPrompt = rejectedReason
-    ? t("setupPairPromptRejected", { reason: rejectedReason })
-    : pairState.kind === "proposal"
-      ? t("setupPairPromptProposal", { sas: pairState.sas })
-      : pairState.kind === "discovered"
-        ? t("setupPairPromptDiscovered", { seconds: pairState.seconds })
-        : t("setupPairPromptWaiting", { browser: browserName });
-
-  const tryHasSkills = Boolean(skills && skills.length > 0);
-  const daemonLabel = connection?.versions?.daemon ?? version;
-  const tryStatusNote = tryHasSkills
-    ? t("setupTryStateReady", {
-        count: skills?.length ?? 0,
-        daemon: daemonLabel,
-        suite: t("channelSuiteValue"),
-      })
-    : t("setupTryStateNoSkills");
-  const tryPrompt = tryHasSkills
-    ? t("setupTryPromptReady", { browserFlag })
-    : t("setupTryPromptNoSkills", { browser: browserName });
-
   return (
     <>
-      <PageTitle meta={connected ? t("paired") : t("waitingDaemon")} title={t("setupTitle")}>
+      <PageTitle
+        meta={t(connected ? "paired" : daemon?.running ? "daemonRunning" : "waitingDaemon")}
+        title={t("setupTitle")}
+      >
         <Progress
           className="mt-3 flex-row items-center gap-3"
           getAriaValueText={() => t("setupProgress", { done: finished, total })}
           max={total}
           value={finished}
         >
-          <ProgressTrack className="h-1 max-w-48 bg-muted">
-            <ProgressIndicator />
+          <ProgressTrack className="h-1 min-w-0 max-w-48 bg-muted">
+            <ProgressIndicator className="transition-transform duration-200 motion-reduce:transition-none" />
           </ProgressTrack>
-          <ProgressLabel className="font-medium type-caption text-muted-foreground tabular-nums">
+          <ProgressLabel className="shrink-0 font-medium type-caption text-muted-foreground tabular-nums">
             {t("setupProgress", { done: finished, total })}
           </ProgressLabel>
         </Progress>
       </PageTitle>
       <Steps>
         <Step
-          busy={daemon !== true}
+          busy={!daemon?.running}
           index={1}
           state={states[0]!}
           summary={t("daemonRunning")}
@@ -366,18 +408,21 @@ export function Setup(): React.ReactElement {
         </Step>
         <Step index={2} state={states[1]!} summary={t("paired")} title={t("stepPair")}>
           <PairV1Flow
-            connected={connected}
-            daemonReady={daemon === true || connected}
-            onPairState={setPairState}
+            discovery={daemon?.pairing}
+            targetSid={targetSid}
+            rejectedReason={rejectedReason}
           />
-          {rejectedReason && <p className="text-destructive text-sm">{rejectedReason}</p>}
-          <AgentPromptBox prompt={pairPrompt} statusNote={pairStatusNote} />
         </Step>
         {isFirefox && (
           <Step index={3} state={states[2]!} summary={t("scriptsAllowed")} title={t("stepScripts")}>
             <p className="text-sm">{t("stepScriptsBody")}</p>
             <div>
-              <Button id="user-scripts" onClick={requestScripts} size="sm">
+              <Button
+                className="h-auto min-h-8 max-w-full whitespace-normal sm:min-h-7"
+                id="user-scripts"
+                onClick={requestScripts}
+                size="sm"
+              >
                 {t("allowScripts")}
               </Button>
             </div>
@@ -388,49 +433,74 @@ export function Setup(): React.ReactElement {
           </Step>
         )}
         <Step index={total} state={tryState} title={t("stepTry")}>
-          {tryHasSkills ? (
-            <div className="divide-y divide-border border border-border bg-(--omw-rail)">
-              <div className="flex items-center justify-between px-3 py-1.5 text-xs">
-                <span className="font-medium">{t("skillsTitle")}</span>
-                <Button
-                  onClick={() => {
-                    if (token) void refreshSkillsStatus(token).then(reloadSkills);
-                  }}
-                  size="xs"
-                  variant="ghost"
-                >
-                  <RefreshCwIcon aria-hidden />
-                  {t("skillsRefresh")}
-                </Button>
-              </div>
-              {skills!.map((sk) => (
-                <div
-                  className="flex items-center justify-between gap-3 px-3 py-2 text-xs"
-                  key={sk.dir}
-                >
-                  <div className="min-w-0">
-                    <div className="font-medium">{sk.client}</div>
-                    <div className="truncate font-mono text-[11px] text-muted-foreground">
-                      {sk.dir}
-                    </div>
-                  </div>
-                  <span className="font-mono text-success tabular-nums">v{sk.version}</span>
-                </div>
-              ))}
+          <div className="divide-y divide-border border-y border-border bg-(--omw-rail)">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-xs">
+              <span className="font-medium">{t("skillsTitle")}</span>
+              <Button
+                className="max-w-full whitespace-normal max-sm:h-auto max-sm:min-h-7 max-sm:px-1 max-sm:text-xs"
+                disabled={!token || skillsLoading}
+                onClick={() => void refresh()}
+                size="xs"
+                variant="ghost"
+              >
+                <RefreshCwIcon aria-hidden className="size-[14px]" />
+                {t("skillsRefresh")}
+              </Button>
             </div>
-          ) : (
+            {skillError && (
+              <p className="px-3 py-2 text-destructive text-xs" role="alert">
+                {t(skillError)}
+              </p>
+            )}
+            {skillsLoading && (
+              <p className="px-3 py-2 text-xs" role="status">
+                {t("skillsLoading")}
+              </p>
+            )}
+            {skills?.map((sk) => (
+              <div
+                className="flex items-center justify-between gap-3 px-3 py-2 text-xs"
+                key={sk.dir}
+              >
+                <div className="min-w-0">
+                  <div className="font-medium">{sk.client}</div>
+                  <div
+                    className="truncate font-mono text-[11px] text-muted-foreground"
+                    title={sk.dir}
+                  >
+                    {sk.dir}
+                  </div>
+                </div>
+                <span className="shrink-0 font-mono text-success tabular-nums">v{sk.version}</span>
+              </div>
+            ))}
+          </div>
+          {skills?.length === 0 && (
             <>
               <p className="text-sm">{t("stepTryBody")}</p>
               <CommandRow command="omw setup --skills" />
             </>
           )}
-          <AgentPromptBox prompt={tryPrompt} statusNote={tryStatusNote} />
+          {skills && (
+            <AgentPromptBox
+              prompt={
+                skills.length
+                  ? t("setupTryPromptReady", { browserFlag })
+                  : t("setupTryPromptNoSkills", { browser: browserName })
+              }
+              statusNote={
+                skills.length
+                  ? t("setupTryStateReady", { count: skills.length })
+                  : t("setupTryStateNoSkills")
+              }
+            />
+          )}
           <p className="text-sm">{t("stepTryPrompt")}</p>
           <PromptExamples />
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <p className="flex items-center gap-2 font-medium text-sm text-success">
               <CheckIcon aria-hidden className="size-4" />
-              {t("setupDone")}
+              {t(connection?.state === "paused" ? "state_paused" : "setupDone")}
             </p>
             <Button onClick={() => (location.hash = "#settings")} size="sm" variant="outline">
               {t("navSettings")}

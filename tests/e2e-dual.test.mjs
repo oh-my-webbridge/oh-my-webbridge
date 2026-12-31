@@ -8,10 +8,133 @@ import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
+import { format, matchLanguage } from "../extension/src/i18n.ts";
 import { firefoxAddonId, startFirefox } from "../scripts/firefox-bidi.mjs";
 import { startDaemon, startSite, until } from "./fixtures/e2e-bridge.mjs";
 
 const chromeBin = process.env.CHROME_BIN;
+
+const launch = (dir, extension = resolve("dist/extension")) =>
+  chromium.launchPersistentContext(dir, {
+    downloadsPath: join(dir, "test-downloads"),
+    executablePath: chromeBin,
+    headless: true,
+    ignoreDefaultArgs: ["--disable-extensions"],
+    args: [
+      "--no-sandbox",
+      "--no-proxy-server",
+      ...(process.platform === "darwin" ? ["--disable-gpu"] : []),
+      `--disable-extensions-except=${extension}`,
+      `--load-extension=${extension}`,
+    ],
+  });
+
+test(
+  "Pair v1 verifies a launch link in each browser before connecting",
+  { skip: !chromeBin || !process.env.FIREFOX_BIN, timeout: 120000 },
+  async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "omw-e2e-pair-"));
+    const home = join(dir, "home");
+    const cleanup = [() => rm(dir, { recursive: true, force: true })];
+    t.after(async () => {
+      for (const step of cleanup.reverse()) await step();
+    });
+    const daemon = await startDaemon(home);
+    cleanup.push(() => daemon.stop());
+    const post = async (path, body) => {
+      const res = await fetch("http://127.0.0.1:17373" + path, {
+        method: "POST",
+        headers: daemon.headers,
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(5000),
+      });
+      assert.equal(res.status, 200, path);
+      return res.json();
+    };
+    const state = async () => (await daemon.get("/pairing")).json();
+    const verify = async (browser, sid, evaluate) => {
+      const candidate = await until(async () => {
+        const current = await state();
+        if (current.sid !== sid || current.state !== "proposed") return false;
+        assert.equal(current.proposals.length, 1);
+        return current.proposals[0];
+      }, browser + " pairing request");
+      assert.equal(candidate.browser, browser);
+      assert.equal(candidate.origin, await evaluate("location.origin"));
+      assert.match(candidate.sas, /^\d{3} \d{3}$/u);
+      await until(
+        () => evaluate(`document.body.innerText.includes(${JSON.stringify(candidate.sas)})`),
+        browser + " matching verification code",
+      );
+      await post("/pairing/approve", { sid, proposal_id: candidate.id });
+      await until(async () => (await state()).state === "paired", browser + " signed claim");
+      await until(
+        async () =>
+          (await daemon.status()).browsers.some(
+            (b) => b.browser === browser && b.connected && b.channel === "omw.v2",
+          ),
+        browser + " encrypted connection",
+        35000,
+      );
+      await until(
+        async () =>
+          (await evaluate(
+            'chrome.storage.session.get("connection").then(r => r.connection?.state === "connected" && r.connection.channel?.extensionKey)',
+          )) === candidate.key_fingerprint,
+        browser + " connected with the approved key",
+      );
+    };
+
+    const context = await launch(join(dir, "chrome"));
+    cleanup.push(() => context.close());
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+    const chromePair = await post("/pairing");
+    await worker.evaluate((url) => chrome.tabs.create({ url }), chromePair.launch_url);
+    const page = await until(
+      () => context.pages().find((p) => p.url().endsWith("#setup?sid=" + chromePair.sid)),
+      "Chrome launch link opens extension setup",
+    );
+    await verify("chrome", chromePair.sid, (expr) => page.evaluate(expr));
+    const language = matchLanguage(await worker.evaluate(() => chrome.i18n.getUILanguage()));
+    const button = (key) => page.getByRole("button", { name: format(language, key), exact: true });
+    await page.getByText(format(language, "setupDone")).waitFor();
+    await page.goto(new URL("app.html#settings", worker.url()).href);
+    await button("rePairAction").click();
+    const again = await post("/pairing");
+    await button("pairV1Start").click({ timeout: 10000 });
+    const declined = await until(
+      async () => (await state()).proposals?.[0],
+      "another Chrome request",
+    );
+    await post("/pairing/approve", { sid: again.sid, proposal_id: declined.id, reject: true });
+    await page.getByText(format(language, "pairEnded")).waitFor({ timeout: 5000 });
+    await button("pairV1Start").click();
+    await button("pairV1UseManual").click();
+    const retry = await state();
+    assert.equal(retry.proposals.length, 1);
+    await button("pairV1UseAuto").click();
+    await verify("chrome", again.sid, (expr) => page.evaluate(expr));
+    await page.getByText(format(language, "setupDone")).waitFor();
+
+    const firefox = await startFirefox({ dir });
+    cleanup.push(() => firefox.close());
+    assert.equal(
+      await firefox.installExtension({ type: "path", path: resolve("dist/extension-firefox") }),
+      firefoxAddonId,
+    );
+    const popup = await firefox.openExtensionPage("popup.html");
+    const fxPair = await post("/pairing");
+    await firefox.evaluate(
+      popup,
+      `chrome.tabs.create({url:${JSON.stringify(fxPair.launch_url)}}).then(() => true)`,
+    );
+    const fxPage = await until(async () => {
+      const { contexts } = await firefox.send("browsingContext.getTree", { maxDepth: 0 });
+      return contexts.find((p) => p.url.endsWith("#setup?sid=" + fxPair.sid))?.context;
+    }, "Firefox launch link opens extension setup");
+    await verify("firefox", fxPair.sid, (expr) => firefox.evaluate(fxPage, expr));
+  },
+);
 
 test(
   "one daemon routes sessions between Chrome and Firefox",
@@ -70,20 +193,6 @@ test(
       manifest.permissions.push(name);
     }
     await writeFile(manifestFile, JSON.stringify(manifest));
-    const launch = (dir, extension = resolve("dist/extension")) =>
-      chromium.launchPersistentContext(dir, {
-        downloadsPath: join(dir, "test-downloads"),
-        executablePath: chromeBin,
-        headless: true,
-        ignoreDefaultArgs: ["--disable-extensions"],
-        args: [
-          "--no-sandbox",
-          "--no-proxy-server",
-          ...(process.platform === "darwin" ? ["--disable-gpu"] : []),
-          `--disable-extensions-except=${extension}`,
-          `--load-extension=${extension}`,
-        ],
-      });
     const context = await launch(profile, granted);
     cleanup.push(async () => {
       await Promise.race([
@@ -1630,11 +1739,21 @@ test(
         const first = await preview(true);
         assert.ok(first.previewId, JSON.stringify(first));
         await ui.visible("#approve-tabs");
+        await ui.click('[data-queue-kind="tabs"]');
+        await ui.visible('[data-queue-kind="tabs"][aria-pressed="true"]');
+        assert.equal(
+          await ui.evaluate('document.querySelector("#inbox-tabs")?.getClientRects().length ?? 0'),
+          0,
+        );
         if (browser === "chrome")
           await ui.page.locator("#task-tab-review").screenshot({ path: "dist/qa/task-tabs.png" });
         const change = { cmd: "apply", previewId: first.previewId };
         await refuse("tabs", change, "approval_required");
         await approve();
+        await until(
+          () => ui.evaluate("!document.querySelector('[data-queue-kind=\"tabs\"]')"),
+          "approved tab review left the queue",
+        );
         await refuse("tabs", { ...change, lastAccessedBefore: cutoff }, "invalid_args");
         await read("navigate", { url: site.url + "?changed" });
         assert.equal((await tabs(change)).results[0].state, "skipped");
@@ -2371,6 +2490,7 @@ test(
           const invoke = (args) => command(session, "migration", args, browser);
           const read = (args) => call(session, "migration", args, browser);
           const approve = async (useMatches) => {
+            await ui.visible('[data-queue-kind="migration"]');
             if (useMatches) {
               await ui.visible("#compare-sync:not(:checked)");
               await ui.visible("#approve-comparison:disabled");
@@ -2387,6 +2507,10 @@ test(
             }
             await ui.click("#approve-comparison:enabled");
             await ui.visible("#comparison-ready");
+            await until(
+              () => ui.evaluate("!document.querySelector('[data-queue-kind=\"migration\"]')"),
+              "approved comparison left the queue",
+            );
             assert.equal(
               await ui.evaluate(
                 'chrome.storage.session.get("migrationApproved").then(r=>r.migrationApproved.useMatches)',

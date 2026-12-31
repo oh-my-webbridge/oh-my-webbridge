@@ -153,7 +153,11 @@ test("a wrong token, a wrong browser or another daemon key fails the first frame
     const peer = daemonHandshake(daemon, started.message);
     const { sealer } = await started.finish(peer.reply, tokenUsed, browser);
     const frame = await sealer.seal("hello");
-    assert.throws(() => peer.open(frame), /unable to authenticate|Unsupported state/u, name);
+    assert.throws(
+      () => peer.open(frame),
+      /unable to authenticate|Unsupported state|bad decrypt/u,
+      name,
+    );
   }
   const started = await startHandshake(keys);
   await assert.rejects(

@@ -9,10 +9,10 @@ const examples = ["summarize", "form", "research", "extract"] as const;
 export function PromptExamples(): React.ReactElement {
   const { t } = useI18n();
   return (
-    <Tabs aria-label={t("examples")} defaultValue="summarize">
-      <TabsList className="w-full">
+    <Tabs aria-label={t("examples")} className="@container" defaultValue="summarize">
+      <TabsList className="grid w-full grid-cols-1 gap-y-0.5 @min-[14rem]:grid-cols-2 @min-[26rem]:flex">
         {examples.map((name) => (
-          <TabsTab key={name} value={name}>
+          <TabsTab className="px-1 text-sm @min-[26rem]:px-2.5" key={name} value={name}>
             {t(`example_${name}`)}
           </TabsTab>
         ))}

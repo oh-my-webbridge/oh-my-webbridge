@@ -30,8 +30,6 @@ function CornerCrosshairs(): React.ReactElement {
   );
 }
 
-// Vercel Architectural Grid shell: sticky full-bleed header + optional flush underline tabs
-// over a centered 820px border-x structural column with zero static box-shadows.
 export function RailPage({
   view,
   pendingCount = 0,
@@ -56,28 +54,34 @@ export function RailPage({
   return (
     <div className="min-h-dvh bg-background text-foreground">
       <header className="omw-chrome-glass sticky top-0 z-20 border-b border-border">
-        <div className="mx-auto flex h-11 max-w-[820px] items-center justify-between gap-3 px-4 sm:px-5">
-          <div className="flex min-w-0 items-center gap-2 text-[13px]">
-            <BrandMark className="size-5 shrink-0 rounded-[2px]" />
-            <span className="truncate font-semibold">{t("extensionName")}</span>
-            <span className="text-muted-foreground">/</span>
-            <span className="font-mono text-xs text-muted-foreground tabular-nums">v{version}</span>
+        <div className="mx-auto flex min-h-11 max-w-[820px] items-center justify-between gap-2 px-[12px] sm:px-5">
+          <div className="@container flex min-w-0 flex-1 items-center gap-2 text-[13px]">
+            <BrandMark className="size-[20px] shrink-0 rounded-[2px]" />
+            <span className="truncate font-semibold @max-[100px]:sr-only">
+              {t("extensionName")}
+            </span>
+            <span className="hidden text-muted-foreground sm:inline">/</span>
+            <span className="hidden font-mono text-xs text-muted-foreground tabular-nums sm:inline">
+              v{version}
+            </span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             {isSettings ? (
               <Button
+                className="max-sm:px-1 max-sm:text-xs"
                 onClick={() => {
-                  location.hash = "#setup";
+                  location.hash = "#setup?repair=1";
                 }}
                 size="xs"
                 variant="ghost"
               >
-                <RefreshCwIcon aria-hidden />
+                <RefreshCwIcon aria-hidden className="max-sm:hidden" />
                 {t("rePairAction")}
               </Button>
             ) : (
               <Button
+                className="max-sm:px-1 max-sm:text-xs"
                 onClick={() => {
                   location.hash = "#settings";
                 }}
@@ -87,21 +91,21 @@ export function RailPage({
                 {t("navSettings")}
               </Button>
             )}
-            <LanguageMenu className="w-auto max-md:[&>span]:sr-only" />
+            <LanguageMenu className="w-auto max-md:px-1 max-md:[&>span]:sr-only max-md:[&>svg:last-child]:hidden" />
             <a
               aria-label={t("documentation")}
-              className="inline-flex size-7 items-center justify-center rounded-[3px] text-muted-foreground transition-colors hover:bg-(--omw-fill) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex size-[28px] items-center justify-center rounded-[3px] text-muted-foreground transition-colors hover:bg-(--omw-fill) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               href={docs}
               rel="noreferrer"
               target="_blank"
             >
-              <ArrowUpRightIcon aria-hidden className="size-4" />
+              <ArrowUpRightIcon aria-hidden className="size-[16px]" />
             </a>
           </div>
         </div>
 
         {isSettings && onSelectTab && (
-          <div className="mx-auto max-w-[820px] px-4 sm:px-5">
+          <div className="mx-auto max-w-[820px] overflow-x-auto px-4 sm:px-5">
             <Tabs onValueChange={(value) => onSelectTab(value as SettingsTab)} value={view}>
               <TabsList className="gap-5" variant="underline">
                 {settingsTabs.map((item) => (
@@ -125,7 +129,7 @@ export function RailPage({
         )}
       </header>
 
-      <main className="mx-auto max-w-[820px] px-2 sm:px-0">
+      <main className="mx-auto w-[calc(100%-16px)] max-w-[820px] wrap-anywhere">
         <div className="omw-spec-top relative min-h-[calc(100dvh-45px)] border-x border-border bg-background">
           <CornerCrosshairs />
           {children}
@@ -135,7 +139,6 @@ export function RailPage({
   );
 }
 
-// Flush Vercel heading band at the top of the 820px column.
 export function PageTitle({
   title,
   meta,
@@ -147,7 +150,7 @@ export function PageTitle({
 }): React.ReactElement {
   return (
     <header className="border-b border-border px-5 py-3.5">
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h1 className="type-title-l">{title}</h1>
         {meta && (
           <span className="font-mono text-[11px] text-muted-foreground tabular-nums">{meta}</span>

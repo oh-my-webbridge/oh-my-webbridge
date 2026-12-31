@@ -55,6 +55,7 @@ let attempt = 0;
 let lastTraffic = 0;
 let connecting = false;
 let settingsRevision = 0;
+let activeChannelKey: string | undefined;
 let bridge: Bridge | undefined;
 const jobs = new Map<string, { abort: AbortController; session: string; action: string }>();
 const queues = new Map<string, { tail: Promise<void>; count: number }>();
@@ -358,6 +359,8 @@ async function connect(): Promise<void> {
     if (revision !== settingsRevision) return;
     const token = settings.token;
     if (settings.paused || !validToken(token)) {
+      activeChannelKey = undefined;
+      channelStatus = undefined;
       publish(settings.paused ? "paused" : "unpaired");
       return;
     }
@@ -370,6 +373,7 @@ async function connect(): Promise<void> {
       !pinned && (await daemonOffersChannel()) ? await generateChannelKey() : undefined;
     if (revision !== settingsRevision) return;
     const keys = pinned ?? enrolling;
+    activeChannelKey = keys?.publicKey;
     let enrolled: ChannelKeys | undefined;
     let opened = false;
     let mismatch: PeerVersions | undefined;
@@ -605,6 +609,11 @@ async function connect(): Promise<void> {
       );
       if (socket === connection) {
         socket = undefined;
+        if (revision !== settingsRevision) {
+          attempt = 0;
+          void connect();
+          return;
+        }
         if (event?.reason?.startsWith("protocol mismatch")) {
           const peer = /^protocol mismatch: daemon ([\w.+-]+) protocol (\d+)$/u.exec(event.reason);
           mismatch ??= {
@@ -663,7 +672,12 @@ export function startBridge(options: Bridge): void {
         emit({ type: "adblock_setting", adblock: next }, socket);
       }
     }
-    if (!changes.token && !changes.paused) return;
+    // Re-pairing with the same daemon rotates the channel key but keeps the
+    // token. Saving a key enrolled by this socket must not close it.
+    const keyChanged =
+      changes.channel &&
+      (changes.channel.newValue as ChannelKeys | null | undefined)?.publicKey !== activeChannelKey;
+    if (!changes.token && !changes.paused && !keyChanged) return;
     settingsRevision++;
     clearTimeout(retry);
     if (socket) socket.close(1000, "settings changed");

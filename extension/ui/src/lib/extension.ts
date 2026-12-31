@@ -1,16 +1,25 @@
+import type { Review } from "@ext/bookmarks.ts";
+import type { MessageKey } from "@ext/i18n.ts";
+import type { Handoff } from "@ext/inbox.ts";
+import type { FileReviewState } from "@ext/local-bookmarks.ts";
+import type { MigrationView } from "@ext/migration.ts";
+import type { TabReview } from "@ext/task-tabs.ts";
+import type { WatchReview } from "@ext/watch.ts";
+import type { WorkspaceReview } from "@ext/workspace.ts";
 import {
-  daemonRunning,
+  readDaemonStatus,
   readConnection,
   readControls,
   readPreferences,
   readSkillsStatus,
   type Connection,
   type Controls,
+  type DaemonStatus,
   type InstalledSkill,
   type Preferences,
 } from "@ext/status.ts";
 import { readReleaseCheck, type ReleaseCheck } from "@ext/releases.ts";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 // Re-reads a value whenever one of the storage keys it depends on changes.
 export function useStored<T>(
@@ -59,89 +68,159 @@ export const useToken = (): string | undefined =>
 export type PendingQueueItem = {
   id: string;
   kind: "bookmark" | "migration" | "file" | "tabs" | "watch" | "workspace" | "inbox";
-  title: string;
-  subtitle: string;
+  title: MessageKey;
+  subtitle?: string;
+  expires: number;
 };
 
-const pendingKeys = [
+type ReviewState = MigrationView & {
+  bookmarkReview?: Review;
+  fileReview?: FileReviewState;
+  fileApproved?: string;
+  fileSelected?: string;
+  tabReview?: TabReview;
+  approvedTabs?: string;
+  watchReview?: WatchReview;
+  watchApproved?: string;
+  workspaceReview?: WorkspaceReview;
+  workspaceSelection?: { id: string };
+  handoff?: Handoff;
+};
+const pendingKeys: (keyof ReviewState)[] = [
   "bookmarkReview",
-  "migration",
+  "migrationReview",
+  "migrationApproved",
   "fileReview",
+  "fileApproved",
+  "fileSelected",
   "tabReview",
+  "approvedTabs",
   "watchReview",
+  "watchApproved",
   "workspaceReview",
+  "workspaceSelection",
   "handoff",
 ];
 
-// Summarizes live review queues stored in chrome.storage.session for badges and Split Triage navigation.
-export function usePendingQueues(): PendingQueueItem[] {
-  const items = useStored(
-    async (): Promise<PendingQueueItem[]> => {
-      const data = (await chrome.storage.session.get(pendingKeys)) as Record<string, unknown>;
-      const out: PendingQueueItem[] = [];
-      const push = (
-        id: string,
-        kind: PendingQueueItem["kind"],
-        value: unknown,
-        fallbackTitle: string,
-      ): void => {
-        if (!value || typeof value !== "object") return;
-        const obj = value as { approved?: boolean; session?: string; kind?: string; name?: string };
-        if (obj.approved) return;
-        out.push({
-          id,
-          kind,
-          title: obj.name ?? fallbackTitle,
-          subtitle: obj.session ?? kind,
-        });
-      };
-      push("bookmarkReview", "bookmark", data.bookmarkReview, "Bookmarks");
-      push("migration", "migration", data.migration, "Sync / Compare");
-      push("fileReview", "file", data.fileReview, "Local files");
-      push("tabReview", "tabs", data.tabReview, "Task tabs");
-      push("watchReview", "watch", data.watchReview, "Scheduled watch");
-      push("workspaceReview", "workspace", data.workspaceReview, "Workspace");
-      push("handoff", "inbox", data.handoff, "Inbox handoff");
-      return out;
-    },
-    pendingKeys,
-    "session",
-  );
-  return items ?? [];
+async function readPending(): Promise<PendingQueueItem[]> {
+  const data = await chrome.storage.session.get<ReviewState>(pendingKeys);
+  const {
+    bookmarkReview: bookmark,
+    migrationReview: migration,
+    migrationApproved,
+    fileReview: file,
+    tabReview: tabs,
+    watchReview: watch,
+    workspaceReview: workspace,
+    handoff,
+  } = data;
+  const items: PendingQueueItem[] = [];
+  const add = (
+    kind: PendingQueueItem["kind"],
+    title: MessageKey,
+    review: { id: string; expires: number; session?: string },
+    subtitle = review.session,
+    expires = review.expires,
+  ): void => {
+    items.push({ id: `${kind}:${review.id}`, kind, title, subtitle, expires });
+  };
+  if (bookmark && !bookmark.approved)
+    add("bookmark", "reviewBookmarks", bookmark, bookmark.sync?.folder);
+  if (
+    migration &&
+    (migrationApproved?.id !== migration.id ||
+      migrationApproved.useMatches !== migration.useMatches)
+  )
+    add("migration", "compareAccess", migration, migration.folder);
+  if (
+    file &&
+    (!file.choice || file.choice !== data.fileSelected || file.choice !== data.fileApproved)
+  )
+    add("file", "localFiles", file);
+  if (tabs && tabs.id !== data.approvedTabs) add("tabs", "taskTabControls", tabs);
+  if (watch && watch.id !== data.watchApproved)
+    add("watch", "watchAccess", watch, watch.session, watch.validUntil);
+  if (workspace && workspace.id !== data.workspaceSelection?.id)
+    add("workspace", "savedWorkspaces", workspace);
+  if (handoff) add("inbox", "sendTask", handoff);
+  return items;
 }
 
-// Loads synced agent skill directories reported by GET /skills when paired.
-export function useSkills(token: string | undefined): [InstalledSkill[] | undefined, () => void] {
-  const [skills, setSkills] = useState<InstalledSkill[]>();
-  const [epoch, setEpoch] = useState(0);
-  const reload = useCallback(() => {
-    setEpoch((n) => n + 1);
-  }, []);
+// A review can expire without another storage change.
+export function usePendingQueues(): PendingQueueItem[] {
+  const items = useStored(readPending, pendingKeys, "session");
+  const [now, setNow] = useState(Date.now);
+  const pending = items?.filter((item) => item.expires > now) ?? [];
+  const expires = Math.min(...pending.map((item) => item.expires));
+  useEffect(() => {
+    if (!Number.isFinite(expires)) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, expires - Date.now()));
+    return () => clearTimeout(timer);
+  }, [expires, now]);
+  return pending;
+}
+
+type SkillList = {
+  token: string;
+  entries?: InstalledSkill[];
+  error?: "skillsUnavailable" | "skillsRefreshFailed";
+  loading: boolean;
+};
+
+export function useSkills(token: string | undefined) {
+  const [list, setList] = useState<SkillList>();
+  const request = useRef<AbortController | null>(null);
   useEffect(() => {
     if (!token) return;
-    let active = true;
-    void readSkillsStatus(token).then((entries) => {
-      if (active) setSkills(entries);
+    const controller = new AbortController();
+    request.current = controller;
+    void readSkillsStatus(token, controller.signal).then((entries) => {
+      if (!controller.signal.aborted)
+        setList({
+          token,
+          entries,
+          loading: false,
+          error: entries ? undefined : "skillsUnavailable",
+        });
     });
-    return () => {
-      active = false;
-    };
-  }, [token, epoch]);
-  return [token ? skills : undefined, reload];
+    return () => controller.abort();
+  }, [token]);
+  const current = list?.token === token ? list : undefined;
+  return {
+    entries: current?.entries,
+    error: current?.error,
+    loading: current?.loading ?? !!token,
+    refresh: async (): Promise<boolean> => {
+      const signal = request.current?.signal;
+      if (!token || !current || current.loading || !signal || signal.aborted) return false;
+      setList({ ...current, loading: true, error: undefined });
+      const entries = await readSkillsStatus(token, signal, true);
+      if (signal.aborted) return false;
+      setList({
+        token,
+        entries,
+        loading: false,
+        error: entries ? undefined : "skillsRefreshFailed",
+      });
+      return !!entries;
+    },
+  };
 }
 
 // Polls the daemon address while `active`, so a step can complete on its own.
-export function useDaemon(active: boolean): boolean | undefined {
-  const [running, setRunning] = useState<boolean>();
+export function useDaemon(active: boolean): DaemonStatus | undefined {
+  const [status, setStatus] = useState<DaemonStatus>();
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const poll = async (): Promise<void> => {
-      setRunning(
-        await daemonRunning(AbortSignal.any([controller.signal, AbortSignal.timeout(2000)])),
+      const next = await readDaemonStatus(
+        AbortSignal.any([controller.signal, AbortSignal.timeout(2000)]),
       );
-      if (!controller.signal.aborted) timer = setTimeout(() => void poll(), 1500);
+      if (controller.signal.aborted) return;
+      setStatus(next);
+      timer = setTimeout(() => void poll(), 1500);
     };
     void poll();
     return () => {
@@ -149,7 +228,7 @@ export function useDaemon(active: boolean): boolean | undefined {
       clearTimeout(timer);
     };
   }, [active]);
-  return running;
+  return active ? status : undefined;
 }
 
 // The active tab of the last focused window, read when the page opens.
