@@ -1,5 +1,5 @@
 ---
-"oh-my-webbridge": minor
+"oh-my-webbridge": patch
 ---
 
 # Unified setup wizard, Pair v1 discovery, and Vercel extension UI
