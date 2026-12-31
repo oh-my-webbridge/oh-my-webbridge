@@ -3,6 +3,7 @@ import type { Entry } from "@ext/bookmark-tree.ts";
 import { useState, useEffect } from "react";
 import { ArrowLeftRight, BookmarkCheck, ChevronRight, Folder, Plus } from "lucide-react";
 import { ReviewBar, ReviewResult, ReviewSheet } from "@/components/review-sheet";
+import { SiteIcon } from "@/components/site-icon";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import { useStored } from "@/lib/extension";
@@ -22,12 +23,7 @@ function RecordView({
 }) {
   const folder = path?.filter(Boolean).join(" / ");
   return (
-    <div
-      className={cn(
-        "flex items-start gap-3 py-3",
-        added && "rounded-lg bg-(--omw-primary-tint) px-3",
-      )}
-    >
+    <div className={cn("flex items-start gap-3 py-3", added && "bg-(--omw-primary-tint) px-3")}>
       <span className="min-w-5 text-xs leading-5 tabular-nums text-muted-foreground">
         {added ? <Plus className="size-4 text-foreground" aria-hidden /> : item.index + 1}
       </span>
@@ -38,12 +34,21 @@ function RecordView({
             {folder && <bdi>{folder}</bdi>}
           </p>
         )}
-        <bdi className="font-medium">{item.title}</bdi>
-        {item.url && (
-          <p className="mt-0.5 select-all font-mono text-xs text-muted-foreground" dir="ltr">
-            {item.url}
-          </p>
-        )}
+        <div className="flex items-start gap-2.5">
+          {item.url ? (
+            <SiteIcon className="mt-0.5" url={item.url} />
+          ) : (
+            <Folder aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          )}
+          <div className="min-w-0 flex-1">
+            <bdi className="font-medium">{item.title}</bdi>
+            {item.url && (
+              <p className="mt-0.5 select-all font-mono text-xs text-muted-foreground" dir="ltr">
+                {item.url}
+              </p>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -78,7 +83,7 @@ export function RecoveryList() {
   const uncertain = receipts.find((r) => r.state === "stopped" && r.uncertain !== undefined);
   if (!backups.length && !uncertain) return null;
   return (
-    <section className="space-y-3 rounded-xl border bg-card p-4 text-sm">
+    <section className="space-y-3 border border-border bg-(--omw-rail) p-4 text-sm">
       {uncertain && (
         <details>
           <summary>{t("inspectBookmarkEdit")}</summary>

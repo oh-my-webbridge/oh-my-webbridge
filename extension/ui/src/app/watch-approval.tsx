@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { WatchReview } from "@ext/watch.ts";
 import { CalendarClock, Repeat2, CalendarDays, ScanText } from "lucide-react";
 import { ReviewBar, ReviewResult, ReviewSheet } from "@/components/review-sheet";
+import { SiteIcon } from "@/components/site-icon";
 import { Button } from "@/components/ui/button";
 import { useStored } from "@/lib/extension";
 import { useI18n } from "@/lib/i18n";
@@ -32,10 +33,14 @@ export function WatchApproval() {
       ) : (
         <>
           <div className="space-y-3">
-            <p className="select-all break-words font-mono text-sm font-medium" dir="ltr">
-              {watch.url}
+            <p
+              className="flex items-start gap-2 select-all break-words font-mono text-sm font-medium"
+              dir="ltr"
+            >
+              <SiteIcon className="mt-0.5" url={watch.url} />
+              <span>{watch.url}</span>
             </p>
-            <div className="rounded-lg bg-accent px-4 py-3">
+            <div className="border border-border bg-(--omw-rail) px-4 py-3">
               <p className="type-caption flex items-center gap-2 text-muted-foreground">
                 <ScanText className="size-4" aria-hidden />
                 {t("watchPreview")}

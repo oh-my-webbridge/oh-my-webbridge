@@ -14,6 +14,7 @@ import type * as React from "react";
 import { BrandMark } from "@/components/brand-mark";
 import { PromptComposer } from "@/components/prompt-composer";
 import { ReleaseNotice } from "@/components/release-notice";
+import { SiteIcon } from "@/components/site-icon";
 import { ConnectionLabel, StatusLabel } from "@/components/status-label";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -113,7 +114,7 @@ export function Popup(): React.ReactElement {
           isLive && "border-t-2 border-t-live",
         )}
       >
-        <BrandMark className="size-4.5 rounded-[4px]" />
+        <BrandMark className="size-4.5 rounded-[2px]" />
         <h1 className="font-semibold text-[13px] leading-5">{t("extensionName")}</h1>
         <ConnectionLabel className="ms-auto" state={state} />
       </header>
@@ -175,11 +176,16 @@ export function Popup(): React.ReactElement {
                   <span>{t("stateHeading")}</span>
                 </div>
                 <div className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
-                  <div className="min-w-0">
-                    <div className="font-medium">{t("thisTab")}</div>
-                    {tab.title && (
-                      <div className="truncate text-[11px] text-muted-foreground">{tab.title}</div>
-                    )}
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <SiteIcon favIconUrl={tab.favIconUrl} url={tab.url} />
+                    <div className="min-w-0">
+                      <div className="font-medium">{t("thisTab")}</div>
+                      {tab.title && (
+                        <div className="truncate text-[11px] text-muted-foreground">
+                          {tab.title}
+                        </div>
+                      )}
+                    </div>
                   </div>
                   {tabControl ? (
                     <StatusLabel tone="live">

@@ -334,5 +334,22 @@
   "doctorMatch": "一致",
   "triageQueueHeading": "待分拣队列",
   "triageReviewsHeading": "目前审核明细",
-  "triageShortcuts": "快捷键"
+  "triageShortcuts": "快捷键",
+  "setupAgentPromptTitle": "Agent 引导提示词",
+  "setupDaemonStateOffline": "暂未侦测到 127.0.0.1:17373。请安装或启动本机守护程序，或复制下方提示词让 Agent 自动检查并安装。",
+  "setupDaemonPrompt": "检查本机 oh-my-webbridge 状态：先运行 omw status；若未安装或未启动，完成安装并运行 omw setup --skills，确保 127.0.0.1:17373 守护程序正常运行。",
+  "setupPairStateWaiting": "/ping 尚未侦测到进行中的 Pair v1 会话。请在终端运行 omw pair，或让 Agent 发起配对。",
+  "setupPairPromptWaiting": "请在终端运行 omw pair 为 {browser} 发起 Pair v1 加密配对，等待扩展程序自动发现并提交密钥，或提供显示的 6 位数配对码。",
+  "setupPairStateDiscovered": "已在 127.0.0.1:17373 发现 Pair v1 会话（剩余 {seconds}s）。点击上方“发起 Pair v1 加密配对”后在终端核对核对码。",
+  "setupPairPromptDiscovered": "127.0.0.1:17373 上已有活跃的 Pair v1 会话（剩余 {seconds}s）。我已在扩展程序端点击发起配对，请留意终端 6 位核对码并确认，完成后可用 omw connection 核验通道。",
+  "setupPairStateProposal": "已提交绑定目前扩展程序 Origin 的 X25519 密钥，正在等待终端批准相符的核对码 {sas}。",
+  "setupPairPromptProposal": "请在等待中的 omw pair 终端核对并批准核对码 {sas}，或运行 omw pairing status 与 omw connection 确认连接。",
+  "setupPairStateRejected": "配对被守护程序拒绝（{reason}）。请核对版本兼容性或是否有其他浏览器个人资料占用连接。",
+  "setupPairPromptRejected": "浏览器扩展程序向 127.0.0.1:17373 配对失败（{reason}）。请运行 omw doctor 与 omw status 排查版本与已占用个人资料，再重新运行 omw pair。",
+  "setupScriptsStatePending": "Firefox 需要明确授权 userScripts 权限后，Agent 才能运行 evaluate 与脚本注入。",
+  "setupScriptsPrompt": "授权允许脚本后，请运行 omw capabilities --browser firefox evaluate 验证权限并检查目前使用中的标签页。",
+  "setupTryStateNoSkills": "浏览器已成功配对，但 GET /skills 尚未发现已同步的本机 Agent Skill 目录。",
+  "setupTryPromptNoSkills": "我的 {browser} 扩展程序已与 oh-my-webbridge 完成配对，但本机尚未同步 Agent Skills。请运行 omw setup --skills 自动侦测并写入客户端目录，并用 omw status 验证就绪。",
+  "setupTryStateReady": "守护程序 v{daemon} 已通过 {suite} 创建加密通道，共 {count} 处客户端目录就绪。",
+  "setupTryPromptReady": "请使用 oh-my-webbridge 技能（{browserFlag}）先运行 omw status 确认连接健康，列出目前打开的标签页，并总结我正在浏览的页面。"
 }

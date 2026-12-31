@@ -7,7 +7,7 @@ import {
   readPingDiscovery,
   refreshSkillsStatus,
 } from "@ext/status.ts";
-import { CheckIcon, KeyRoundIcon, RefreshCwIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, KeyRoundIcon, RefreshCwIcon, TerminalIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
 import { CommandRow } from "@/components/command-row";
@@ -34,6 +34,55 @@ import {
   version,
 } from "@/lib/extension";
 import { useI18n } from "@/lib/i18n";
+
+type PairSubState =
+  | { kind: "waiting" }
+  | { kind: "discovered"; seconds: number }
+  | { kind: "proposal"; sas: string };
+
+// Flat 1px architectural card showing live state diagnosis and a one-click copyable Agent prompt.
+function AgentPromptBox({
+  statusNote,
+  prompt,
+}: {
+  statusNote: string;
+  prompt: string;
+}): React.ReactElement {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  const copyPrompt = async (): Promise<void> => {
+    await navigator.clipboard.writeText(prompt);
+    setCopied(true);
+  };
+
+  return (
+    <div className="border border-border bg-(--omw-rail)">
+      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+        <span className="flex items-center gap-1.5 font-mono text-[11px] font-medium text-muted-foreground">
+          <TerminalIcon aria-hidden className="size-3.5" />
+          {t("setupAgentPromptTitle")}
+        </span>
+        <Button onClick={() => void copyPrompt()} size="xs" variant="outline">
+          {copied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
+          {copied ? t("copied") : t("copyPrompt")}
+        </Button>
+      </div>
+      <div className="space-y-2 p-3">
+        <p className="text-xs leading-5 text-muted-foreground">{statusNote}</p>
+        <p className="select-all border border-border bg-background px-3 py-2 font-mono text-xs leading-5 text-foreground">
+          {prompt}
+        </p>
+      </div>
+    </div>
+  );
+}
 
 function ManualPairForm(): React.ReactElement {
   const { t } = useI18n();
@@ -87,9 +136,11 @@ function launchedSid(): string {
 function PairV1Flow({
   daemonReady,
   connected,
+  onPairState,
 }: {
   daemonReady: boolean;
   connected: boolean;
+  onPairState: (state: PairSubState) => void;
 }): React.ReactElement {
   const { t } = useI18n();
   const [discovery, setDiscovery] = useState<PairDiscovery>();
@@ -120,6 +171,16 @@ function PairV1Flow({
       clearInterval(timer);
     };
   }, [daemonReady, connected]);
+
+  useEffect(() => {
+    if (proposal) {
+      onPairState({ kind: "proposal", sas: proposal.client.sas });
+    } else if (discovery) {
+      onPairState({ kind: "discovered", seconds: discovery.expires_in_seconds });
+    } else {
+      onPairState({ kind: "waiting" });
+    }
+  }, [proposal, discovery, onPairState]);
 
   const initiateProposal = async (disc: PairDiscovery): Promise<void> => {
     setBusy(true);
@@ -166,7 +227,7 @@ function PairV1Flow({
   if (proposal) {
     return (
       <div className="space-y-3">
-        <div className="border border-border bg-(--omw-rail) divide-y divide-border">
+        <div className="divide-y divide-border border border-border bg-(--omw-rail)">
           <div className="flex items-center justify-between px-4 py-2 text-xs">
             <span className="text-muted-foreground">{t("pairV1SasLabel")}</span>
             <span className="font-mono text-[11px] text-muted-foreground">
@@ -219,6 +280,7 @@ export function Setup(): React.ReactElement {
   const connection = useConnection();
   const token = useToken();
   const [skills, reloadSkills] = useSkills(token);
+  const [pairState, setPairState] = useState<PairSubState>({ kind: "waiting" });
   const connected = connection?.state === "connected" || connection?.state === "paused";
   const daemon = useDaemon(!connected);
   const [scripts, requestScripts] = useUserScripts();
@@ -232,6 +294,42 @@ export function Setup(): React.ReactElement {
   const tryState: StepState = open ? "upcoming" : "current";
   const total = done.length + 1;
   const finished = done.filter(Boolean).length + (open ? 0 : 1);
+
+  const browserName = isFirefox ? "Firefox" : "Chrome";
+  const browserFlag = isFirefox ? "--browser firefox" : "--browser chrome";
+  const rejectedReason =
+    connection?.state === "rejected"
+      ? t(connection.versions ? peerMessage(connection.versions) : "pairRejected")
+      : undefined;
+
+  const pairStatusNote = rejectedReason
+    ? t("setupPairStateRejected", { reason: rejectedReason })
+    : pairState.kind === "proposal"
+      ? t("setupPairStateProposal", { sas: pairState.sas })
+      : pairState.kind === "discovered"
+        ? t("setupPairStateDiscovered", { seconds: pairState.seconds })
+        : t("setupPairStateWaiting");
+
+  const pairPrompt = rejectedReason
+    ? t("setupPairPromptRejected", { reason: rejectedReason })
+    : pairState.kind === "proposal"
+      ? t("setupPairPromptProposal", { sas: pairState.sas })
+      : pairState.kind === "discovered"
+        ? t("setupPairPromptDiscovered", { seconds: pairState.seconds })
+        : t("setupPairPromptWaiting", { browser: browserName });
+
+  const tryHasSkills = Boolean(skills && skills.length > 0);
+  const daemonLabel = connection?.versions?.daemon ?? version;
+  const tryStatusNote = tryHasSkills
+    ? t("setupTryStateReady", {
+        count: skills?.length ?? 0,
+        daemon: daemonLabel,
+        suite: t("channelSuiteValue"),
+      })
+    : t("setupTryStateNoSkills");
+  const tryPrompt = tryHasSkills
+    ? t("setupTryPromptReady", { browserFlag })
+    : t("setupTryPromptNoSkills", { browser: browserName });
 
   return (
     <>
@@ -261,15 +359,19 @@ export function Setup(): React.ReactElement {
           <p className="text-sm">{t("stepDaemonBody")}</p>
           <CommandRow command="omw setup" />
           <p className="text-muted-foreground text-xs">{t("stepDaemonService")}</p>
-          <p className="type-caption text-muted-foreground">{t("waitingDaemon")}</p>
+          <AgentPromptBox
+            prompt={t("setupDaemonPrompt")}
+            statusNote={t("setupDaemonStateOffline")}
+          />
         </Step>
         <Step index={2} state={states[1]!} summary={t("paired")} title={t("stepPair")}>
-          <PairV1Flow connected={connected} daemonReady={daemon === true || connected} />
-          {connection?.state === "rejected" && (
-            <p className="text-destructive text-sm">
-              {t(connection.versions ? peerMessage(connection.versions) : "pairRejected")}
-            </p>
-          )}
+          <PairV1Flow
+            connected={connected}
+            daemonReady={daemon === true || connected}
+            onPairState={setPairState}
+          />
+          {rejectedReason && <p className="text-destructive text-sm">{rejectedReason}</p>}
+          <AgentPromptBox prompt={pairPrompt} statusNote={pairStatusNote} />
         </Step>
         {isFirefox && (
           <Step index={3} state={states[2]!} summary={t("scriptsAllowed")} title={t("stepScripts")}>
@@ -279,10 +381,14 @@ export function Setup(): React.ReactElement {
                 {t("allowScripts")}
               </Button>
             </div>
+            <AgentPromptBox
+              prompt={t("setupScriptsPrompt")}
+              statusNote={t("setupScriptsStatePending")}
+            />
           </Step>
         )}
         <Step index={total} state={tryState} title={t("stepTry")}>
-          {skills && skills.length > 0 ? (
+          {tryHasSkills ? (
             <div className="divide-y divide-border border border-border bg-(--omw-rail)">
               <div className="flex items-center justify-between px-3 py-1.5 text-xs">
                 <span className="font-medium">{t("skillsTitle")}</span>
@@ -297,7 +403,7 @@ export function Setup(): React.ReactElement {
                   {t("skillsRefresh")}
                 </Button>
               </div>
-              {skills.map((sk) => (
+              {skills!.map((sk) => (
                 <div
                   className="flex items-center justify-between gap-3 px-3 py-2 text-xs"
                   key={sk.dir}
@@ -318,6 +424,7 @@ export function Setup(): React.ReactElement {
               <CommandRow command="omw setup --skills" />
             </>
           )}
+          <AgentPromptBox prompt={tryPrompt} statusNote={tryStatusNote} />
           <p className="text-sm">{t("stepTryPrompt")}</p>
           <PromptExamples />
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">

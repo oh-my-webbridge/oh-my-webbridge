@@ -247,9 +247,6 @@
 /* Two four-point stars flare at the corners of the popup prompt whenever a
    new suggestion appears in it. */
 @layer components {
-  .dark .omw-spec-top {
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.045);
-  }
   .omw-chrome-glass {
     background-color: color-mix(in srgb, var(--omw-rail) 86%, transparent);
     backdrop-filter: blur(16px) saturate(160%);

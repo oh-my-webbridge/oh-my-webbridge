@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { TabReview } from "@ext/task-tabs.ts";
 import { Volume2, VolumeX, Pin } from "lucide-react";
 import { ReviewBar, ReviewResult, ReviewSheet } from "@/components/review-sheet";
+import { SiteIcon } from "@/components/site-icon";
 import { Button } from "@/components/ui/button";
 import { useStored } from "@/lib/extension";
 import { useI18n } from "@/lib/i18n";
@@ -33,11 +34,14 @@ export function TabApproval() {
         <>
           <div className="max-h-56 divide-y overflow-y-auto">
             {eligible.map((e) => (
-              <div className="space-y-1 py-3" key={e.tabId}>
-                <bdi className="font-medium">{e.title}</bdi>
-                <p className="text-xs text-muted-foreground" dir="ltr">
-                  {e.origin} <span className="ms-2 tabular-nums">#{e.tabId}</span>
-                </p>
+              <div className="flex items-start gap-2.5 py-3" key={e.tabId}>
+                <SiteIcon className="mt-0.5" url={e.origin} />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <bdi className="font-medium">{e.title}</bdi>
+                  <p className="text-xs text-muted-foreground" dir="ltr">
+                    {e.origin} <span className="ms-2 tabular-nums">#{e.tabId}</span>
+                  </p>
+                </div>
               </div>
             ))}
           </div>
@@ -48,11 +52,14 @@ export function TabApproval() {
               </p>
               {skipped.map((e) => (
                 <div key={e.tabId} className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="space-y-1">
-                    {e.title && <bdi className="font-medium">{e.title}</bdi>}
-                    <p className="text-xs text-muted-foreground" dir="ltr">
-                      {e.origin} <span className="ms-2 tabular-nums">#{e.tabId}</span>
-                    </p>
+                  <div className="flex items-start gap-2.5">
+                    <SiteIcon className="mt-0.5" url={e.origin} />
+                    <div className="space-y-1">
+                      {e.title && <bdi className="font-medium">{e.title}</bdi>}
+                      <p className="text-xs text-muted-foreground" dir="ltr">
+                        {e.origin} <span className="ms-2 tabular-nums">#{e.tabId}</span>
+                      </p>
+                    </div>
                   </div>
                   {e.reason === "pinned" && (
                     <span className="type-caption flex items-center gap-1 text-muted-foreground">
