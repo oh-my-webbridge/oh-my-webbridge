@@ -31,7 +31,7 @@ export function TabApproval() {
         <p role="alert">{t("workspaceExpired")}</p>
       ) : (
         <>
-          <div className="divide-y">
+          <div className="max-h-56 divide-y overflow-y-auto">
             {eligible.map((e) => (
               <div className="space-y-1 py-3" key={e.tabId}>
                 <bdi className="font-medium">{e.title}</bdi>
