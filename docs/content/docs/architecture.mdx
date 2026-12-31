@@ -72,9 +72,10 @@ Firefox runs an MV3 event page, which the browser suspends after 30 seconds idle
 The daemon is reachable only from the machine it runs on, and the token is the only credential.
 
 - It binds `127.0.0.1:17373` and rejects a request whose Host is not `127.0.0.1`.
-- Web origins are rejected. Only `chrome-extension://` origins with 32 letters from a to p and `moz-extension://` origins with a UUID are accepted, and only on `/extension`, `/ping` and `/pair`.
+- Requests with an Origin header must come from a Chrome or Firefox extension. The daemon accepts these origins on `/extension`, `/ping`, `/pair`, `/pair/v1/propose`, `/pair/v1/claim`, `/skills` and `/filters/payload`. Reading or refreshing skills requires the token.
 - The CLI and the SDK send the token as `Authorization: Bearer`. No token appears in the URL.
-- `GET /ping` reports the version without a token. `POST /pair` requires an extension origin and redeems the six-digit code for the token and the daemon's channel key.
+- `GET /ping` reports the version and any active Pair v1 session. The local `/pair/launch` link opens setup for that session. The extension proposes a pairing, the user compares verification codes and confirms in the terminal, then the approved extension claims its connection details. The [CLI reference](./reference/cli.mdx#pair) covers both modes.
+- For manual pairing, `POST /pair` requires an extension origin and redeems the six-digit code for the token and the daemon's channel key.
 - The extension connection is encrypted; see [Encrypted extension connection](#encrypted-extension-connection). The token never crosses that socket.
 - A pairing code is valid for 5 minutes and 5 attempts.
 - The config directory is created with mode 0700. `config.json`, which holds the token, is written to a temporary file and published atomically with mode 0600.

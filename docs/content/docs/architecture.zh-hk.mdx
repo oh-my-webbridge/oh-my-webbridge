@@ -74,9 +74,10 @@ Firefox 執行 MV3 event page，瀏覽器在閒置 30 秒後會將它暫停。We
 daemon 只能從它所在的機器連線，token 是唯一的憑證。
 
 - 它綁定 `127.0.0.1:17373`，並拒絕 Host 不是 `127.0.0.1` 的請求。
-- 網頁來源會被拒絕。只接受由 32 個 a 到 p 字母組成的 `chrome-extension://` 來源，以及帶有 UUID 的 `moz-extension://` 來源，而且只限 `/extension`、`/ping` 與 `/pair`。
+- 帶有 Origin 標頭的請求必須來自 Chrome 或 Firefox 擴充功能。daemon 只在 `/extension`、`/ping`、`/pair`、`/pair/v1/propose`、`/pair/v1/claim`、`/skills` 和 `/filters/payload` 接受這些來源。讀取或更新技能需要 token。
 - CLI 與 SDK 以 `Authorization: Bearer` 傳送 token。URL 中不會出現 token。
-- `GET /ping` 不需要 token 即可回報版本。`POST /pair` 需要擴充功能來源，並以六位數配對碼換取 token 與 daemon 的通道金鑰。
+- `GET /ping` 回報版本和進行中的 Pair v1 配對資訊。本機連結 `/pair/launch` 會開啓該次配對的設定頁面。擴充功能提出配對請求後，使用者比對驗證碼並在終端機確認，獲准的擴充功能即可領取連線資訊。兩種配對方式請見 [CLI 參考](./reference/cli.mdx#pair)。
+- 手動配對時，`POST /pair` 需要擴充功能來源，並以六位數配對碼換取 token 與 daemon 的通道金鑰。
 - 擴充功能連線經過加密，請見[加密的擴充功能連線](#encrypted-extension-connection)。token 不會經過該 socket。
 - 配對碼的有效期為 5 分鐘，可嘗試 5 次。
 - 組態目錄以 0700 權限建立。存放 token 的 `config.json` 先寫入暫存檔，再以 0600 權限原子性地發布。

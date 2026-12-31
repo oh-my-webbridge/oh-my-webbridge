@@ -28,9 +28,9 @@ FEATURES
 • The popup names the session that controls the current tab and suggests prompts for the page.
 
 HOW TO USE
-1. Download omw from https://github.com/oh-my-webbridge/oh-my-webbridge/releases/latest and run omw start.
-2. Run omw pair and enter the six-digit code on the setup page that opens after installation.
-3. Install the agent skill with omw install-skill ~/.agents/skills, then give your agent a browser task.
+1. Download omw from https://github.com/oh-my-webbridge/oh-my-webbridge/releases/latest and run omw setup to start the daemon and install the agent skill.
+2. Compare the verification codes in Chrome and the terminal. Confirm in the terminal only if they match. For manual pairing, run omw pair --code and enter the six digits in Chrome.
+3. Run omw doctor to check the connection, then give your agent a browser task.
 
 PRIVACY
 The extension reads a page to carry out a command from the omw daemon at 127.0.0.1 on this computer and sends the result only to the daemon. When you open the popup, it reads the active tab to suggest prompts; that data stays in the popup. Automatic release checks request public release metadata from GitHub without credentials or browser activity. You can turn them off in settings. The project runs no server, and the extension contains no analytics. The program that sent the command decides what happens to the result; an agent can pass page content to its model provider.
@@ -69,6 +69,7 @@ The `assets` branch images are 1600×1160; the store needs them exported at 1280
 | -------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `debugger`           | permissions      | Reads and operates the tabs that an agent session opened or borrowed: page text, the accessibility tree, clicks and typing, screenshots, PDFs and network recording. The extension attaches only to those tabs and to tabs that an automation client on this computer connects to. |
 | `tabs`               | permissions      | Reads the address and title of open tabs to list them for automation clients, to find the tab that a session borrows, to show the current tab's state in the popup and to expire element references when a controlled tab changes its address.                                     |
+| `favicon`            | permissions      | Reads icons from Chrome's local cache to identify sites in review lists.                                                                                                                                                                                                           |
 | `tabGroups`          | permissions      | Puts the tabs of each agent session in one collapsed tab group named after the session.                                                                                                                                                                                            |
 | `downloads`          | permissions      | The `download` command saves a file from the page to the browser's download folder and reports where it was saved.                                                                                                                                                                 |
 | `storage`            | permissions      | Keeps the daemon token and the settings on this computer, and keeps session state in session storage, which the browser clears when it restarts.                                                                                                                                   |

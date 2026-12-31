@@ -32,7 +32,7 @@ A local daemon and a browser extension that let an agent work in the Chrome or F
     </td>
     <td width="50%" valign="top">
       <img src="https://oh-my-webbridge.github.io/media/setup.gif" alt="The setup page finds the daemon, takes the six-digit pairing code and ends on prompt examples.">
-      <p>First run: the setup page finds the daemon and takes the code from <code>omw pair</code>.</p>
+      <p>Manual pairing with the six-digit code from <code>omw pair --code</code>.</p>
     </td>
   </tr>
   <tr>
@@ -61,8 +61,9 @@ A local daemon and a browser extension that let an agent work in the Chrome or F
 
    The script verifies the download against `SHA256SUMS`, starts the daemon and installs the agent skill. Archives for every platform are on [Releases](https://github.com/oh-my-webbridge/oh-my-webbridge/releases/latest).
 
-2. Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/gfhmonnkmdapbocacedanaplhgkofebi) or [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/oh-my-webbridge/). The setup page shows the `omw start` and `omw pair` steps.
-3. Give your agent a browser task. Without the install script, install the agent skill with `omw install-skill ~/.agents/skills`.
+2. Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/gfhmonnkmdapbocacedanaplhgkofebi) or [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/oh-my-webbridge/).
+3. Run `omw setup` in a terminal. Confirm the request there only if the verification code matches the one in the extension. For manual pairing, run `omw pair --code` and enter the six digits on the setup page.
+4. Run `omw doctor` to check the connection, then give your agent a browser task.
 
 [Getting started](https://oh-my-webbridge.github.io/en/getting-started/) covers each step and building from source. Scripts can use `omw call` or the [JavaScript SDK](https://oh-my-webbridge.github.io/en/reference/sdk/).
 

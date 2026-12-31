@@ -61,10 +61,10 @@ Firefox ESR, Developer Edition, Nightly and unbranded builds install the unsigne
 
 Installing the extension opens the setup page (`app.html`), which lists the setup steps:
 
-1. **Start the daemon**: `omw start`, or `omw service install` to start at login. The step completes when the page reaches the daemon.
-2. **Pair this browser**: run `omw pair`. It prints a six-digit code that is valid for 5 minutes and 5 attempts. Type it into the pairing code field.
-3. **Allow scripts**: grants the optional `userScripts` permission.
-4. **Try it with an agent**: `omw install-skill ~/.agents/skills`, then ask the agent something.
+1. Run `omw start`, or `omw service install` to start at login.
+2. Run `omw pair --no-open` and open the printed link in Firefox. Confirm in the terminal only if the verification codes match. For [manual pairing](./reference/cli.mdx#pair), run `omw pair --code` and type the six digits in Firefox.
+3. Choose **Allow scripts** to grant the optional `userScripts` permission.
+4. Run `omw setup --skills` to refresh skills for detected clients, then ask the agent to summarize the active tab.
 
 - **Access to all websites** is the `<all_urls>` host permission, requested at installation. You can turn it off under Permissions in `about:addons`. Without it, page actions, `screenshot`, `cookies`, `network` with `cmd: "start"` and `emulate` with `data` return `restricted_tab` and presets stop filtering requests. A `navigate` to a URL that answers 204 No Content or 205 Reset Content then waits until the command deadline. Turning the permission back on restores filtering. Pages that Firefox protects from extensions, such as `about:` pages and addons.mozilla.org, return `restricted_tab` with the permission on. A page action that meets a navigation of the tab returns `outcome_unknown`, and `wait` keeps checking on the new page.
 - **User scripts** is the optional `userScripts` permission. Choose **Allow scripts** in step 3, or under **Settings**, then **Pages**, and confirm the Firefox prompt. Firefox accepts the request only from a user action, so these buttons are the only place to grant it. Until it is granted, `evaluate` and `wait` with `expression` return `unsupported`.

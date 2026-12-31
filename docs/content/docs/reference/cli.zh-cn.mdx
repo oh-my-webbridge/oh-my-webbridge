@@ -14,10 +14,11 @@ description: omw daemon 与命令行客户端的命令。
 | ----------------------- | -------------------------------------------------- |
 | `omw serve`             | 在前景运行 daemon。                                |
 | `omw start`             | 启动背景 daemon；daemon 已在运行时也可以安全运行。 |
+| `omw setup`             | 启动 daemon、同步 Agent 技能并配对浏览器。         |
 | `omw stop`              | 停止 daemon，并保持标签页打开。                    |
 | `omw status`            | 输出 daemon 状态，以及每个浏览器一行的状态。       |
 | `omw doctor`            | 与 `status` 相同，另外输出配置文件路径。           |
-| `omw pair`              | 输出浏览器扩展程序的配对码。                       |
+| `omw pair`              | 确认浏览器的配对请求，或输出手动配对码。           |
 | `omw connection`        | 输出 token、密钥指纹与连接的加密状态。             |
 | `omw call`              | 对会话发送一个动作。                               |
 | `omw profiles`          | 列出已配对的个人资料、设置别名或确认会话绑定。     |
@@ -92,23 +93,31 @@ update: auto; latest 0.3.2, checked 2026-11-29T17:00:00+09:00
 
 `status` 是需要验证的请求。没有运行中的 daemon 时，它以状态码 1 结束，并输出连接错误。
 
+## setup [#setup]
+
+```sh
+omw setup [--non-interactive] [--skills] [--no-open]
+```
+
+`omw setup` 会在需要时启动 daemon，并为侦测到的客户端安装或更新技能。若目前没有浏览器个人资料连接，命令会接着运行 [pair](#pair)。若已有个人资料连接，请直接运行 `omw pair` 来配对其他个人资料。
+
+- `--skills` 只同步技能。daemon 停止时也能使用。
+- `--non-interactive` 启动 daemon 并同步技能，回报浏览器是否已连接后结束。
+- `--no-open` 在终端等待配对，由你选择要打开的浏览器。
+
 ## pair [#pair]
 
 ```sh
-omw pair
+omw pair [--no-open] [--code]
 ```
 
-向 daemon 要求配对码，并以两组各三位数的格式输出：
+启动 daemon 后，在交互式终端运行 `omw pair`。命令会用默认浏览器打开本机链接。若要自行选择浏览器，请加上 `--no-open`，再用要配对的个人资料打开终端输出的链接。也可以在扩展程序的初始设置页按**请求配对**。
 
-```text
-Enter this code in the oh-my-webbridge extension:
+比对扩展程序的验证码和终端中标有 `SAS` 的验证码。两者相同时，若只有一笔请求，按 Enter 即可确认。若有多笔请求，请输入验证码相符的请求编号。输入 `n` 可拒绝列出的请求。终端另列的手动配对码用于在扩展程序中输入。
 
-    482 913
+加上 `--code` 或重新导向标准输入时，命令会采用手动配对。请在初始设置页输入终端显示的六位数配对码。配对码只能使用一次，有效期为 5 分钟，最多可尝试 5 次。
 
-It works once and expires in 5 minutes.
-```
-
-配对码的有效期为 5 分钟，可尝试 5 次。命令每 500 ms 轮询一次 daemon，在扩展程序兑换配对码时，输出 `Paired with Chrome.` 或 `Paired with Firefox.`。配对码过期时，命令以状态码 1 结束。没有运行中的 daemon 时，它会输出提示，要求运行 `omw start`。
+两种模式都会等待扩展程序完成配对，成功后输出 `Paired with Chrome.` 或 `Paired with Firefox.`。再次运行命令会取代上一次的配对要求。配对要求过期或遭取代时，原命令会以状态码 1 结束。
 
 ## connection [#connection]
 
@@ -148,7 +157,7 @@ chrome extension key: a41c 0e9b 77d2 5f08 c3a6 19e4 b2d7 6f31
 chrome: encrypted (omw.v2), extension key a41c 0e9b 77d2 5f08 c3a6 19e4 b2d7 6f31
 ```
 
-token 是以十六进制表示的 32 个随机字节，与 `config.json` 保存的值相同。它授权除了 `GET /ping` 与 `POST /pair` 之外的每个请求，包括 CDP 连接，也是加密扩展程序连接密钥的 salt。请把它当作机密：不要贴到 issue、日志或网页中。
+token 是以十六进制表示的 32 个随机字节，与 `config.json` 保存的值相同。它用来授权命令与 CDP 连接，也是扩展程序加密连接密钥的 salt。扩展程序取得 token 前即可[寻找 daemon 并开始配对](../architecture.mdx#local-trust-model)。请勿将 token 贴到 issue、日志或网页中。
 
 `channel` 描述加密的扩展程序连接。`daemon_key` 是 daemon 密钥的指纹，`extension_keys` 依浏览器列出已配对扩展程序所登记密钥的指纹。daemon 运行时，`connections` 列出已连接的浏览器：`omw.v2` 为加密连接，`omw.v1` 则是加密功能推出前、daemon 以 token 接受的扩展程序版本。请将这些指纹与扩展程序中**设置**、**连接**下的指纹比对。交握细节请见[加密的扩展程序连接](../architecture.mdx#encrypted-extension-connection)。
 
@@ -297,9 +306,12 @@ omw filters update [--file PATH]
 
 ```sh
 omw install-skill DIRECTORY
+omw install-skill --auto [--quiet]
 omw install-skill --refresh [DIRECTORY]
 omw skill
 ```
+
+`--auto` 会在 `~/.agents/skills` 和侦测到的客户端目录安装或更新技能，支持 Claude Code、Cursor、Windsurf、Antigravity、OpenCode 和 Pi。多个目录指向同一份技能时，只会更新一次。加上 `--quiet` 可略过各客户端的输出。
 
 `install-skill` 会将指南和脱机参考文档安装到 `DIRECTORY/oh-my-webbridge/`，并将 `DIRECTORY` 记录在配置目录的 `skills.json` 中。使用 `omw install-skill --refresh DIRECTORY` 可更新单一目录；省略 `DIRECTORY` 则刷新所有已记录的目录。新版本 daemon 启动时也会自动刷新 `skills.json` 中的目录。同一目录的多个更新会通过锁文件 `DIRECTORY/.oh-my-webbridge.lock` 依序进行。
 
