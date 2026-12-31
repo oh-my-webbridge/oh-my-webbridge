@@ -32,9 +32,9 @@ After pairing, the extension sends command results to the daemon at `127.0.0.1:1
 
 When you choose **Send to OMW**, you review the page, link, image address or selected text and choose the receiving task. By default the extension removes query strings and fragments from the addresses it shares. It sends selected text as written. The extension keeps inbox items in browser session storage. They expire after 30 minutes.
 
-The extension requests public release metadata from `api.github.com` about once a day. GitHub receives ordinary connection information, such as your IP address. The request omits cookies, credentials, installed versions, daemon tokens and browser activity. You can turn off **Automatically check for releases** in the extension settings.
+The extension requests public release metadata from `oh-my-webbridge.github.io` about once a day. GitHub Pages receives ordinary connection information, such as your IP address. The request omits cookies, credentials, installed versions, daemon tokens and browser activity. You can turn off **Automatically check for releases** in the extension settings.
 
-The daemon requests the public release list from `api.github.com` 30 seconds after it starts and every six hours after that. It downloads release archives from `github.com` when it installs an update. The request carries the daemon version in its `User-Agent` and no token, browser data or settings. `OMW_UPDATE=off`, or `"update": "off"` in `config.json`, stops these requests. See [Updates](./reference/cli.mdx#update).
+The daemon requests the public release list from `oh-my-webbridge.github.io` 30 seconds after it starts and every six hours after that. It downloads release archives from `github.com` when it installs an update. The request carries the daemon version in its `User-Agent` and no token, browser data or settings. `OMW_UPDATE=off`, or `"update": "off"` in `config.json`, stops these requests. See [Updates](./reference/cli.mdx#update).
 
 ## Data on disk
 

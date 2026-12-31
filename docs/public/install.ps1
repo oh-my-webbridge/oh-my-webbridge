@@ -1,4 +1,4 @@
-# Installs the oh-my-webbridge daemon (omw.exe) on Windows from a GitHub release.
+# Installs the oh-my-webbridge daemon (omw.exe) on Windows using release metadata from GitHub Pages.
 #
 #   irm https://oh-my-webbridge.github.io/install.ps1 | iex
 #   & ([scriptblock]::Create((irm https://oh-my-webbridge.github.io/install.ps1))) -Service
@@ -23,6 +23,8 @@ function Install-OhMyWebbridge {
   $ErrorActionPreference = "Stop"
   $ProgressPreference = "SilentlyContinue"
   $repo = "oh-my-webbridge/oh-my-webbridge"
+  $pages = if ($env:OMW_PAGES_URL) { $env:OMW_PAGES_URL.TrimEnd("/") } else { "https://oh-my-webbridge.github.io" }
+  $downloadBase = if ($env:OMW_DOWNLOAD_URL) { $env:OMW_DOWNLOAD_URL.TrimEnd("/") } else { "https://github.com/$repo/releases/download" }
 
   function Step([string]$Message) { Write-Host "==> $Message" }
   function Ok([string]$Message) { Write-Host "ok  $Message" -ForegroundColor Green }
@@ -71,19 +73,33 @@ Options:
   $work = Join-Path ([IO.Path]::GetTempPath()) ("omw-install-" + [Guid]::NewGuid().ToString("N"))
   New-Item -ItemType Directory -Path $work | Out-Null
   try {
+    function Assert-SafeReleaseUrl([string]$Url) {
+      if ($Url -notmatch '^https://' -and $Url -notmatch '^http://(?:127\.0\.0\.1|localhost)(?::\d+)?/') {
+        throw "refusing non-HTTPS URL: $Url"
+      }
+    }
+
     function Get-ReleaseFile([string]$Name) {
       $target = Join-Path $work $Name
       if ($From -and (Test-Path -LiteralPath $From -PathType Container)) {
         Copy-Item -LiteralPath (Join-Path $From $Name) -Destination $target
         return $target
       }
-      $base = if ($From) { $From.TrimEnd("/") } else { "https://github.com/$repo/releases/download/v$resolved" }
+      $base = if ($From) {
+        $From.TrimEnd("/")
+      } elseif ($Name -eq "SHA256SUMS") {
+        "$pages/releases/v$resolved"
+      } else {
+        "$downloadBase/v$resolved"
+      }
+      $url = "$base/$Name"
+      if (-not $From) { Assert-SafeReleaseUrl $url }
       for ($attempt = 1; ; $attempt++) {
         try {
-          Invoke-WebRequest -Uri "$base/$Name" -OutFile $target -UseBasicParsing -TimeoutSec 120
+          Invoke-WebRequest -Uri $url -OutFile $target -UseBasicParsing -TimeoutSec 120
           return $target
         } catch {
-          if ($attempt -ge 3) { throw "download failed: $base/$Name ($($_.Exception.Message))" }
+          if ($attempt -ge 3) { throw "download failed: $url ($($_.Exception.Message))" }
           Start-Sleep -Seconds (2 * $attempt)
         }
       }
@@ -93,8 +109,14 @@ Options:
     $resolved = if ($Version) { $Version.TrimStart("v") } else { "" }
     if (-not $resolved -and -not $From) {
       Step "finding the latest release"
-      $latest = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -UseBasicParsing -Headers @{ "User-Agent" = "oh-my-webbridge-installer" }
-      $resolved = $latest.tag_name.TrimStart("v")
+      $latestUrl = "$pages/releases/latest.json"
+      Assert-SafeReleaseUrl $latestUrl
+      $latest = Invoke-RestMethod -Uri $latestUrl -UseBasicParsing -Headers @{ "User-Agent" = "oh-my-webbridge-installer" }
+      if ($latest.PSObject.Properties["version"] -and $latest.version) {
+        $resolved = "$($latest.version)".TrimStart("v")
+      } else {
+        $resolved = "$($latest.tag_name)".TrimStart("v")
+      }
     }
     $sums = $null
     if (-not $resolved) {

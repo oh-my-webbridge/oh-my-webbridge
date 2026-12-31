@@ -104,7 +104,7 @@ pnpm --filter @oh-my-webbridge/docs dev
 
 The dev server listens on port 3884. Pages are MDX in `docs/content/docs`. `docs/content/docs/meta.json` lists them in sidebar order, and a new page has to be added there. Every path starts with a language segment, for example `/en/sessions/`; the site root sends a reader to the first browser language. `pnpm --filter @oh-my-webbridge/docs build` produces a static export for GitHub Pages. The build reads the Git history of each page for its contributors and page history, so it needs a full clone.
 
-The demo videos and screenshots live on the orphan `assets` branch, which the Pages workflow checks out into `docs/public/media`. `pnpm run media` records them into `dist/media` with Chrome for Testing; `pnpm run media --language zh-TW` records the scenes that show extension text in another interface language.
+The demo videos and screenshots live on the orphan `assets` branch, which the Pages workflow syncs directly to `/media` without rebuilding the Next.js site. Install scripts and release metadata (`/releases/latest.json`, `/releases/index.json`, and `/releases/v*/SHA256SUMS`) also deploy on independent fast lanes. `pnpm run media` records them into `dist/media` with Chrome for Testing; `pnpm run media --language zh-TW` records the scenes that show extension text in another interface language.
 
 ## Translations
 

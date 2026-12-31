@@ -248,7 +248,7 @@ omw update --check
 omw update --daemon
 ```
 
-The daemon looks for releases on GitHub 30 seconds after it starts, unless it checked in the last six hours, and then every six hours. What it does with a newer release depends on the update mode:
+The daemon looks for releases on GitHub Pages 30 seconds after it starts, unless it checked in the last six hours, and then every six hours. What it does with a newer release depends on the update mode:
 
 | Mode             | Release without breaking changes             | Release with breaking changes |
 | ---------------- | -------------------------------------------- | ----------------------------- |
@@ -258,7 +258,7 @@ The daemon looks for releases on GitHub 30 seconds after it starts, unless it ch
 
 `OMW_UPDATE` sets the mode and takes precedence over `"update"` in `config.json`. A release counts as breaking when its notes list breaking changes; the reminder covers every release newer than the running one, so a breaking release followed by a fix still needs `omw update`.
 
-An automatic update downloads the archive of the platform (`.tar.gz`, or `.zip` on Windows), checks it against the release's `SHA256SUMS` and the digest GitHub reports, runs the new binary to confirm its version and replaces the running one in the same directory. The daemon restarts once no command is in flight: the launchd job or systemd unit of `omw service install` starts it again, and otherwise the daemon starts the new binary itself, as `omw start` does. A binary in a package manager directory (Homebrew, Nix, Scoop, Snap) or a directory the user cannot write is left alone; the reminder then shows the reason.
+An automatic update downloads the archive of the platform (`.tar.gz`, or `.zip` on Windows), checks it against the release's `SHA256SUMS` and the digest in the release index, runs the new binary to confirm its version and replaces the running one in the same directory. The daemon restarts once no command is in flight: the launchd job or systemd unit of `omw service install` starts it again, and otherwise the daemon starts the new binary itself, as `omw start` does. A binary in a package manager directory (Homebrew, Nix, Scoop, Snap) or a directory the user cannot write is left alone; the reminder then shows the reason.
 
 Every command except `serve` prints the reminder on stderr before its own output, so stdout stays machine-readable:
 
@@ -278,7 +278,7 @@ A release with security fixes repeats its first line three times, in every mode 
     Install it now: omw update
 ```
 
-`omw update` installs the newest release, including one with breaking changes, then asks a running daemon to restart and waits up to 20 seconds for it to report the new version. `omw update --check` prints the newest release and installs nothing. `omw update --daemon` sends `POST /update` to wake a running daemon immediately (sending `SIGHUP` on Unix also wakes the check loop) and restarts it when idle if an update is installed. `OMW_UPDATE_URL` replaces the release list with a mirror in the format of the GitHub releases API.
+`omw update` installs the newest release, including one with breaking changes, then asks a running daemon to restart and waits up to 20 seconds for it to report the new version. `omw update --check` prints the newest release and installs nothing. `omw update --daemon` sends `POST /update` to wake a running daemon immediately (sending `SIGHUP` on Unix also wakes the check loop) and restarts it when idle if an update is installed. `OMW_UPDATE_URL` replaces the release list with a mirror in the release index or GitHub releases API format.
 
 The browser extensions update through the Chrome Web Store and Firefox Add-ons. Releases without breaking changes keep the wire protocol, so an updated daemon works with the installed extension.
 

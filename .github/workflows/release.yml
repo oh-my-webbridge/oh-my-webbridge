@@ -41,6 +41,40 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/publish-release.mjs
+  pages:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: gh-pages-deploy
+      cancel-in-progress: false
+    environment:
+      name: docs
+      url: https://oh-my-webbridge.github.io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.package.outputs.artifact }}
+          path: dist/release/
+      - uses: ./.github/actions/publish-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          deploy-key: ${{ secrets.PAGES_DEPLOY_KEY }}
+          message: "releases: publish ${{ github.ref_name }}"
+          coauthor: "Alice39s <180387319+Alice39s@users.noreply.github.com>"
+          sync: |
+            node scripts/pages-releases.mjs \
+              --tag "$GITHUB_REF_NAME" \
+              --release-dir dist/release \
+              --out "$PAGES_DIR/releases"
   stores:
     needs: [publish]
     permissions:

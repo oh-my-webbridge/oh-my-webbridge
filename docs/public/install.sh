@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs the oh-my-webbridge daemon (omw) from a GitHub release.
+# Installs the oh-my-webbridge daemon (omw) using release metadata from GitHub Pages.
 #
 #   curl -fsSL https://oh-my-webbridge.github.io/install.sh | bash
 #   curl -fsSL https://oh-my-webbridge.github.io/install.sh | bash -s -- --service
@@ -10,6 +10,10 @@
 set -euo pipefail
 
 REPO="oh-my-webbridge/oh-my-webbridge"
+PAGES_URL="${OMW_PAGES_URL:-https://oh-my-webbridge.github.io}"
+PAGES_URL="${PAGES_URL%/}"
+DOWNLOAD_URL="${OMW_DOWNLOAD_URL:-https://github.com/$REPO/releases/download}"
+DOWNLOAD_URL="${DOWNLOAD_URL%/}"
 VERSION="${OMW_VERSION:-}"
 INSTALL_DIR="${OMW_INSTALL_DIR:-}"
 FROM="${OMW_INSTALL_FROM:-}"
@@ -152,25 +156,42 @@ if [ "$WSL" = 1 ]; then ok "platform: $TARGET/$ARCH (from WSL)"; else ok "platfo
 
 # ---- release ---------------------------------------------------------------
 
+curl_fetch() {
+  local url="$1"
+  shift
+  case "$url" in
+    http://127.0.0.1:* | http://localhost:*)
+      curl -fsSL --retry 3 --connect-timeout 15 "$@" "$url"
+      ;;
+    *)
+      curl -fsSL --proto '=https' --retry 3 --connect-timeout 15 "$@" "$url"
+      ;;
+  esac
+}
+
 if [ -z "$VERSION" ] && [ -z "$FROM" ]; then
   step "finding the latest release"
-  latest="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest")" ||
-    die "cannot reach github.com"
-  VERSION="${latest##*/v}"
+  latest_json="$(curl_fetch "$PAGES_URL/releases/latest.json")" ||
+    die "cannot reach $PAGES_URL"
+  VERSION="$(printf '%s\n' "$latest_json" | sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' | head -n 1)"
+  [ -n "$VERSION" ] || VERSION="$(printf '%s\n' "$latest_json" | sed -n 's/^[[:space:]]*"tag_name"[[:space:]]*:[[:space:]]*"v\([0-9][0-9.]*\)".*/\1/p' | head -n 1)"
+  [ -n "$VERSION" ] || die "cannot parse latest release from $PAGES_URL/releases/latest.json"
 fi
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/omw-install.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
-# fetch copies one release file into $WORK. GitHub downloads stay on HTTPS;
-# a --from URL is used as given.
+# fetch copies one release file into $WORK. Release metadata and SHA256SUMS
+# come from GitHub Pages; release archives download over HTTPS, and --from
+# overrides both.
 fetch() {
   if [ -n "$FROM" ] && [ -d "$FROM" ]; then
     cp "$FROM/$1" "$WORK/$1" || die "$FROM/$1 is missing"
   elif [ -n "$FROM" ]; then
-    curl -fsSL --retry 3 --connect-timeout 15 -o "$WORK/$1" "$FROM/$1" || die "download failed: $FROM/$1"
+    curl -fsSL --retry 3 --connect-timeout 15 -o "$WORK/$1" "${FROM%/}/$1" || die "download failed: ${FROM%/}/$1"
+  elif [ "$1" = "SHA256SUMS" ]; then
+    curl_fetch "$PAGES_URL/releases/v$VERSION/$1" -o "$WORK/$1" || die "download failed: $1 of release $VERSION"
   else
-    curl -fsSL --proto '=https' --retry 3 --connect-timeout 15 -o "$WORK/$1" \
-      "https://github.com/$REPO/releases/download/v$VERSION/$1" || die "download failed: $1 of release $VERSION"
+    curl_fetch "$DOWNLOAD_URL/v$VERSION/$1" -o "$WORK/$1" || die "download failed: $1 of release $VERSION"
   fi
 }
 if [ -z "$VERSION" ]; then

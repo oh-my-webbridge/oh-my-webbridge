@@ -21,27 +21,27 @@ A local daemon and a browser extension that let an agent work in the Chrome or F
 > omw is in developer preview and iterating rapidly. **THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/oh-my-webbridge/oh-my-webbridge/assets/activity-form.gif" alt="An agent plays The Password Game in a borrowed tab. Its pointer and a focus frame mark the password field, the password appears one character at a time, and the toolbar icon turns amber while the agent has control." width="720">
+  <img src="https://oh-my-webbridge.github.io/media/activity-form.gif" alt="An agent plays The Password Game in a borrowed tab. Its pointer and a focus frame mark the password field, the password appears one character at a time, and the toolbar icon turns amber while the agent has control." width="720">
 </p>
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="https://raw.githubusercontent.com/oh-my-webbridge/oh-my-webbridge/assets/activity-read.gif" alt="An agent scrolls through a long article in a background tab while the focus frame marks each section it reads.">
+      <img src="https://oh-my-webbridge.github.io/media/activity-read.gif" alt="An agent scrolls through a long article in a background tab while the focus frame marks each section it reads.">
       <p>An agent reads a long article. The focus frame marks each section it scrolls to.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="https://raw.githubusercontent.com/oh-my-webbridge/oh-my-webbridge/assets/setup.gif" alt="The setup page finds the daemon, takes the six-digit pairing code and ends on prompt examples.">
+      <img src="https://oh-my-webbridge.github.io/media/setup.gif" alt="The setup page finds the daemon, takes the six-digit pairing code and ends on prompt examples.">
       <p>First run: the setup page finds the daemon and takes the code from <code>omw pair</code>.</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="https://raw.githubusercontent.com/oh-my-webbridge/oh-my-webbridge/assets/popup.png" alt="The extension popup over The Password Game names the session that controls the tab.">
+      <img src="https://oh-my-webbridge.github.io/media/popup.png" alt="The extension popup over The Password Game names the session that controls the tab.">
       <p>The popup names the session that controls the active tab.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="https://raw.githubusercontent.com/oh-my-webbridge/oh-my-webbridge/assets/presets.png" alt="A news page in a task tab with its ads and trackers blocked.">
+      <img src="https://oh-my-webbridge.github.io/media/presets.png" alt="A news page in a task tab with its ads and trackers blocked.">
       <p>Task tabs block ads and trackers with the built-in <code>anti-ad</code> preset.</p>
     </td>
   </tr>

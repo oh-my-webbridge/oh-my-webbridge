@@ -250,7 +250,7 @@ omw update --check
 omw update --daemon
 ```
 
-daemon 啓動 30 秒後會到 GitHub 查詢發行版本（過去六小時內已查詢過則略過），之後每六小時查詢一次。遇到較新的發行版本時，處理方式取決於更新模式：
+daemon 啓動 30 秒後會到 GitHub Pages 查詢發行版本（過去六小時內已查詢過則略過），之後每六小時查詢一次。遇到較新的發行版本時，處理方式取決於更新模式：
 
 | 模式           | 沒有破壞性變更的發行版本       | 含破壞性變更的發行版本 |
 | -------------- | ------------------------------ | ---------------------- |
@@ -260,7 +260,7 @@ daemon 啓動 30 秒後會到 GitHub 查詢發行版本（過去六小時內已�
 
 `OMW_UPDATE` 設定模式，並優先於 `config.json` 中的 `"update"`。發行説明列出破壞性變更的發行版本即視為含破壞性變更；提醒涵蓋所有比執行中版本更新的發行版本，所以含破壞性變更的版本之後即使還有修正版，仍需要執行 `omw update`。
 
-自動更新會下載適用於該平台的封存檔（`.tar.gz`，Windows 為 `.zip`），以該發行版本的 `SHA256SUMS` 與 GitHub 回報的摘要核對，執行新的執行檔確認版本，再取代同一目錄中執行中的執行檔。沒有指令在處理中時，daemon 會重新啓動：`omw service install` 的 launchd 工作或 systemd 單元會再次啓動它，否則 daemon 會像 `omw start` 一樣自行啓動新的執行檔。位於套件管理工具目錄（Homebrew、Nix、Scoop、Snap）或使用者無法寫入之目錄的執行檔不會被更動，提醒中會顯示原因。
+自動更新會下載適用於該平台的封存檔（`.tar.gz`，Windows 為 `.zip`），以該發行版本的 `SHA256SUMS` 與發行索引中的摘要核對，執行新的執行檔確認版本，再取代同一目錄中執行中的執行檔。沒有指令在處理中時，daemon 會重新啓動：`omw service install` 的 launchd 工作或 systemd 單元會再次啓動它，否則 daemon 會像 `omw start` 一樣自行啓動新的執行檔。位於套件管理工具目錄（Homebrew、Nix、Scoop、Snap）或使用者無法寫入之目錄的執行檔不會被更動，提醒中會顯示原因。
 
 除了 `serve`，每個指令都會在自己的輸出之前把提醒印到 stderr，所以 stdout 仍可供程式解析：
 
@@ -280,7 +280,7 @@ daemon 啓動 30 秒後會到 GitHub 查詢發行版本（過去六小時內已�
     Install it now: omw update
 ```
 
-`omw update` 會安裝最新的發行版本（包括含破壞性變更的版本），然後要求執行中的 daemon 重新啓動，並最多等待 20 秒讓它回報新版本。`omw update --check` 只印出最新的發行版本，不安裝任何東西。`omw update --daemon` 透過 `POST /update` 立即喚醒執行中的 daemon 執行更新檢查（在 Unix 上送出 `SIGHUP` 也能立即喚醒檢查迴圈），並在安裝完成且沒有在途指令後自動重新啓動。`OMW_UPDATE_URL` 可把發行版本清單換成格式與 GitHub releases API 相同的鏡像。
+`omw update` 會安裝最新的發行版本（包括含破壞性變更的版本），然後要求執行中的 daemon 重新啓動，並最多等待 20 秒讓它回報新版本。`omw update --check` 只印出最新的發行版本，不安裝任何東西。`omw update --daemon` 透過 `POST /update` 立即喚醒執行中的 daemon 執行更新檢查（在 Unix 上送出 `SIGHUP` 也能立即喚醒檢查迴圈），並在安裝完成且沒有在途指令後自動重新啓動。`OMW_UPDATE_URL` 可把發行版本清單換成與發行索引或 GitHub releases API 格式相同的鏡像。
 
 瀏覽器擴充功能透過 Chrome Web Store 與 Firefox Add-ons 更新。沒有破壞性變更的發行版本保留相同的通訊協定，所以更新後的 daemon 可與已安裝的擴充功能搭配使用。
 

@@ -17,7 +17,7 @@ import (
 )
 
 // DefaultURL lists the published releases of the project, newest first.
-const DefaultURL = "https://api.github.com/repos/oh-my-webbridge/oh-my-webbridge/releases"
+const DefaultURL = "https://oh-my-webbridge.github.io/releases/index.json"
 
 // The release list is read in pages of pageSize releases until a page
 // reaches the running release, so the flags of every newer release are
@@ -72,6 +72,10 @@ func Fetch(ctx context.Context, client *http.Client, url, current string) ([]Rel
 	if err != nil {
 		return nil, fmt.Errorf("release list: %w", err)
 	}
+	if strings.HasSuffix(base.Path, ".json") {
+		releases, _, _, err := fetchPage(ctx, client, base.String(), current)
+		return releases, err
+	}
 	var releases []Release
 	for page := 1; page <= maxPages; page++ {
 		query := base.Query()
@@ -98,7 +102,11 @@ func fetchPage(ctx context.Context, client *http.Client, url, current string) (r
 	if err != nil {
 		return nil, false, 0, err
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
+	if strings.HasSuffix(req.URL.Path, ".json") {
+		req.Header.Set("Accept", "application/json")
+	} else {
+		req.Header.Set("Accept", "application/vnd.github+json")
+	}
 	req.Header.Set("User-Agent", userAgentProduct+"/"+current)
 	res, err := client.Do(req)
 	if err != nil {

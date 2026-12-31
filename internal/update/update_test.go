@@ -311,3 +311,38 @@ func TestNotifyAndOffModesInstallNothing(t *testing.T) {
 	off := Daemon{Mode: Off}
 	off.Run(context.Background())
 }
+
+func TestFetchStaticIndexJSON(t *testing.T) {
+	var requests int
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	mux.HandleFunc("/releases/index.json", func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.URL.RawQuery != "" {
+			t.Errorf("unexpected query on static index: %q", r.URL.RawQuery)
+		}
+		if got := r.Header.Get("Accept"); got != "application/json" {
+			t.Errorf("Accept header = %q, want application/json", got)
+		}
+		items := make([]map[string]any, 105)
+		for i := range items {
+			items[i] = map[string]any{
+				"tag_name": fmt.Sprintf("v1.0.%d", 104-i),
+				"body":     "",
+				"html_url": fmt.Sprintf("https://example.test/v1.0.%d", 104-i),
+				"assets":   []any{},
+			}
+		}
+		_ = json.NewEncoder(w).Encode(items)
+	})
+
+	releases, err := Fetch(context.Background(), srv.Client(), srv.URL+"/releases/index.json", "0.9.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requests != 1 || len(releases) != 105 {
+		t.Fatalf("requests=%d releases=%d, want 1 and 105", requests, len(releases))
+	}
+}

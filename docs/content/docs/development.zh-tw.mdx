@@ -104,7 +104,7 @@ pnpm --filter @oh-my-webbridge/docs dev
 
 開發伺服器監聽連接埠 3884。頁面是 `docs/content/docs` 中的 MDX。`docs/content/docs/meta.json` 依側邊欄順序列出頁面，新頁面必須加到該檔案。每個路徑都以語言段開頭，例如 `/zh-tw/sessions/`；網站根目錄會依瀏覽器的第一個語言把讀者帶到對應的文件。`pnpm --filter @oh-my-webbridge/docs build` 產生供 GitHub Pages 使用的靜態匯出。建置時會讀取每個頁面的 Git 歷史，列出貢獻者與頁面歷史，因此需要完整的 clone。
 
-示範影片與螢幕截圖放在孤立分支 `assets`，Pages 工作流程會把它 checkout 到 `docs/public/media`。`pnpm run media` 用 Chrome for Testing 把它們錄到 `dist/media`；`pnpm run media --language zh-TW` 以其他介面語言錄製含有擴充功能文字的場景。
+示範影片與螢幕截圖放在孤立分支 `assets`，Pages 工作流程會直接將它同步到 `/media`，不需重建 Next.js 網站。安裝指令碼與發行中繼資料（`/releases/latest.json`、`/releases/index.json` 與 `/releases/v*/SHA256SUMS`）也各自透過獨立快速通道部署。`pnpm run media` 用 Chrome for Testing 把它們錄到 `dist/media`；`pnpm run media --language zh-TW` 以其他介面語言錄製含有擴充功能文字的場景。
 
 ## 翻譯 [#translations]
 
