@@ -334,5 +334,22 @@
   "doctorMatch": "一致",
   "triageQueueHeading": "待分揀佇列",
   "triageReviewsHeading": "目前審核明細",
-  "triageShortcuts": "快捷鍵"
+  "triageShortcuts": "快捷鍵",
+  "setupAgentPromptTitle": "Agent 引導提示詞",
+  "setupDaemonStateOffline": "暫未偵測到 127.0.0.1:17373。請安裝或啓動本機守護程式，或複製下方提示詞讓 Agent 自動檢查並安裝。",
+  "setupDaemonPrompt": "檢查本機 oh-my-webbridge 狀態：先執行 omw status；若未安裝或未啓動，完成安裝並執行 omw setup --skills，確保 127.0.0.1:17373 守護程式正常運作。",
+  "setupPairStateWaiting": "/ping 尚未偵測到進行中的 Pair v1 工作階段。請在終端機執行 omw pair，或讓 Agent 發起配對。",
+  "setupPairPromptWaiting": "請在終端機執行 omw pair 為 {browser} 發起 Pair v1 加密配對，等待擴充功能自動發現並提交金鑰，或提供顯示的 6 位數配對碼。",
+  "setupPairStateDiscovered": "已在 127.0.0.1:17373 發現 Pair v1 工作階段（剩餘 {seconds}s）。點擊上方「發起 Pair v1 加密配對」後在終端機核對核對碼。",
+  "setupPairPromptDiscovered": "127.0.0.1:17373 上已有活躍的 Pair v1 工作階段（剩餘 {seconds}s）。我已在擴充功能端點擊發起配對，請留意終端機 6 位核對碼並確認，完成後可用 omw connection 核驗通道。",
+  "setupPairStateProposal": "已提交綁定目前擴充功能 Origin 的 X25519 金鑰，正在等待終端機批准相符的核對碼 {sas}。",
+  "setupPairPromptProposal": "請在等待中的 omw pair 終端機核對並批准核對碼 {sas}，或執行 omw pairing status 與 omw connection 確認連線。",
+  "setupPairStateRejected": "配對被守護程式拒絕（{reason}）。請核對版本相容性或是否有其他瀏覽器設定檔佔用連線。",
+  "setupPairPromptRejected": "瀏覽器擴充功能向 127.0.0.1:17373 配對失敗（{reason}）。請執行 omw doctor 與 omw status 排查版本與已佔用設定檔，再重新執行 omw pair。",
+  "setupScriptsStatePending": "Firefox 需要明確授權 userScripts 權限後，Agent 才能執行 evaluate 與腳本注入。",
+  "setupScriptsPrompt": "授權允許腳本後，請執行 omw capabilities --browser firefox evaluate 驗證權限並檢查目前使用中的分頁。",
+  "setupTryStateNoSkills": "瀏覽器已成功配對，但 GET /skills 尚未發現已同步的本機 Agent Skill 目錄。",
+  "setupTryPromptNoSkills": "我的 {browser} 擴充功能已與 oh-my-webbridge 完成配對，但本機尚未同步 Agent Skills。請執行 omw setup --skills 自動偵測並寫入用户端目錄，並用 omw status 驗證就緒。",
+  "setupTryStateReady": "守護程式 v{daemon} 已透過 {suite} 建立加密通道，共 {count} 處用户端目錄就緒。",
+  "setupTryPromptReady": "請使用 oh-my-webbridge 技能（{browserFlag}）先執行 omw status 確認連線健康，列出目前開啓的分頁，並總結我正在瀏覽的頁面。"
 }

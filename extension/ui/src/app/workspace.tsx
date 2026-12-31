@@ -4,6 +4,7 @@ import { Copy, FolderOpen, Save, Trash2 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { ReviewBar, ReviewResult, ReviewSheet, reviewSpring } from "@/components/review-sheet";
 import { ReviewChoice } from "@/components/review-choice";
+import { SiteIcon } from "@/components/site-icon";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
@@ -57,7 +58,7 @@ function Review({ review, approved }: { review: WorkspaceReview; approved?: numb
                 <li
                   key={ordinal}
                   className={cn(
-                    "rounded-lg transition-colors duration-150",
+                    "transition-colors duration-150",
                     related === page.url && "bg-(--omw-primary-tint)",
                   )}
                 >
@@ -84,6 +85,7 @@ function Review({ review, approved }: { review: WorkspaceReview; approved?: numb
                     <span className="min-w-4 text-muted-foreground tabular-nums">
                       {ordinal + 1}
                     </span>
+                    <SiteIcon className="mt-0.5" url={page.url} />
                     <span className="min-w-0 flex-1 space-y-1">
                       <bdi>{page.title}</bdi>
                       {review.repeated.includes(ordinal) && (

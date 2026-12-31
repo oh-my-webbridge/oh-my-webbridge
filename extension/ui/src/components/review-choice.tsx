@@ -8,7 +8,7 @@ export function ReviewChoice({ className, ...props }: ComponentProps<"input">) {
       <input
         {...props}
         type="checkbox"
-        className="peer size-4 cursor-pointer appearance-none rounded-[5px] border border-muted-foreground bg-card transition-colors checked:border-primary checked:bg-primary disabled:cursor-default forced-colors:appearance-auto"
+        className="peer size-4 cursor-pointer appearance-none rounded-[3px] border border-muted-foreground bg-background transition-colors checked:border-primary checked:bg-primary disabled:cursor-default forced-colors:appearance-auto"
       />
       <Check
         aria-hidden

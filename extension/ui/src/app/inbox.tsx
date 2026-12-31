@@ -14,6 +14,7 @@ import {
 import { motion, useReducedMotion } from "motion/react";
 import { ReviewBar, ReviewSheet, reviewSpring } from "@/components/review-sheet";
 import { ReviewChoice } from "@/components/review-choice";
+import { SiteIcon } from "@/components/site-icon";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { useConnection, useControls, useStored } from "@/lib/extension";
@@ -97,7 +98,8 @@ function Review({ draft, submit }: { draft: Handoff; submit: Submit }) {
                     )
                   }
                 />
-                <span className="block break-words whitespace-pre-wrap text-sm font-medium">
+                <span className="flex items-center gap-2 text-sm font-medium">
+                  <SiteIcon url={item.url ?? base.source} />
                   <bdi>{item.text ?? item.title}</bdi>
                 </span>
                 <span className="text-xs text-muted-foreground">
@@ -140,7 +142,7 @@ function Review({ draft, submit }: { draft: Handoff; submit: Submit }) {
           {t("sendTask")}
         </span>
         <select
-          className="h-9 w-full max-w-full rounded-lg border border-input bg-card px-3 text-sm font-normal focus-visible:outline-ring @sm:w-56"
+          className="h-9 w-full max-w-full rounded-[3px] border border-input bg-background px-3 text-sm font-normal focus-visible:outline-ring @sm:w-56"
           id="inbox-destination"
           value={session}
           onChange={(event) => setSession(event.target.value)}
@@ -225,8 +227,9 @@ function Picker({ submit }: { submit: Submit }) {
         <>
           <div className="max-h-64 divide-y overflow-y-auto">
             {options.map((tab) => (
-              <label key={tab.id} className="block py-2">
+              <label key={tab.id} className="flex items-start gap-2.5 py-2">
                 <input
+                  className="mt-1"
                   type="checkbox"
                   data-inbox-tab={tab.id}
                   checked={tabs.includes(tab.id!)}
@@ -238,12 +241,15 @@ function Picker({ submit }: { submit: Submit }) {
                         : tabs.filter((id) => id !== tab.id),
                     )
                   }
-                />{" "}
-                <span className="ms-2 text-sm font-medium">
-                  <bdi>{tab.title}</bdi>
-                </span>
-                <span className="block break-all text-xs text-muted-foreground" dir="ltr">
-                  {tab.url}
+                />
+                <SiteIcon className="mt-0.5" favIconUrl={tab.favIconUrl} url={tab.url} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">
+                    <bdi>{tab.title}</bdi>
+                  </span>
+                  <span className="block break-all text-xs text-muted-foreground" dir="ltr">
+                    {tab.url}
+                  </span>
                 </span>
               </label>
             ))}

@@ -42,7 +42,7 @@ export function MigrationPanel() {
             <bdi>{review.destination}</bdi>
           </dd>
         </div>
-        <div className="col-span-full flex flex-wrap items-start gap-x-5 gap-y-2 rounded-lg bg-accent px-3 py-3">
+        <div className="col-span-full flex flex-wrap items-start gap-x-5 gap-y-2 border border-border bg-(--omw-rail) px-3 py-3">
           <dt className="flex items-center gap-2 text-muted-foreground">
             <Folder aria-hidden className="size-4" />
             {t(review.side === "source" ? "compareFrom" : "compareTo")}

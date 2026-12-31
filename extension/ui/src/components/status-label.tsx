@@ -8,7 +8,7 @@ export type Tone = "success" | "live" | "muted" | "danger";
 
 const dot: Record<Tone, string> = {
   success: "bg-success",
-  live: "bg-live shadow-[0_0_0_3px] shadow-live/24",
+  live: "bg-live ring-2 ring-live/24",
   muted: "bg-muted-foreground/56",
   danger: "bg-destructive",
 };

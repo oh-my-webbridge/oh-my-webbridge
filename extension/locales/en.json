@@ -334,5 +334,22 @@
   "doctorMatch": "Compatible",
   "triageQueueHeading": "Triage queue",
   "triageReviewsHeading": "Active reviews",
-  "triageShortcuts": "Shortcuts"
+  "triageShortcuts": "Shortcuts",
+  "setupAgentPromptTitle": "Agent prompt",
+  "setupDaemonStateOffline": "127.0.0.1:17373 is not reachable yet. Install omw or start the local daemon, or let your agent run setup.",
+  "setupDaemonPrompt": "Check if oh-my-webbridge is installed with omw status. If missing or stopped, install oh-my-webbridge and run omw setup --skills so the local bridge listens on 127.0.0.1:17373.",
+  "setupPairStateWaiting": "No active Pair v1 session detected on /ping yet. Run omw pair or ask your agent to start pairing.",
+  "setupPairPromptWaiting": "Run omw pair in the terminal to start a Pair v1 session for {browser}, wait for this extension to propose keys, or share the 6-digit pairing code.",
+  "setupPairStateDiscovered": "Local Pair v1 session detected on 127.0.0.1:17373 ({seconds}s left). Click Start Pair v1 pairing, then confirm the SAS code.",
+  "setupPairPromptDiscovered": "A Pair v1 session is active on 127.0.0.1:17373 ({seconds}s remaining). I will click Start Pair v1 pairing in the extension; watch for the 6-digit SAS confirmation or verify with omw connection.",
+  "setupPairStateProposal": "Extension proposal submitted with origin-bound X25519 keys. Waiting for matching SAS code {sas} approval in terminal.",
+  "setupPairPromptProposal": "Confirm my pending Pair v1 request in the omw pair terminal with matching SAS code {sas}, or check omw pairing status and omw connection.",
+  "setupPairStateRejected": "Pairing was rejected by the daemon ({reason}). Check release versions or another connected browser profile.",
+  "setupPairPromptRejected": "Extension pairing against 127.0.0.1:17373 failed ({reason}). Run omw doctor and omw status to inspect active profiles and versions, then re-run omw pair.",
+  "setupScriptsStatePending": "Firefox requires explicit userScripts permission before agents can run evaluate or scriptlet actions.",
+  "setupScriptsPrompt": "Verify Firefox extension permissions via omw capabilities --browser firefox evaluate and confirm page inspection works once userScripts is granted.",
+  "setupTryStateNoSkills": "Browser paired and ready, but no local agent skill directories were reported by GET /skills yet.",
+  "setupTryPromptNoSkills": "My {browser} extension is paired with oh-my-webbridge, but no skill directories are synced yet. Run omw setup --skills to install skills for my AI clients, then verify with omw status.",
+  "setupTryStateReady": "Daemon v{daemon} paired via {suite}. {count} agent client directory(ies) synced and ready.",
+  "setupTryPromptReady": "Use the oh-my-webbridge skill ({browserFlag}) to check omw status, list open tabs, and summarize my currently active page."
 }

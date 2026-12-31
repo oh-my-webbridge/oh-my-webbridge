@@ -28,7 +28,7 @@ export function LanguageMenu({ className }: { className?: string }): React.React
       <MenuTrigger
         aria-label={`${t("language")}: ${name(choice)}`}
         className={cn(
-          "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-start text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+          "flex h-9 w-full items-center gap-2.5 rounded-[3px] px-2.5 text-start text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
           className,
         )}
       >

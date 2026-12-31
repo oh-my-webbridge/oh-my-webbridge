@@ -1,10 +1,9 @@
-import { ArrowUpRightIcon, RefreshCwIcon, TerminalIcon } from "lucide-react";
+import { ArrowUpRightIcon, RefreshCwIcon } from "lucide-react";
 import type * as React from "react";
 import { BrandMark } from "@/components/brand-mark";
 import { LanguageMenu } from "@/components/language-menu";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
-import { toastManager } from "@/components/ui/toast";
 import { version } from "@/lib/extension";
 import { useI18n } from "@/lib/i18n";
 
@@ -59,7 +58,7 @@ export function RailPage({
       <header className="omw-chrome-glass sticky top-0 z-20 border-b border-border">
         <div className="mx-auto flex h-11 max-w-[820px] items-center justify-between gap-3 px-4 sm:px-5">
           <div className="flex min-w-0 items-center gap-2 text-[13px]">
-            <BrandMark className="size-5 shrink-0 rounded-[4px]" />
+            <BrandMark className="size-5 shrink-0 rounded-[2px]" />
             <span className="truncate font-semibold">{t("extensionName")}</span>
             <span className="text-muted-foreground">/</span>
             <span className="font-mono text-xs text-muted-foreground tabular-nums">v{version}</span>
@@ -88,21 +87,10 @@ export function RailPage({
                 {t("navSettings")}
               </Button>
             )}
-            <Button
-              onClick={() => {
-                void navigator.clipboard?.writeText("omw doctor").catch(() => {});
-                toastManager.add({ title: t("doctorCopiedCmd"), type: "success" });
-              }}
-              size="xs"
-              variant="outline"
-            >
-              <TerminalIcon aria-hidden />
-              {t("doctorCopyCmd")}
-            </Button>
             <LanguageMenu className="w-auto max-md:[&>span]:sr-only" />
             <a
               aria-label={t("documentation")}
-              className="inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-(--omw-fill) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex size-7 items-center justify-center rounded-[3px] text-muted-foreground transition-colors hover:bg-(--omw-fill) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               href={docs}
               rel="noreferrer"
               target="_blank"

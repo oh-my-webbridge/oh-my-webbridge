@@ -57,7 +57,7 @@ export function ReviewSheet({ id, title, subtitle, children }: Sheet) {
       aria-labelledby={heading}
       id={id}
       data-review=""
-      className="@container min-w-0 rounded-[14px] border bg-card text-sm text-card-foreground wrap-anywhere"
+      className="@container min-w-0 border border-border bg-background text-sm text-card-foreground wrap-anywhere"
     >
       <header className="mx-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b py-4 @lg:mx-6">
         <div className="flex min-w-0 flex-[1_1_16rem] gap-3">
@@ -103,7 +103,7 @@ export function ReviewSheet({ id, title, subtitle, children }: Sheet) {
           </motion.span>
         )}
       </header>
-      <div className="flex min-w-0 flex-col gap-4 px-5 py-4 @lg:px-6 [&_input]:accent-primary [&_input[type=checkbox]]:size-4 [&_input[type=radio]]:size-4 [&_input:focus-visible]:outline-2 [&_input:focus-visible]:outline-offset-2 [&_input:focus-visible]:outline-ring [&_label:has(input)]:cursor-pointer [&_button]:h-auto [&_button]:min-h-9 [&_button]:max-w-full [&_button]:whitespace-normal [&_button]:py-2 [&_button]:transition-[scale,opacity,box-shadow] [&_button]:duration-150 [&_button]:ease-[cubic-bezier(0.23,1,0.32,1)] motion-safe:[&_button:active:enabled:not(:focus-visible)]:scale-[.97] [&_[role=alert]]:text-destructive-foreground">
+      <div className="flex min-w-0 flex-col gap-4 px-5 py-4 @lg:px-6 [&_input]:accent-primary [&_input[type=checkbox]]:size-4 [&_input[type=radio]]:size-4 [&_input:focus-visible]:outline-2 [&_input:focus-visible]:outline-offset-2 [&_input:focus-visible]:outline-ring [&_label:has(input)]:cursor-pointer [&_button]:h-auto [&_button]:min-h-9 [&_button]:max-w-full [&_button]:whitespace-normal [&_button]:py-2 [&_button]:transition-[scale,opacity] [&_button]:duration-150 [&_button]:ease-[cubic-bezier(0.23,1,0.32,1)] motion-safe:[&_button:active:enabled:not(:focus-visible)]:scale-[.97] [&_[role=alert]]:text-destructive-foreground">
         {children}
       </div>
     </motion.section>

@@ -21,7 +21,7 @@ export function PromptExamples(): React.ReactElement {
         const prompt = t(`example_${name}_prompt`);
         return (
           <TabsPanel key={name} value={name}>
-            <div className="flex items-start gap-2 rounded-lg border bg-card py-2.5 ps-3.5 pe-1.5">
+            <div className="flex items-start gap-2 border border-border bg-(--omw-rail) py-2.5 ps-3.5 pe-1.5">
               <p className="min-w-0 flex-1 pt-0.5 text-sm leading-5">{prompt}</p>
               <CopyButton label={t("copyPrompt")} value={prompt} />
             </div>

@@ -179,11 +179,11 @@ export function FileReview() {
                         <div
                           key={c.candidateId}
                           className={cn(
-                            "rounded-lg transition-colors duration-150",
+                            "transition-colors duration-150",
                             selected === c && "bg-(--omw-primary-tint)",
                           )}
                         >
-                          <label className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 rounded-lg px-3 py-2 hover:bg-accent/70">
+                          <label className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 px-3 py-2 hover:bg-accent/70">
                             <input
                               className="row-span-2 mt-0.5"
                               type="radio"
