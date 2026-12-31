@@ -1133,12 +1133,15 @@ test(
       await promisify(execFile)(resolve("dist/omw"), ["install-skill", skillDir], {
         env: { ...process.env, OMW_HOME: home },
       });
-      const installed = await readFile(registry);
-      await writeFile(registry, "{");
-      await refresh.click();
-      await page.getByText(await message("skillsRefreshFailed")).waitFor({ timeout: 5000 });
-      assert.equal(await page.getByText(await message("skillsRefreshed")).count(), 0);
-      assert.equal((await fetch("http://127.0.0.1:17373/skills", { headers })).ok, false);
+      const installed = await readFile(registry, "utf8");
+      for (const damaged of ["{", `${installed}[]`]) {
+        await writeFile(registry, damaged);
+        await refresh.click();
+        await page.getByText(await message("skillsRefreshFailed")).waitFor({ timeout: 5000 });
+        assert.equal(await page.getByText(await message("skillsRefreshed")).count(), 0);
+        assert.equal((await fetch("http://127.0.0.1:17373/skills", { headers })).ok, false);
+        assert.equal(await readFile(registry, "utf8"), damaged);
+      }
       await writeFile(registry, installed);
       await refresh.click();
       await page.getByText(skillDir, { exact: true }).waitFor({ timeout: 5000 });

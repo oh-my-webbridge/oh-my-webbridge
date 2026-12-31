@@ -1,7 +1,7 @@
 import type { Review } from "@ext/bookmarks.ts";
 import type { MessageKey } from "@ext/i18n.ts";
 import type { Handoff } from "@ext/inbox.ts";
-import type { FileReviewState } from "@ext/local-bookmarks.ts";
+import type { FileReviewView } from "@ext/local-bookmarks.ts";
 import type { MigrationView } from "@ext/migration.ts";
 import type { TabReview } from "@ext/task-tabs.ts";
 import type { WatchReview } from "@ext/watch.ts";
@@ -73,24 +73,38 @@ export type PendingQueueItem = {
   expires: number;
 };
 
-type ReviewState = MigrationView & {
-  bookmarkReview?: Review;
-  fileReview?: FileReviewState;
-  fileApproved?: string;
-  fileSelected?: string;
-  tabReview?: TabReview;
-  approvedTabs?: string;
-  watchReview?: WatchReview;
-  watchApproved?: string;
-  workspaceReview?: WorkspaceReview;
-  workspaceSelection?: { id: string };
-  handoff?: Handoff;
-};
+// Between decisions the task scans the directories or prepares the selected preview.
+export function fileReviewStatus(view: FileReviewView) {
+  const file = view.fileReview;
+  if (!file) return { pending: false };
+  const grant = view.fileGrant?.id === file.id ? view.fileGrant : undefined;
+  const choices = file.report?.items.flatMap((row) => row.candidates) ?? [];
+  const selected = choices.find((item) => item.candidateId === view.fileSelected);
+  const preview = selected?.candidateId === file.choice ? selected : undefined;
+  const pending =
+    !grant ||
+    (!selected && choices.length > 0) ||
+    (!!preview && view.fileApproved !== preview.candidateId);
+  return { grant, selected, preview, pending };
+}
+
+type ReviewState = MigrationView &
+  FileReviewView & {
+    bookmarkReview?: Review;
+    tabReview?: TabReview;
+    approvedTabs?: string;
+    watchReview?: WatchReview;
+    watchApproved?: string;
+    workspaceReview?: WorkspaceReview;
+    workspaceSelection?: { id: string };
+    handoff?: Handoff;
+  };
 const pendingKeys: (keyof ReviewState)[] = [
   "bookmarkReview",
   "migrationReview",
   "migrationApproved",
   "fileReview",
+  "fileGrant",
   "fileApproved",
   "fileSelected",
   "tabReview",
@@ -132,11 +146,7 @@ async function readPending(): Promise<PendingQueueItem[]> {
       migrationApproved.useMatches !== migration.useMatches)
   )
     add("migration", "compareAccess", migration, migration.folder);
-  if (
-    file &&
-    (!file.choice || file.choice !== data.fileSelected || file.choice !== data.fileApproved)
-  )
-    add("file", "localFiles", file);
+  if (file && fileReviewStatus(data).pending) add("file", "localFiles", file);
   if (tabs && tabs.id !== data.approvedTabs) add("tabs", "taskTabControls", tabs);
   if (watch && watch.id !== data.watchApproved)
     add("watch", "watchAccess", watch, watch.session, watch.validUntil);

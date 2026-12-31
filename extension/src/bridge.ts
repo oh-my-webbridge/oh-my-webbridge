@@ -229,9 +229,13 @@ function publish(state: ConnectionState, versions?: PeerVersions, since = Date.n
 // A closed connection is offline when nothing answers on the daemon address.
 // A daemon that answers refused the handshake, unless the connection had
 // worked: then the daemon restarted and the next attempt reconnects.
-async function closed(opened: boolean): Promise<void> {
+async function closed(opened: boolean, revision: number): Promise<void> {
   const running = await daemonRunning();
+  if (socket || revision !== settingsRevision) return;
   publish(running ? (opened ? "connecting" : "rejected") : "offline");
+}
+function abortJobs(reason: string): void {
+  for (const job of jobs.values()) job.abort.abort(reason);
 }
 function enqueue(request: Request, connection: WebSocket, execute: Bridge["execute"]): void {
   const name = request.command.session;
@@ -351,7 +355,7 @@ function schedule(): void {
 async function connect(): Promise<void> {
   if (!bridge) fail("internal", "bridge is not started");
   const { hello, execute, heartbeat: keepAlive, disconnected } = bridge;
-  if (connecting || (socket && socket.readyState !== WebSocket.CLOSED)) return;
+  if (connecting || socket) return;
   const revision = settingsRevision;
   connecting = true;
   try {
@@ -472,6 +476,8 @@ async function connect(): Promise<void> {
         });
     };
     const receive = (text: string): void => {
+      // A frame can finish decoding after a pause or a change of pairing.
+      if (socket !== connection || connection.readyState !== WebSocket.OPEN) return;
       try {
         const message = JSON.parse(text) as
           | Request
@@ -603,7 +609,7 @@ async function connect(): Promise<void> {
           encrypted: false,
           error: event.reason.slice("handshake failed: ".length),
         };
-      for (const job of jobs.values()) job.abort.abort("the daemon connection closed");
+      abortJobs("the daemon connection closed");
       void disconnected?.().catch((error: Error) =>
         console.error("release connection state", error.message),
       );
@@ -625,7 +631,7 @@ async function connect(): Promise<void> {
         }
         if (mismatch) publish("rejected", mismatch);
         else
-          void closed(opened).catch((error: Error) =>
+          void closed(opened, revision).catch((error: Error) =>
             console.error("classify closed connection", error.message),
           );
         schedule();
@@ -680,6 +686,8 @@ export function startBridge(options: Bridge): void {
     if (!changes.token && !changes.paused && !keyChanged) return;
     settingsRevision++;
     clearTimeout(retry);
+    // Stop queued and in-flight work before the socket's close handshake.
+    abortJobs("connection settings changed");
     if (socket) socket.close(1000, "settings changed");
     void connect();
   });

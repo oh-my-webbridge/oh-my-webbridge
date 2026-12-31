@@ -52,7 +52,7 @@ test(
       return res.json();
     };
     const state = async () => (await daemon.get("/pairing")).json();
-    const verify = async (browser, sid, evaluate) => {
+    const verify = async (browser, sid, evaluate, retrySave = false) => {
       const candidate = await until(async () => {
         const current = await state();
         if (current.sid !== sid || current.state !== "proposed") return false;
@@ -66,7 +66,24 @@ test(
         () => evaluate(`document.body.innerText.includes(${JSON.stringify(candidate.sas)})`),
         browser + " matching verification code",
       );
-      await post("/pairing/approve", { sid, proposal_id: candidate.id });
+      const decision = { sid, proposal_id: candidate.id };
+      if (retrySave) {
+        const unavailable = join(dir, "unavailable");
+        await rename(home, unavailable);
+        try {
+          await post("/pairing/approve", decision);
+          await page.getByText(format(language, "pairSaveFailed")).waitFor({ timeout: 5000 });
+          assert.equal(await page.getByText(format(language, "pairDiscoverBody")).count(), 0);
+          const pending = await state();
+          assert.equal(pending.state, "approved");
+          assert.equal(pending.proposals[0].id, candidate.id);
+        } finally {
+          await rename(unavailable, home);
+        }
+        await button("pairRetrySave").click({ timeout: 5000 });
+      } else {
+        await post("/pairing/approve", decision);
+      }
       await until(async () => (await state()).state === "paired", browser + " signed claim");
       await until(
         async () =>
@@ -113,7 +130,7 @@ test(
     const retry = await state();
     assert.equal(retry.proposals.length, 1);
     await button("pairV1UseAuto").click();
-    await verify("chrome", again.sid, (expr) => page.evaluate(expr));
+    await verify("chrome", again.sid, (expr) => page.evaluate(expr), true);
     await page.getByText(format(language, "setupDone")).waitFor();
 
     const firefox = await startFirefox({ dir });
@@ -1788,7 +1805,10 @@ test(
           JSON.stringify(batch),
         );
         await approve();
-        await ui.evaluate(`(()=>{
+        // Register on the Chrome worker that applies the updates. Delivery to
+        // a background settings tab can lag behind the whole batch.
+        const observe = browser === "chrome" ? worker : ui;
+        await observe.evaluate(`(()=>{
  const changed=${api}.tabs.onUpdated;
  const pause=(id,fields)=>{
    if(id!==${group[0]} || !fields.mutedInfo?.muted)return;
@@ -2311,10 +2331,7 @@ test(
           const search = join(root, "archive-" + browser);
           const name = "手册 100% #1 %2F.pdf";
           await mkdir(source);
-          for (const version of ["A", "B"]) {
-            await mkdir(join(search, version), { recursive: true });
-            await writeFile(join(search, version, name), version);
-          }
+          await mkdir(search);
           const fragment = "#page=7&part=one%2Ftwo%20%23x";
           const old = pathToFileURL(join(source, name)).href + fragment;
           const encoded = pathToFileURL(source).href + "%2F" + encodeURIComponent(name);
@@ -2334,12 +2351,20 @@ test(
           const prepare = { cmd: "prepare", folderId };
           await reject(prepare, "needs_permission");
           await ui.toggle("localFiles", true);
+          const filePending = (expected) =>
+            until(
+              async () =>
+                (await ui.evaluate("!!document.querySelector('[data-queue-kind=file]')")) ===
+                expected,
+              browser + " file decision pending: " + expected,
+            );
           let captureHeading = browser === "chrome";
-          const inspect = async () => {
+          const inspect = async (candidateCount = 2) => {
             const { inspectionId } = await read(prepare);
             const req = { cmd: "inspect", inspectionId };
             await reject(req, "approval_required");
             await ui.visible("#file-source");
+            await filePending(true);
             if (captureHeading) {
               await ui.page
                 .locator("#file-review h2")
@@ -2355,7 +2380,10 @@ test(
             );
             await ui.click("#file-grant");
             await ui.visible("#file-ready");
+            await filePending(false);
             const report = await read(req);
+            await ui.visible("#file-review:not(:has(#file-ready))");
+            await filePending(candidateCount > 0);
             assert.equal(JSON.stringify(report).includes("file:"), false);
             assert.equal(JSON.stringify(report).includes(root), false);
             assert.equal(report.partial, false);
@@ -2364,7 +2392,7 @@ test(
             assert.deepEqual(report.items[1].candidates, []);
             const item = report.items[0];
             assert.equal(item.status, "missing");
-            assert.equal(item.candidates.length, 2);
+            assert.equal(item.candidates.length, candidateCount);
             return { inspectionId, item };
           };
           const choose = async () => {
@@ -2378,14 +2406,23 @@ test(
             await reject({ ...ids, cmd: "preview" }, "approval_required");
             await ui.click("#file-choice-" + ids.candidateId);
             await ui.visible("#file-chosen");
+            await filePending(false);
             assert.deepEqual(await read({ cmd: "selection", inspectionId }), ids);
             await read({ ...ids, cmd: "preview" });
+            await filePending(true);
             const apply = { ...ids, cmd: "apply" };
             await reject(apply, "approval_required");
             await ui.click("#file-approve");
             await ui.visible("#file-approved");
+            await filePending(false);
             return apply;
           };
+          await inspect(0);
+          await ui.click("#file-cancel");
+          for (const version of ["A", "B"]) {
+            await mkdir(join(search, version));
+            await writeFile(join(search, version, name), version);
+          }
           const first = await choose();
           await writeFile(join(source, name), "restored");
           await reject(first, "stale_preview");

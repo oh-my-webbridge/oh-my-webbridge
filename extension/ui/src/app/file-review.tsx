@@ -1,21 +1,15 @@
 import { useEffect, useState } from "react";
-import type { FileReviewState } from "@ext/local-bookmarks.ts";
+import type { FileReviewView } from "@ext/local-bookmarks.ts";
 import { FileSearch, FileText, FolderInput, FolderOpen, Link2 } from "lucide-react";
 import { ReviewBar, ReviewResult, ReviewSheet } from "@/components/review-sheet";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useStored } from "@/lib/extension";
+import { fileReviewStatus, useStored } from "@/lib/extension";
 import { useI18n } from "@/lib/i18n";
 
-type State = {
-  fileReview?: FileReviewState;
-  fileGrant?: { id: string; source: string; search: string };
-  fileApproved?: string;
-  fileSelected?: string;
-};
 type Backup = { fileBackup?: { before: { url: string }; after: string; at: number } };
-const keys: (keyof State)[] = ["fileReview", "fileGrant", "fileApproved", "fileSelected"];
+const keys: (keyof FileReviewView)[] = ["fileReview", "fileGrant", "fileApproved", "fileSelected"];
 
 function CandidateAddress({ url }: { url: string }) {
   const folder = new URL("../", url).href;
@@ -29,7 +23,7 @@ function CandidateAddress({ url }: { url: string }) {
 }
 export function FileReview() {
   const { t, language } = useI18n();
-  const view = useStored(() => chrome.storage.session.get<State>(keys), keys, "session");
+  const view = useStored(() => chrome.storage.session.get<FileReviewView>(keys), keys, "session");
   const backup = useStored(
     () => chrome.storage.local.get<Backup>("fileBackup"),
     ["fileBackup"],
@@ -43,13 +37,8 @@ export function FileReview() {
     return () => clearTimeout(timer);
   }, [review]);
   if (!backup && !review) return null;
-  const selected = review?.report?.items
-    .flatMap((row) => row.candidates)
-    .find((c) => c.candidateId === view?.fileSelected);
-  const preview =
-    selected && selected.candidateId === review?.choice && expired !== review?.id
-      ? selected
-      : undefined;
+  const { grant, selected, preview: choice } = fileReviewStatus(view ?? {});
+  const preview = expired === review?.id ? undefined : choice;
   return (
     <div className="space-y-3">
       {backup && (
@@ -84,7 +73,7 @@ export function FileReview() {
             <p role="alert">{t("workspaceExpired")}</p>
           ) : (
             <>
-              {!view.fileGrant ? (
+              {!grant ? (
                 <form
                   className="space-y-2"
                   onSubmit={(e) => {
@@ -136,14 +125,14 @@ export function FileReview() {
                       {t("fileSource")}
                     </dt>
                     <dd dir="ltr" className="select-all font-mono text-xs">
-                      {view.fileGrant.source}
+                      {grant.source}
                     </dd>
                     <dt className="flex items-center gap-2 text-muted-foreground">
                       <FolderInput aria-hidden className="size-4" />
                       {t("fileSearch")}
                     </dt>
                     <dd dir="ltr" className="select-all font-mono text-xs">
-                      {view.fileGrant.search}
+                      {grant.search}
                     </dd>
                   </dl>
                   {!review.report && (

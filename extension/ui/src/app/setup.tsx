@@ -228,6 +228,9 @@ function PairV1Flow({
         timer = setTimeout(() => void poll(), 700);
       } else if (res.state === "paired") {
         finishPairing();
+      } else if (res.state === "retryable") {
+        setError("pairSaveFailed");
+        setManual(true);
       } else {
         setError(res.state === "rejected" ? "pairEnded" : "pairFailed");
         setProposal(undefined);
@@ -241,6 +244,14 @@ function PairV1Flow({
   }, [proposal, manual]);
 
   if (proposal && !manual) {
+    if (error === "pairSaveFailed") {
+      return (
+        <p className="flex items-center gap-2 text-sm" role="status">
+          <Spinner className="size-4 text-muted-foreground" />
+          {t("pairSaving")}
+        </p>
+      );
+    }
     return (
       <div className="space-y-3">
         <div className="divide-y divide-border border border-border bg-(--omw-rail)">
@@ -277,11 +288,14 @@ function PairV1Flow({
     );
   }
 
+  const canResume = !!proposal && proposal.sid === discovery?.sid;
+  const message = error === "pairSaveFailed" && !canResume ? "pairEnded" : error;
+  const retrySave = message === "pairSaveFailed";
   return (
     <div className="space-y-3">
-      {error && (
+      {message && (
         <p className="text-destructive text-sm" role="alert">
-          {t(error)}
+          {t(message)}
         </p>
       )}
       {discovery && (
@@ -292,22 +306,23 @@ function PairV1Flow({
               {discovery.expires_in_seconds}s
             </span>
           </div>
-          <p className="mt-1 text-muted-foreground">{t("pairDiscoverBody")}</p>
+          {!canResume && <p className="mt-1 text-muted-foreground">{t("pairDiscoverBody")}</p>}
           <div className="mt-3">
             <Button
               className="h-auto min-h-8 max-w-full whitespace-normal sm:min-h-7"
               disabled={busy || auto}
               onClick={() => {
-                setError(undefined);
                 setManual(false);
-                if (proposal?.sid === discovery.sid) return;
+                if (canResume) return;
+                setError(undefined);
+                setProposal(undefined);
                 setBusy(true);
                 void initiateProposal(discovery);
               }}
               size="sm"
             >
               <KeyRoundIcon aria-hidden />
-              {t(proposal?.sid === discovery.sid ? "pairV1UseAuto" : "pairV1Start")}
+              {t(retrySave ? "pairRetrySave" : canResume ? "pairV1UseAuto" : "pairV1Start")}
             </Button>
           </div>
         </div>
@@ -318,7 +333,7 @@ function PairV1Flow({
       {rejectedReason && <p className="text-destructive text-sm">{rejectedReason}</p>}
       {discovery ? (
         <AgentPromptBox
-          prompt={t("setupPairPromptDiscovered")}
+          prompt={t(retrySave ? "setupPairPromptRetry" : "setupPairPromptDiscovered")}
           statusNote={t("setupPairStateDiscovered")}
         />
       ) : (

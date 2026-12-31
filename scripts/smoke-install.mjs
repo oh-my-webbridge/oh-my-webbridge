@@ -71,6 +71,22 @@ try {
   );
 
   if (windows) {
+    for (const shell of ["powershell.exe", "pwsh"]) {
+      await exec(
+        shell,
+        [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "tests/install-skill.test.ps1",
+          "-Root",
+          join(dir, `skills-${shell}`),
+        ],
+        { env, timeout: 120000 },
+      );
+      console.log(`install.ps1 preserved shared skills in ${shell}`);
+    }
     const psDir = join(dir, "ps-bin");
     const exe = join(psDir, "omw.exe");
     binaries.push(exe);

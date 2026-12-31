@@ -229,12 +229,43 @@ Options:
       return [IO.Path]::GetFullPath($item.FullName).TrimEnd('\', '/')
     }
 
-    function Remove-LegacyCodexSkill([string]$CodexSkills, [string]$CanonicalSkill) {
+    function Remove-LegacyCodexSkill([string]$CodexSkills, [string]$CanonicalSkill, [string[]]$ClientDirs) {
       $codexSkill = Join-Path $CodexSkills "oh-my-webbridge"
       $item = Get-Item -LiteralPath $codexSkill -Force -ErrorAction SilentlyContinue
       if ($null -eq $item) { return $false }
       $canonical = Get-Item -LiteralPath $CanonicalSkill -Force
       if (-not $canonical.PSIsContainer -or ($canonical.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+      # Resolve linked profiles and skills folders, keeping the final link
+      # distinct from other clients' direct links to the same installation.
+      function Resolve-SkillLocation([string]$Path) {
+        for ($hop = 0; $hop -lt 64; $hop++) {
+          $link = $null
+          for ($dir = [IO.Directory]::GetParent($Path); $dir; $dir = $dir.Parent) {
+            if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { $link = $dir }
+          }
+          if (-not $link) { return $Path }
+          $target = Resolve-SkillTarget $link.FullName
+          if (-not $target -or $target -eq $link.FullName) { return $null }
+          $Path = $target + $Path.Substring($link.FullName.Length)
+        }
+        return $null
+      }
+      $protected = Resolve-SkillLocation $item.FullName
+      if (-not $protected) { return $false }
+      foreach ($client in $ClientDirs) {
+        $installed = Get-Item -LiteralPath (Join-Path $client "oh-my-webbridge") -Force -ErrorAction SilentlyContinue
+        if (-not $installed) { continue }
+        $path = $installed.FullName
+        $seen = @{}
+        while ($path) {
+          $path = Resolve-SkillLocation $path
+          if (-not $path -or $path -eq $protected -or $seen.ContainsKey($path)) { return $false }
+          $seen[$path] = $true
+          $target = Resolve-SkillTarget $path
+          if ($target -eq $path) { break }
+          $path = $target
+        }
+      }
       $lockFile = Join-Path $CodexSkills ".oh-my-webbridge.lock"
       if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
         if ((Resolve-SkillTarget $codexSkill) -ne $canonical.FullName) { return $false }
@@ -246,13 +277,20 @@ Options:
       if (-not $item.PSIsContainer) { return $false }
       $guidePath = Join-Path $codexSkill "SKILL.md"
       $hasGuide = (Test-Path -LiteralPath $guidePath -PathType Leaf) -and (Select-String -LiteralPath $guidePath -SimpleMatch -Pattern "oh-my-webbridge" -Quiet)
-      $prefixLen = $codexSkill.TrimEnd('\', '/').Length + 1
-      $extra = @(Get-ChildItem -LiteralPath $codexSkill -Recurse -Force -ErrorAction Stop | Where-Object {
+      # The caller can supply an 8.3 path or a dot segment. Measure the
+      # prefix in the same form as the children's FullName property.
+      $prefixLen = $item.FullName.TrimEnd('\', '/').Length + 1
+      $extra = @(Get-ChildItem -LiteralPath $item.FullName -Recurse -Force -ErrorAction Stop | Where-Object {
           $rel = $_.FullName.Substring($prefixLen) -replace '\\', '/'
           if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $true }
           $shipped = Join-Path $CanonicalSkill $rel
-          if ($_.PSIsContainer) { return -not (Test-Path -LiteralPath $shipped -PathType Container) }
-          if ($rel -match '^references/.*\.mdx$') { return -not (Test-Path -LiteralPath $shipped -PathType Leaf) }
+          if ($_.PSIsContainer) {
+            return $rel -notmatch '^references(/|$)' -or -not (Test-Path -LiteralPath $shipped -PathType Container)
+          }
+          if ($rel -match '^references/.*\.mdx$') {
+            if (-not (Test-Path -LiteralPath $shipped -PathType Leaf)) { return $true }
+            return (Get-FileHash -LiteralPath $_.FullName).Hash -ne (Get-FileHash -LiteralPath $shipped).Hash
+          }
           $rel -ne "SKILL.md" -and $_.Name -notin @(".DS_Store", "Thumbs.db")
         })
       if ($hasGuide -and $extra.Count -eq 0) {
@@ -302,20 +340,37 @@ Options:
       }
       if ($canonicalOk) {
         $pruned = $false
-        $codexHomes = @((Join-Path $HOME ".codex"))
-        if ($env:CODEX_HOME) { $codexHomes += $env:CODEX_HOME }
-        foreach ($codexHome in $codexHomes) {
-          $codexSkills = Join-Path $codexHome "skills"
+        $kept = $false
+        $clients = @(
+          $canonicalDir,
+          (Join-Path $claudeDir "skills"),
+          (Join-Path $HOME ".cursor\skills"),
+          (Join-Path $HOME ".codeium\windsurf\skills"),
+          (Join-Path $HOME ".gemini\config\skills"),
+          (Join-Path $HOME ".config\opencode\skills"),
+          (Join-Path $HOME ".pi\agent\skills")
+        )
+        $codexDirs = @((Join-Path $HOME ".codex\skills"))
+        if ($env:CODEX_HOME) { $codexDirs += (Join-Path $env:CODEX_HOME "skills") }
+        foreach ($codexSkills in $codexDirs) {
           $codexSkill = Join-Path $codexSkills "oh-my-webbridge"
           if (Get-Item -LiteralPath $codexSkill -Force -ErrorAction SilentlyContinue) {
             $resolvedSkills = Resolve-SkillTarget $codexSkills
             $resolvedCanonical = Resolve-SkillTarget $canonicalDir
             if (-not ($resolvedSkills -and $resolvedCanonical -and $resolvedSkills.Equals($resolvedCanonical, [StringComparison]::OrdinalIgnoreCase))) {
-              if (Remove-LegacyCodexSkill $codexSkills (Join-Path $canonicalDir "oh-my-webbridge")) { $pruned = $true }
+              $others = $clients + @($codexDirs | Where-Object { $_ -ne $codexSkills })
+              if (Remove-LegacyCodexSkill $codexSkills (Join-Path $canonicalDir "oh-my-webbridge") $others) {
+                $pruned = $true
+              } else {
+                $kept = $true
+              }
             }
           }
         }
-        if ($pruned) { Invoke-Quiet $exe @("install-skill", "--refresh") | Out-Null }
+        # Older CLIs repeat legacy cleanup during a global refresh.
+        if ($pruned -and -not $kept -and (Invoke-Quiet $exe @("install-skill", "--refresh")) -ne 0) {
+          Warn "could not refresh tracked agent skills"
+        }
       }
     }
     if ($NoStart -and $nextCommand -eq "omw pair") { $nextCommand = "omw start; omw pair" }

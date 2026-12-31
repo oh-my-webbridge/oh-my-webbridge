@@ -32,13 +32,13 @@ type Review = FileReviewState & {
 };
 let current: Review | undefined;
 let busy = false;
-type Storage = {
+export type FileReviewView = {
   fileReview?: FileReviewState;
   fileGrant?: { id: string; source: string; search: string };
   fileApproved?: string;
   fileSelected?: string;
 };
-const keys: (keyof Storage)[] = ["fileReview", "fileGrant", "fileApproved", "fileSelected"];
+const keys: (keyof FileReviewView)[] = ["fileReview", "fileGrant", "fileApproved", "fileSelected"];
 export function watchFileReviews() {
   const expire = () => {
     if (!current) return;
@@ -72,7 +72,7 @@ async function allowed(edit = false) {
 }
 async function confirm(review: Review, budget: Budget, edit = false) {
   await allowed(edit);
-  const view = await chrome.storage.session.get<Storage>(keys);
+  const view = await chrome.storage.session.get<FileReviewView>(keys);
   budget.check();
   if (
     current !== review ||
@@ -167,7 +167,7 @@ async function runLocalBookmarks(args: Args, generation: string, budget: Budget,
       current &&
       current.generation !== generation &&
       current.expires > Date.now() &&
-      (await chrome.storage.session.get<Storage>("fileReview")).fileReview?.id === current.id
+      (await chrome.storage.session.get<FileReviewView>("fileReview")).fileReview?.id === current.id
     )
       fail("busy", "close the previous file review in Settings");
     current = review;
@@ -208,7 +208,7 @@ async function runLocalBookmarks(args: Args, generation: string, budget: Budget,
       })),
     };
   }
-  const { fileSelected } = await chrome.storage.session.get<Storage>("fileSelected");
+  const { fileSelected } = await chrome.storage.session.get<FileReviewView>("fileSelected");
   if (cmd === "selection") {
     const item = review.report?.items.find((row) =>
       row.candidates.some((c) => c.candidateId === fileSelected),
