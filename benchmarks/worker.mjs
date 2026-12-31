@@ -1,5 +1,6 @@
 import { directCDP, extraAdapter, prestageNativeMessagingHost } from "./adapters.mjs";
 import { createChallengeState, handleChallengeRoute, runChallengeSuite } from "./challenges.mjs";
+import { cleanupBenchmark } from "./cleanup.mjs";
 import {
   analyzeMcpSchema,
   analyzePayloadEconomics,
@@ -17,7 +18,7 @@ import { mcpValue, observed, output } from "./results.mjs";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { createRequire } from "node:module";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
@@ -1016,9 +1017,8 @@ try {
           }
         }
     }
-  for (const child of children) child.kill("SIGTERM");
   fixture.close();
-  await rm(dir, { recursive: true, force: true });
+  await cleanupBenchmark(dir, children);
 }
 
 if (name === "pi-chrome-use") process.exit(process.exitCode ?? 0);

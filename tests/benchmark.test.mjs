@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -9,6 +10,7 @@ import { zipSync } from "fflate";
 import workspace from "../package.json" with { type: "json" };
 import tools from "../benchmarks/tools/package.json" with { type: "json" };
 import { registry, tracks } from "../benchmarks/registry.mjs";
+import { cleanupBenchmark } from "../benchmarks/cleanup.mjs";
 import { kimiValue, mcpValue, observed, opencodeValue, output } from "../benchmarks/results.mjs";
 import {
   extensionIdFromManifestKey,
@@ -36,6 +38,37 @@ import {
   handleChallengeRoute,
   runChallengeSuite,
 } from "../benchmarks/challenges.mjs";
+
+test(
+  "benchmark cleanup waits for the relay's final write before removing its profile",
+  { skip: process.platform === "win32", timeout: 10000 },
+  async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "omw-bench-exit-"));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const relay = spawn(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { writeFileSync } from "node:fs";
+        process.on("SIGTERM", () => setTimeout(() => {
+          writeFileSync("state", "closed");
+          process.exit(0);
+        }, 30));
+        setInterval(() => {}, 1000);
+        process.send("ready");`,
+      ],
+      { cwd: dir, stdio: ["ignore", "ignore", "inherit", "ipc"] },
+    );
+    t.after(() => {
+      if (relay.exitCode === null && relay.signalCode === null) relay.kill("SIGKILL");
+    });
+    await once(relay, "message");
+    await cleanupBenchmark(dir, [relay]);
+    assert.equal(relay.exitCode, 0);
+    await assert.rejects(readFile(dir), { code: "ENOENT" });
+  },
+);
 
 test("benchmark registry partitions comparators into Track A, Track B, and Track C", () => {
   assert.deepEqual(
