@@ -1,4 +1,4 @@
-﻿# Installs the oh-my-webbridge daemon (omw.exe) on Windows using release metadata from GitHub Pages.
+# Installs the oh-my-webbridge daemon (omw.exe) on Windows using release metadata from GitHub Pages.
 #
 #   irm https://oh-my-webbridge.github.io/install.ps1 | iex
 #   & ([scriptblock]::Create((irm https://oh-my-webbridge.github.io/install.ps1))) -Service
@@ -329,7 +329,7 @@ oh-my-webbridge $resolved is installed.
 Next:
   1. Add the extension: https://chromewebstore.google.com/detail/gfhmonnkmdapbocacedanaplhgkofebi
      or https://addons.mozilla.org/firefox/addon/oh-my-webbridge/
-  2. Pair your browser with "omw setup" (or "omw pair") — opens the setup page automatically.
+  2. Pair your browser with "omw setup" (or "omw pair") to open setup automatically.
   3. Verify anytime with "omw doctor".
 
 Agents on Windows: run omw from WSL2 or Git Bash, or call it from a Python
