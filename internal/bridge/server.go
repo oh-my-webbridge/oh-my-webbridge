@@ -228,13 +228,13 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		origin := r.Header.Get("Origin")
-		// Extension pages reach /extension, /ping, /pair, and Pair v1 handshakes
-		// before they have a token. Every other caller sends no Origin.
+		// Extension pages can also read and refresh skills after authentication.
 		extensionPath := r.URL.Path == "/extension" ||
 			r.URL.Path == "/ping" ||
 			r.URL.Path == "/pair" ||
 			r.URL.Path == "/pair/v1/propose" ||
 			r.URL.Path == "/pair/v1/claim" ||
+			r.URL.Path == "/skills" ||
 			r.URL.Path == "/filters/payload"
 		if origin != "" && !(extensionPath && originBrowser(origin) != "") {
 			http.Error(w, "web origins are not allowed", 403)

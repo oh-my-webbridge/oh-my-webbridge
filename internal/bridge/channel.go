@@ -146,13 +146,22 @@ func (k *ChannelKeys) Enroll(browser, key string) error {
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	keys := slices.DeleteFunc(slices.Clone(k.peers[browser]), func(known string) bool { return known == key })
+	previous, knownBrowser := k.peers[browser]
+	keys := slices.DeleteFunc(slices.Clone(previous), func(known string) bool { return known == key })
 	keys = append(keys, key)
 	if len(keys) > maxPeerKeys {
 		keys = keys[len(keys)-maxPeerKeys:]
 	}
 	k.peers[browser] = keys
-	return k.save()
+	if err := k.save(); err != nil {
+		if knownBrowser {
+			k.peers[browser] = previous
+		} else {
+			delete(k.peers, browser)
+		}
+		return err
+	}
+	return nil
 }
 
 // enrolled reports whether key is an enrolled key of browser.

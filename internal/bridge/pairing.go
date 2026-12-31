@@ -20,6 +20,7 @@ import (
 	"math/big"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -53,7 +54,6 @@ type pairing struct {
 	browser     string
 	proposals   []*pairV1Proposal
 	approvedID  string
-	claimed     bool
 	rateStart   time.Time
 	rateCount   int
 	now         func() time.Time
@@ -71,10 +71,6 @@ type pairV1Proposal struct {
 	Transcript     []byte
 	ClaimKey       []byte
 	WrapKey        []byte
-	Approved       bool
-	Rejected       bool
-	Claimed        bool
-	CreatedAt      time.Time
 }
 
 // PairCandidate describes one extension proposing to pair on the active sid.
@@ -184,6 +180,34 @@ func derivePairV1Keys(daemonEph, daemonStatic *ecdh.PrivateKey, sid string, tran
 	return sas, kClaim, kWrap, nil
 }
 
+func (prop *pairV1Proposal) clearKeys() {
+	clear(prop.ClaimKey)
+	clear(prop.WrapKey)
+}
+
+// The session ID remains available so the CLI can identify a completed pairing.
+func (p *pairing) clearLocked() {
+	p.code = ""
+	p.ephemeral = nil
+	p.daemonKey = nil
+	p.approvedID = ""
+	for _, prop := range p.proposals {
+		prop.clearKeys()
+	}
+	p.proposals = nil
+}
+
+func (p *pairing) activeLocked() bool {
+	if p.code == "" {
+		return false
+	}
+	if !p.now().Before(p.expires) {
+		p.clearLocked()
+		return false
+	}
+	return true
+}
+
 // start replaces any pending code and Pair v1 session with a fresh session.
 func (p *pairing) start(daemonStatic *ecdh.PrivateKey) (code, sid string, ttl time.Duration, err error) {
 	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
@@ -203,6 +227,7 @@ func (p *pairing) start(daemonStatic *ecdh.PrivateKey) (code, sid string, ttl ti
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.clearLocked()
 	p.code = fmt.Sprintf("%06d", n.Int64())
 	p.sid = sid
 	p.ephemeral = eph
@@ -210,16 +235,13 @@ func (p *pairing) start(daemonStatic *ecdh.PrivateKey) (code, sid string, ttl ti
 	p.expires = p.now().Add(pairingTTL)
 	p.attempts = 0
 	p.browser = ""
-	p.proposals = nil
-	p.approvedID = ""
-	p.claimed = false
 	return p.code, p.sid, pairingTTL, nil
 }
 
 func (p *pairing) discovery() *PairDiscovery {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.sid == "" || p.ephemeral == nil || p.daemonKey == nil || !p.now().Before(p.expires) || p.claimed || p.browser != "" {
+	if !p.activeLocked() {
 		return nil
 	}
 	rem := max(1, int(p.expires.Sub(p.now()).Seconds()))
@@ -238,12 +260,9 @@ func (p *pairing) state() PairingState {
 	switch {
 	case p.browser != "":
 		return PairingState{State: "paired", SID: p.sid, Browser: p.browser}
-	case p.sid != "" && p.now().Before(p.expires):
+	case p.activeLocked():
 		candidates := make([]PairCandidate, 0, len(p.proposals))
 		for _, prop := range p.proposals {
-			if prop.Rejected {
-				continue
-			}
 			candidates = append(candidates, PairCandidate{
 				ID:             prop.ID,
 				Origin:         prop.Origin,
@@ -260,34 +279,39 @@ func (p *pairing) state() PairingState {
 		if len(candidates) > 0 {
 			return PairingState{State: "proposed", SID: p.sid, Proposals: candidates}
 		}
-		if p.code != "" {
-			return PairingState{State: "pending", SID: p.sid}
-		}
+		return PairingState{State: "pending", SID: p.sid}
 	}
 	return PairingState{State: "expired"}
 }
 
+var errPairEnrollment = errors.New("save the extension key")
+
+func (p *pairing) finishLocked(browser, key string, channel *ChannelKeys) error {
+	if channel != nil && key != "" {
+		if err := channel.Enroll(browser, key); err != nil {
+			return fmt.Errorf("%w: %w", errPairEnrollment, err)
+		}
+	}
+	p.clearLocked()
+	p.browser = browser
+	return nil
+}
+
 // redeem accepts the pending 6-digit code once.
-func (p *pairing) redeem(code, browser string) bool {
+func (p *pairing) redeem(code, browser, key string, channel *ChannelKeys) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.code == "" || !p.now().Before(p.expires) {
-		p.code = ""
-		return false
+	if !p.activeLocked() {
+		return errPairInvalidSession
 	}
 	if subtle.ConstantTimeCompare([]byte(code), []byte(p.code)) != 1 {
 		p.attempts++
 		if p.attempts >= pairingAttempts {
-			p.code = ""
+			p.clearLocked()
 		}
-		return false
+		return errPairInvalidSession
 	}
-	p.code = ""
-	p.sid = ""
-	p.ephemeral = nil
-	p.proposals = nil
-	p.browser = browser
-	return true
+	return p.finishLocked(browser, key, channel)
 }
 
 var errPairRateLimited = errors.New("too many pairing proposals; try again briefly")
@@ -295,9 +319,9 @@ var errPairTooManyCandidates = errors.New("maximum proposals reached for this se
 var errPairInvalidSession = errors.New("no matching active pairing session")
 
 func (p *pairing) propose(sid, origin, browser, ephX, staticX, extVersion string) (string, int, error) {
-	now := p.now()
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	now := p.now()
 
 	if p.rateStart.IsZero() || now.Sub(p.rateStart) >= pairV1RateWindow {
 		p.rateStart = now
@@ -307,33 +331,24 @@ func (p *pairing) propose(sid, origin, browser, ephX, staticX, extVersion string
 	if p.rateCount > pairV1RateMaxCalls {
 		return "", 0, errPairRateLimited
 	}
-	if p.sid == "" || !now.Before(p.expires) || subtle.ConstantTimeCompare([]byte(sid), []byte(p.sid)) != 1 {
+	if !p.activeLocked() || p.approvedID != "" || subtle.ConstantTimeCompare([]byte(sid), []byte(p.sid)) != 1 {
 		return "", 0, errPairInvalidSession
-	}
-	if p.ephemeral == nil || p.daemonKey == nil || p.approvedID != "" || p.claimed || p.browser != "" {
-		return "", 0, errPairInvalidSession
-	}
-
-	// Replace existing proposal from the same origin+key cleanly, otherwise cap candidates.
-	for _, existing := range p.proposals {
-		if existing.Origin == origin && existing.StaticKey == staticX && !existing.Rejected {
-			rem := max(1, int(p.expires.Sub(now).Seconds()))
-			return existing.ID, rem, nil
-		}
-	}
-	activeCount := 0
-	for _, existing := range p.proposals {
-		if !existing.Rejected {
-			activeCount++
-		}
-	}
-	if activeCount >= pairV1MaxProposals {
-		return "", 0, errPairTooManyCandidates
 	}
 
 	ephD := b64.EncodeToString(p.ephemeral.PublicKey().Bytes())
 	staticD := b64.EncodeToString(p.daemonKey.PublicKey().Bytes())
 	transcript := pairV1Transcript(sid, origin, browser, ephD, staticD, ephX, staticX)
+	rem := max(1, int(p.expires.Sub(now).Seconds()))
+	index := slices.IndexFunc(p.proposals, func(prop *pairV1Proposal) bool {
+		return prop.Origin == origin && prop.StaticKey == staticX
+	})
+	if index >= 0 {
+		if existing := p.proposals[index]; hmac.Equal(existing.Transcript, transcript) {
+			return existing.ID, rem, nil
+		}
+	} else if len(p.proposals) >= pairV1MaxProposals {
+		return "", 0, errPairTooManyCandidates
+	}
 	sas, kClaim, kWrap, err := derivePairV1Keys(p.ephemeral, p.daemonKey, sid, transcript, ephX, staticX)
 	if err != nil {
 		return "", 0, err
@@ -346,7 +361,7 @@ func (p *pairing) propose(sid, origin, browser, ephX, staticX, extVersion string
 	if err != nil {
 		return "", 0, err
 	}
-	p.proposals = append(p.proposals, &pairV1Proposal{
+	proposal := &pairV1Proposal{
 		ID:             id,
 		Origin:         origin,
 		Browser:        browser,
@@ -358,38 +373,42 @@ func (p *pairing) propose(sid, origin, browser, ephX, staticX, extVersion string
 		Transcript:     transcript,
 		ClaimKey:       kClaim,
 		WrapKey:        kWrap,
-		CreatedAt:      now,
-	})
-	rem := max(1, int(p.expires.Sub(now).Seconds()))
+	}
+	if index >= 0 {
+		p.proposals[index].clearKeys()
+		p.proposals[index] = proposal
+	} else {
+		p.proposals = append(p.proposals, proposal)
+	}
 	return id, rem, nil
 }
 
-func (p *pairing) approve(sid, proposalID string, reject bool) (*pairV1Proposal, error) {
+func (p *pairing) approve(sid, proposalID string, reject bool) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.sid == "" || !p.now().Before(p.expires) || subtle.ConstantTimeCompare([]byte(sid), []byte(p.sid)) != 1 {
-		return nil, errPairInvalidSession
+	if !p.activeLocked() || p.approvedID != "" || subtle.ConstantTimeCompare([]byte(sid), []byte(p.sid)) != 1 {
+		return errPairInvalidSession
 	}
-	for _, prop := range p.proposals {
+	for i, prop := range p.proposals {
 		if prop.ID != proposalID {
 			continue
 		}
 		if reject {
-			prop.Rejected = true
-			return prop, nil
+			prop.clearKeys()
+			p.proposals = slices.Delete(p.proposals, i, i+1)
+			return nil
 		}
-		prop.Approved = true
 		p.approvedID = prop.ID
-		return prop, nil
+		return nil
 	}
-	return nil, errors.New("proposal not found")
+	return errors.New("proposal not found")
 }
 
-func (p *pairing) claim(sid, proposalID, origin, proofB64, token, daemonKey string) (nonceB64, cipherB64 string, browser string, staticKey string, err error) {
+func (p *pairing) claim(sid, proposalID, origin, proofB64, token string, channel *ChannelKeys) (nonceB64, cipherB64 string, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.sid == "" || !p.now().Before(p.expires) || p.claimed || subtle.ConstantTimeCompare([]byte(sid), []byte(p.sid)) != 1 {
-		return "", "", "", "", errPairInvalidSession
+	if !p.activeLocked() || subtle.ConstantTimeCompare([]byte(sid), []byte(p.sid)) != 1 {
+		return "", "", errPairInvalidSession
 	}
 	var target *pairV1Proposal
 	for _, prop := range p.proposals {
@@ -398,11 +417,11 @@ func (p *pairing) claim(sid, proposalID, origin, proofB64, token, daemonKey stri
 			break
 		}
 	}
-	if target == nil || target.Origin != origin || target.Rejected || target.Claimed {
-		return "", "", "", "", errors.New("invalid or rejected pairing proposal")
+	if target == nil || target.Origin != origin || (p.approvedID != "" && p.approvedID != target.ID) {
+		return "", "", errors.New("invalid or rejected pairing proposal")
 	}
-	if !target.Approved {
-		return "", "", "", "", errClaimPending
+	if p.approvedID == "" {
+		return "", "", errClaimPending
 	}
 	mac := hmac.New(sha256.New, target.ClaimKey)
 	mac.Write([]byte("claim"))
@@ -410,41 +429,34 @@ func (p *pairing) claim(sid, proposalID, origin, proofB64, token, daemonKey stri
 	expectedProof := mac.Sum(nil)
 	gotProof, decErr := base64.RawURLEncoding.DecodeString(proofB64)
 	if decErr != nil || !hmac.Equal(gotProof, expectedProof) {
-		return "", "", "", "", errors.New("invalid claim proof")
+		return "", "", errors.New("invalid claim proof")
 	}
 
 	payload, err := json.Marshal(struct {
 		Token string `json:"token"`
 		Key   string `json:"key"`
-	}{Token: token, Key: daemonKey})
+	}{Token: token, Key: b64.EncodeToString(p.daemonKey.PublicKey().Bytes())})
 	if err != nil {
-		return "", "", "", "", err
+		return "", "", err
 	}
 	block, err := aes.NewCipher(target.WrapKey)
 	if err != nil {
-		return "", "", "", "", err
+		return "", "", err
 	}
 	gcm, err := cipher.NewGCM(block)
 	if err != nil {
-		return "", "", "", "", err
+		return "", "", err
 	}
 	nonce := make([]byte, gcm.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
-		return "", "", "", "", err
+		return "", "", err
 	}
 	sealed := gcm.Seal(nil, nonce, payload, target.Transcript)
 
-	// One-time release: wipe session secrets immediately.
-	target.Claimed = true
-	p.claimed = true
-	p.browser = target.Browser
-	p.code = ""
-	p.ephemeral = nil
-	for _, prop := range p.proposals {
-		clear(prop.ClaimKey)
-		clear(prop.WrapKey)
+	if err := p.finishLocked(target.Browser, target.StaticKey, channel); err != nil {
+		return "", "", err
 	}
-	return base64.RawURLEncoding.EncodeToString(nonce), base64.RawURLEncoding.EncodeToString(sealed), target.Browser, target.StaticKey, nil
+	return b64.EncodeToString(nonce), b64.EncodeToString(sealed), nil
 }
 
 var errClaimPending = errors.New("waiting for terminal approval")
@@ -565,16 +577,9 @@ func (s *Server) pairV1Approve(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, 400, Reply{Error: &Fault{Code: "invalid_request", Message: "expected sid and proposal_id"}})
 		return
 	}
-	prop, err := s.pairing.approve(body.SID, body.ProposalID, body.Reject)
-	if err != nil {
+	if err := s.pairing.approve(body.SID, body.ProposalID, body.Reject); err != nil {
 		jsonOut(w, 404, Reply{Error: &Fault{Code: "approval_failed", Message: err.Error()}})
 		return
-	}
-	if !body.Reject && s.Channel != nil {
-		if err := s.Channel.Enroll(prop.Browser, prop.StaticKey); err != nil {
-			jsonOut(w, 500, Reply{Error: &Fault{Code: "internal", Message: "save the extension key: " + err.Error()}})
-			return
-		}
 	}
 	jsonOut(w, 200, map[string]any{"ok": true, "rejected": body.Reject})
 }
@@ -590,17 +595,7 @@ func (s *Server) pairV1Claim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	origin := r.Header.Get("Origin")
-	var daemonKey string
-	if s.Channel != nil {
-		daemonKey = s.Channel.Public()
-	} else {
-		s.pairing.mu.Lock()
-		if s.pairing.daemonKey != nil {
-			daemonKey = b64.EncodeToString(s.pairing.daemonKey.PublicKey().Bytes())
-		}
-		s.pairing.mu.Unlock()
-	}
-	nonce, ciphertext, browser, staticKey, err := s.pairing.claim(body.SID, body.ProposalID, origin, body.Proof, s.Config.Token, daemonKey)
+	nonce, ciphertext, err := s.pairing.claim(body.SID, body.ProposalID, origin, body.Proof, s.Config.Token, s.Channel)
 	if err != nil {
 		if errors.Is(err, errClaimPending) {
 			jsonOut(w, 202, map[string]any{"state": "pending"})
@@ -609,12 +604,11 @@ func (s *Server) pairV1Claim(w http.ResponseWriter, r *http.Request) {
 		status := 403
 		if errors.Is(err, errPairInvalidSession) {
 			status = 404
+		} else if errors.Is(err, errPairEnrollment) {
+			status = 500
 		}
 		jsonOut(w, status, Reply{Error: &Fault{Code: "claim_failed", Message: err.Error()}})
 		return
-	}
-	if s.Channel != nil {
-		_ = s.Channel.Enroll(browser, staticKey)
 	}
 	jsonOut(w, 200, map[string]any{"nonce": nonce, "ciphertext": ciphertext})
 }
@@ -637,16 +631,16 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	browser := originBrowser(r.Header.Get("Origin"))
-	if !s.pairing.redeem(body.Code, browser) {
+	if err := s.pairing.redeem(body.Code, browser, body.Key, s.Channel); err != nil {
+		if errors.Is(err, errPairEnrollment) {
+			jsonOut(w, 500, Reply{Error: &Fault{Code: "internal", Message: err.Error()}})
+			return
+		}
 		jsonOut(w, 401, Reply{Error: &Fault{Code: "pairing_failed", Message: "the code is wrong or expired; run omw pair for a new one"}})
 		return
 	}
 	out := map[string]string{"token": s.Config.Token}
 	if body.Key != "" && s.Channel != nil {
-		if err := s.Channel.Enroll(browser, body.Key); err != nil {
-			jsonOut(w, 500, Reply{Error: &Fault{Code: "internal", Message: "save the extension key: " + err.Error()}})
-			return
-		}
 		out["key"] = s.Channel.Public()
 	}
 	jsonOut(w, 200, out)

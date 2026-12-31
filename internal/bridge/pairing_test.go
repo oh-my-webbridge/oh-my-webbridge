@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -113,6 +114,11 @@ func TestPairingEndpointsRequireTheirCallers(t *testing.T) {
 		{"POST", "/pairing", "", "", 401},
 		{"POST", "/pairing", s.Config.Token, extensionOrigin, 403},
 		{"GET", "/pairing", "", "", 401},
+		{"GET", "/skills", s.Config.Token, extensionOrigin, 200},
+		{"GET", "/skills", "", extensionOrigin, 401},
+		{"POST", "/skills", s.Config.Token, extensionOrigin, 501},
+		{"POST", "/skills", "", extensionOrigin, 401},
+		{"GET", "/skills", s.Config.Token, "https://example.test", 403},
 	}
 	for _, tc := range cases {
 		if code := pairingCall(t, server, tc.method, tc.path, `{"code":"123456"}`, tc.token, tc.origin, nil); code != tc.status {
@@ -133,20 +139,86 @@ func TestPairingCodeStopsAfterRepeatedGuessesOrExpiry(t *testing.T) {
 		wrong = "111111"
 	}
 	for range pairingAttempts {
-		if p.redeem(wrong, Chrome) {
+		if p.redeem(wrong, Chrome, "", nil) == nil {
 			t.Fatal("accepted a wrong code")
 		}
 	}
-	if p.redeem(code, Chrome) || p.state().State != "expired" {
-		t.Fatalf("code still works after %d wrong guesses", pairingAttempts)
+	if p.redeem(code, Chrome, "", nil) == nil || p.state().State != "expired" || p.discovery() != nil {
+		t.Fatalf("pairing still active after %d wrong guesses", pairingAttempts)
 	}
 	code, _, _, err = p.start(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(pairingTTL)
-	if p.redeem(code, Chrome) || p.state().State != "expired" {
+	if p.redeem(code, Chrome, "", nil) == nil || p.state().State != "expired" {
 		t.Fatal("code still works after it expired")
+	}
+}
+
+func TestPairingManualCompletionKeepsSessionIdentity(t *testing.T) {
+	p := pairing{now: time.Now}
+	code, sid, _, err := p.start(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.redeem(code, Firefox, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if state := p.state(); state.State != "paired" || state.SID != sid || p.discovery() != nil {
+		t.Fatalf("manual completion: %+v", state)
+	}
+}
+
+func TestPairV1ReplacesChangedProposalsAndReleasesSlots(t *testing.T) {
+	now := time.Now()
+	p := pairing{now: func() time.Time { return now }}
+	_, sid, _, err := p.start(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := func() string {
+		k, err := ecdh.X25519().GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b64.EncodeToString(k.PublicKey().Bytes())
+	}
+	propose := func(eph, static string) string {
+		id, _, err := p.propose(sid, extensionOrigin, Chrome, eph, static, Version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	eph, static := key(), key()
+	id := propose(eph, static)
+	if propose(eph, static) != id {
+		t.Fatal("identical proposal changed id")
+	}
+	next := propose(key(), static)
+	if next == id || len(p.proposals) != 1 {
+		t.Fatalf("changed agreement must replace the pending proposal: %+v", p.state())
+	}
+	for range pairV1MaxProposals - 1 {
+		propose(key(), key())
+	}
+	if _, _, err := p.propose(sid, extensionOrigin, Chrome, key(), key(), Version); err != errPairTooManyCandidates {
+		t.Fatalf("extra proposal: %v", err)
+	}
+	if err := p.approve(sid, next, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.approve(sid, next, false); err == nil {
+		t.Fatal("rejected request accepted")
+	}
+	propose(key(), key())
+	if len(p.proposals) != pairV1MaxProposals {
+		t.Fatalf("rejected proposals still held: %d", len(p.proposals))
+	}
+	now = now.Add(pairingTTL)
+	if p.state().State != "expired" || p.discovery() != nil || len(p.proposals) != 0 || p.ephemeral != nil {
+		t.Fatal("expired session still retained")
 	}
 }
 
@@ -217,8 +289,8 @@ func TestPairV1HandshakeCollisionAndOneTimeClaim(t *testing.T) {
 	if state.State != "proposed" || len(state.Proposals) != 2 {
 		t.Fatalf("expected 2 candidates in proposed state, got %+v", state)
 	}
-	if state.Proposals[0].SAS == state.Proposals[1].SAS {
-		t.Fatalf("expected independent origin-bound SAS codes, both got %q", state.Proposals[0].SAS)
+	if state.Proposals[0].ID == state.Proposals[1].ID || state.Proposals[0].Origin == state.Proposals[1].Origin {
+		t.Fatalf("expected distinct requests: %+v", state.Proposals)
 	}
 
 	// Extension A derives matching SAS, ClaimKey, WrapKey using WebCrypto-compatible Noise inputs (ee || es || se).
@@ -262,11 +334,29 @@ func TestPairV1HandshakeCollisionAndOneTimeClaim(t *testing.T) {
 	if code := pairingCall(t, server, "POST", "/pairing/approve", approveBody, s.Config.Token, "", nil); code != 200 {
 		t.Fatalf("approve A: HTTP %d", code)
 	}
+	if s.Channel.enrolled(Chrome, staticA64) {
+		t.Fatal("registered a browser before pairing completed")
+	}
+	other := `{"sid":"` + started.SID + `","proposal_id":"` + state.Proposals[1].ID + `"}`
+	if code := pairingCall(t, server, "POST", "/pairing/approve", other, s.Config.Token, "", nil); code < 400 {
+		t.Fatalf("second approval: HTTP %d", code)
+	}
 
 	// Rogue origin trying to claim proposal A must be rejected.
 	if code := pairingCall(t, server, "POST", "/pair/v1/claim", claimBodyA, "", rogueExtensionOrigin, nil); code != 403 {
 		t.Fatalf("rogue claim of A: HTTP %d want 403", code)
 	}
+
+	// A failed file write must not report a paired browser or consume the request.
+	path := s.Channel.path
+	s.Channel.path = filepath.Join(s.Config.Dir, "missing", channelFile)
+	if code := pairingCall(t, server, "POST", "/pair/v1/claim", claimBodyA, "", extensionOrigin, nil); code != 500 {
+		t.Fatalf("save failed: HTTP %d", code)
+	}
+	if s.Channel.enrolled(Chrome, staticA64) || s.pairing.state().State != "approved" {
+		t.Fatal("failed enrollment changed paired browsers")
+	}
+	s.Channel.path = path
 
 	// Legitimate extension A claims encrypted secret bundle once.
 	var claimed struct {
@@ -275,6 +365,9 @@ func TestPairV1HandshakeCollisionAndOneTimeClaim(t *testing.T) {
 	}
 	if code := pairingCall(t, server, "POST", "/pair/v1/claim", claimBodyA, "", extensionOrigin, &claimed); code != 200 {
 		t.Fatalf("claim A: HTTP %d", code)
+	}
+	if !s.Channel.enrolled(Chrome, staticA64) || s.pairing.state().State != "paired" {
+		t.Fatal("missing enrollment after claim")
 	}
 	nonceBytes, _ := base64.RawURLEncoding.DecodeString(claimed.Nonce)
 	cipherBytes, _ := base64.RawURLEncoding.DecodeString(claimed.Ciphertext)
