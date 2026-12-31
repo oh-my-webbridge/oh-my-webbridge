@@ -22,13 +22,14 @@ foreach ($name in @("Ok", "Warn", "Resolve-SkillTarget", "Remove-LegacyCodexSkil
 }
 
 $linkType = if ($env:OS -eq "Windows_NT") { "Junction" } else { "SymbolicLink" }
-foreach ($case in @("copy", "dot-segment", "independent", "chain", "profile", "notes", "folder")) {
+foreach ($case in @("copy", "dot-segment", "independent", "chain", "profile", "notes", "folder", "alias-home", "linked-home")) {
   $homeDir = Join-Path $Root $case
   $skills = Join-Path $homeDir ".codex/skills"
   $legacy = Join-Path $skills "oh-my-webbridge"
   $agents = Join-Path $homeDir ".agents/skills"
   $canonical = Join-Path $agents "oh-my-webbridge"
   $client = Join-Path $homeDir ".cursor/skills"
+  $codexDirs = @($skills)
   New-Item -ItemType Directory -Path $skills -Force | Out-Null
   New-Item -ItemType Directory -Path (Join-Path $canonical "references") -Force | Out-Null
   Set-Content -LiteralPath (Join-Path $canonical "SKILL.md") -Value "name: oh-my-webbridge"
@@ -44,6 +45,17 @@ foreach ($case in @("copy", "dot-segment", "independent", "chain", "profile", "n
   if ($case -eq "profile") {
     New-Item -ItemType $linkType -Path (Join-Path $homeDir ".cursor") -Target (Join-Path $homeDir ".codex") | Out-Null
   }
+  if ($case -in @("alias-home", "linked-home")) {
+    $custom = Join-Path $homeDir "custom"
+    $customSkills = Join-Path $custom "skills"
+    $codexDirs += $customSkills
+    if ($case -eq "alias-home") {
+      New-Item -ItemType $linkType -Path $custom -Target (Join-Path $homeDir ".codex") | Out-Null
+    } else {
+      New-Item -ItemType Directory -Path $customSkills -Force | Out-Null
+      New-Item -ItemType $linkType -Path (Join-Path $customSkills "oh-my-webbridge") -Target $legacy | Out-Null
+    }
+  }
   if ($case -eq "notes") {
     Set-Content -LiteralPath (Join-Path $legacy "references/notes.mdx") -Value "local"
     Set-Content -LiteralPath (Join-Path $canonical "references/notes.mdx") -Value "other"
@@ -54,8 +66,8 @@ foreach ($case in @("copy", "dot-segment", "independent", "chain", "profile", "n
     }
   }
   if ($case -eq "dot-segment") { $skills = "$skills/." }
-  $removed = Remove-LegacyCodexSkill $skills $canonical @($agents, $client)
-  $expected = $case -in @("copy", "dot-segment", "independent")
+  $removed = Remove-LegacyCodexSkill $skills $canonical @($agents, $client) $codexDirs
+  $expected = $case -in @("copy", "dot-segment", "independent", "alias-home")
   if ($removed -ne $expected -or (Test-Path -LiteralPath $legacy) -eq $expected) {
     throw "Unexpected legacy skill cleanup for $case"
   }

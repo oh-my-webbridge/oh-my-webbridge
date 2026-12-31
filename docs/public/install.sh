@@ -363,8 +363,7 @@ has_claude_code() {
 }
 
 same_dir() {
-  [ -d "$1" ] && [ -d "$2" ] || return 1
-  [ "$(cd "$1" 2>/dev/null && pwd -P)" = "$(cd "$2" 2>/dev/null && pwd -P)" ]
+  [[ -d "$1" && -d "$2" && "$1" -ef "$2" ]]
 }
 
 has_only_bundled_paths() {
@@ -389,23 +388,38 @@ has_only_bundled_paths() {
   done
 }
 
+# Clients can share the canonical guide without going through the Codex link.
+independent_skill_path() {
+  local path="$1" codex_skills="$2" canonical="$3" parent link hop
+  for ((hop = 0; hop < 64; hop++)); do
+    if [ ! -L "$path" ]; then
+      same_dir "$path" "$canonical"
+      return
+    fi
+    parent="${path%/*}"
+    same_dir "$parent" "$codex_skills" && return 1
+    link="$(readlink "$path")" || return 1
+    [[ "$link" = /* ]] || link="$parent/$link"
+    # A trailing separator makes -L inspect the target instead of the link.
+    path="${link%/}"
+    [[ "$path" != */ && "$path" != */. && "$path" != */.. ]] || return 1
+  done
+  return 1
+}
+
 cleanup_legacy_codex_skill() {
-  local codex_skills="$1" client link
+  local codex_skills="$1" client
   local codex_skill="$codex_skills/oh-my-webbridge"
   local canonical_skill="$canonical_dir/oh-my-webbridge"
   [ ! -L "$canonical_skill" ] || return 1
   local -a others=("${client_dirs[@]}")
   for client in "${codex_dirs[@]}"; do
-    [ "$client" = "$codex_skills" ] || others+=("$client")
+    same_dir "$client" "$codex_skills" || others+=("$client")
   done
   for client in "${others[@]}"; do
     same_dir "$client/oh-my-webbridge" "$codex_skill" || continue
-    if [ -L "$codex_skill" ] && ! same_dir "$client" "$codex_skills"; then
-      link="$(readlink "$client/oh-my-webbridge")" || return 1
-      [[ "$link" = /* ]] || link="$client/$link"
-      [ ! -L "$link" ] && same_dir "$link" "$canonical_skill" && continue
-    fi
-    return 1
+    [ -L "$codex_skill" ] || return 1
+    independent_skill_path "$client/oh-my-webbridge" "$codex_skills" "$canonical_skill" || return 1
   done
   if [ -L "$codex_skill" ]; then
     same_dir "$codex_skill" "$canonical_skill" || return 1
@@ -460,6 +474,9 @@ elif [ "$SKILL" = 1 ]; then
   if [ "$canonical_ok" = 1 ]; then
     client_dirs=("$(claude_config_dir)/skills" "$HOME/.cursor/skills" "$HOME/.codeium/windsurf/skills"
       "$HOME/.gemini/config/skills" "$HOME/.config/opencode/skills" "$HOME/.pi/agent/skills")
+    if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
+      client_dirs+=("$HOME/.claude/skills")
+    fi
     codex_dirs=("$HOME/.codex/skills")
     if [ -n "${CODEX_HOME:-}" ]; then
       codex_home="$CODEX_HOME"

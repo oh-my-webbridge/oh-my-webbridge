@@ -229,7 +229,9 @@ Options:
       return [IO.Path]::GetFullPath($item.FullName).TrimEnd('\', '/')
     }
 
-    function Remove-LegacyCodexSkill([string]$CodexSkills, [string]$CanonicalSkill, [string[]]$ClientDirs) {
+    function Remove-LegacyCodexSkill(
+      [string]$CodexSkills, [string]$CanonicalSkill, [string[]]$ClientDirs, [string[]]$CodexDirs
+    ) {
       $codexSkill = Join-Path $CodexSkills "oh-my-webbridge"
       $item = Get-Item -LiteralPath $codexSkill -Force -ErrorAction SilentlyContinue
       if ($null -eq $item) { return $false }
@@ -252,6 +254,13 @@ Options:
       }
       $protected = Resolve-SkillLocation $item.FullName
       if (-not $protected) { return $false }
+      # CODEX_HOME may name the default profile through a junction. A separate
+      # profile can still link its own skill to the default installation.
+      foreach ($dir in $CodexDirs) {
+        if ($dir -eq $CodexSkills) { continue }
+        $other = Get-Item -LiteralPath (Join-Path $dir "oh-my-webbridge") -Force -ErrorAction SilentlyContinue
+        if ($other -and (Resolve-SkillLocation $other.FullName) -ne $protected) { $ClientDirs += $dir }
+      }
       foreach ($client in $ClientDirs) {
         $installed = Get-Item -LiteralPath (Join-Path $client "oh-my-webbridge") -Force -ErrorAction SilentlyContinue
         if (-not $installed) { continue }
@@ -350,6 +359,7 @@ Options:
           (Join-Path $HOME ".config\opencode\skills"),
           (Join-Path $HOME ".pi\agent\skills")
         )
+        if ($env:CLAUDE_CONFIG_DIR) { $clients += (Join-Path $HOME ".claude\skills") }
         $codexDirs = @((Join-Path $HOME ".codex\skills"))
         if ($env:CODEX_HOME) { $codexDirs += (Join-Path $env:CODEX_HOME "skills") }
         foreach ($codexSkills in $codexDirs) {
@@ -358,8 +368,7 @@ Options:
             $resolvedSkills = Resolve-SkillTarget $codexSkills
             $resolvedCanonical = Resolve-SkillTarget $canonicalDir
             if (-not ($resolvedSkills -and $resolvedCanonical -and $resolvedSkills.Equals($resolvedCanonical, [StringComparison]::OrdinalIgnoreCase))) {
-              $others = $clients + @($codexDirs | Where-Object { $_ -ne $codexSkills })
-              if (Remove-LegacyCodexSkill $codexSkills (Join-Path $canonicalDir "oh-my-webbridge") $others) {
+              if (Remove-LegacyCodexSkill $codexSkills (Join-Path $canonicalDir "oh-my-webbridge") $clients $codexDirs) {
                 $pruned = $true
               } else {
                 $kept = $true
