@@ -79,7 +79,9 @@ omw update [--check | --daemon]
 omw filters [status | update [--file PATH]]
                                 inspect or hot-reload adblock filters.bin
 omw skill                       print the bundled agent guide
-omw install-skill [--auto [--quiet] | --refresh] [DIRECTORY]
+omw install-skill --auto [--quiet]
+                                install the guide in detected agent clients
+omw install-skill [--refresh] [DIRECTORY]
                                 install or refresh the guide and offline references
 
 Use OMW_HOME for a separate configuration directory. The browser endpoint is
@@ -629,21 +631,21 @@ func installSkillCommand(args []string, out io.Writer) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
+	if *auto && (*refresh || flags.NArg() != 0) {
+		return errors.New("usage: omw install-skill --auto [--quiet]")
+	}
 	dir, err := config.Dir()
-	if err != nil {
+	if err != nil && (*auto || flags.NArg() == 0) {
 		return err
 	}
 	if *auto {
 		installed, err := skills.InstallDetected(dir, bridge.Version, time.Now(), skills.DetectOptions{})
-		if err != nil {
-			return err
-		}
 		if !*quiet {
 			for _, item := range installed {
-				fmt.Fprintf(out, "%s: %s (v%s)\n", item.Client, item.Dir, item.Version)
+				fmt.Fprintf(out, "%s: %s (v%s)\n", item.Client, filepath.Join(item.Dir, "oh-my-webbridge"), item.Version)
 			}
 		}
-		return nil
+		return err
 	}
 	if *refresh && flags.NArg() == 0 {
 		refreshed, err := skills.RefreshInstalled(dir, bridge.Version, time.Now())
@@ -656,13 +658,15 @@ func installSkillCommand(args []string, out io.Writer) error {
 		return nil
 	}
 	if flags.NArg() != 1 {
-		return errors.New("usage: omw install-skill [--auto [--quiet] | --refresh] [DIRECTORY]")
+		return errors.New("usage: omw install-skill --auto [--quiet] | --refresh [DIRECTORY] | DIRECTORY")
 	}
 	parent := flags.Arg(0)
 	if err := skills.Install(parent, *refresh); err != nil {
 		return err
 	}
-	if err := skills.Record(dir, parent, bridge.Version, time.Now()); err != nil {
+	if err != nil {
+		slog.Warn("locate skill registry", "error", err)
+	} else if err := skills.Record(dir, parent, bridge.Version, time.Now()); err != nil {
 		slog.Warn("record installed skill", "dir", parent, "error", err)
 	}
 	return nil
@@ -696,33 +700,36 @@ func setupCommand(c config.Config, args []string, out io.Writer) error {
 		return nil
 	}
 
+	res, err := clientRequest(c, "GET", "/status", nil)
+	if err != nil {
+		return fmt.Errorf("check connected browsers: %w", err)
+	}
+	var rep struct {
+		Browsers []bridge.BrowserStatus `json:"browsers"`
+	}
+	if err := decode(res, &rep); err != nil {
+		return fmt.Errorf("check connected browsers: %w", err)
+	}
 	var connectedCount int
-	if res, err := clientRequest(c, "GET", "/status", nil); err == nil {
-		var rep struct {
-			Browsers []bridge.BrowserStatus `json:"browsers"`
-		}
-		if decode(res, &rep) == nil {
-			for _, b := range rep.Browsers {
-				if b.Connected {
-					connectedCount++
-				}
-			}
+	for _, b := range rep.Browsers {
+		if b.Connected {
+			connectedCount++
 		}
 	}
-	if connectedCount == 0 {
-		if *nonInteractive {
-			fmt.Fprintln(out, "No browser paired yet. Run `omw pair` to connect Chrome or Firefox.")
-		} else {
-			var pArgs []string
-			if *noOpen {
-				pArgs = append(pArgs, "--no-open")
-			}
-			if err := pairCommand(c, pArgs, out, os.Stdin); err != nil {
-				return err
-			}
-		}
-	} else {
+	switch {
+	case connectedCount > 0:
 		fmt.Fprintf(out, "%d browser profile(s) already connected.\n", connectedCount)
+	case *nonInteractive:
+		fmt.Fprintln(out, "No browser connected. Run `omw pair` to connect Chrome or Firefox.")
+		return nil
+	default:
+		var pArgs []string
+		if *noOpen {
+			pArgs = append(pArgs, "--no-open")
+		}
+		if err := pairCommand(c, pArgs, out, os.Stdin); err != nil {
+			return err
+		}
 	}
 
 	fmt.Fprintln(out, "\nNext: try asking your agent:")
@@ -916,22 +923,15 @@ func serve(c config.Config) error {
 		if err != nil {
 			return map[string]any{"error": err.Error()}
 		}
-		type skillInfo struct {
-			Client  string    `json:"client"`
-			Dir     string    `json:"dir"`
-			Version string    `json:"version"`
-			Updated time.Time `json:"updated"`
+		if entries == nil {
+			entries = []skills.Entry{}
 		}
-		out := make([]skillInfo, 0, len(entries))
-		for _, entry := range entries {
-			out = append(out, skillInfo{
-				Client:  skills.ClientName(entry.Dir),
-				Dir:     entry.Dir,
-				Version: entry.Version,
-				Updated: entry.Updated,
-			})
+		for i := range entries {
+			if entries[i].Client == "" {
+				entries[i].Client = skills.ClientName(entries[i].Dir)
+			}
 		}
-		return map[string]any{"version": bridge.Version, "entries": out}
+		return map[string]any{"version": bridge.Version, "entries": entries}
 	}
 	api.RefreshSkills = func() (any, error) {
 		refreshed, err := skills.RefreshInstalled(c.Dir, bridge.Version, time.Now())

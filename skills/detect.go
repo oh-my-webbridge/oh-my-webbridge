@@ -121,11 +121,14 @@ func InstallDetected(configDir, version string, now time.Time, opts DetectOption
 		// Drop broken symlinks left behind by moved profiles before checking target state.
 		if info, err := os.Lstat(skillPath); err == nil && info.Mode()&os.ModeSymlink != 0 {
 			if _, statErr := os.Stat(skillPath); errors.Is(statErr, os.ErrNotExist) {
-				_ = os.Remove(skillPath)
+				if err := os.Remove(skillPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+					errs = append(errs, err)
+					continue
+				}
 			}
 		}
 
-		resolvedKey := canonicalSkillKey(canonicalSkillParent(absDir))
+		resolvedKey := canonicalSkillKey(absDir)
 		if seenKeys[resolvedKey] {
 			continue
 		}
@@ -136,12 +139,7 @@ func InstallDetected(configDir, version string, now time.Time, opts DetectOption
 			errs = append(errs, err)
 			continue
 		}
-		if configDir != "" {
-			if err := Record(configDir, absDir, version, now); err != nil {
-				errs = append(errs, err)
-			}
-		}
-		seenKeys[canonicalSkillKey(canonicalSkillParent(absDir))] = true
+		seenKeys[canonicalSkillKey(absDir)] = true
 		results = append(results, TargetStatus{Client: target.Client, Dir: absDir, Version: version})
 		if sameSkillPath(absDir, canonicalDir) {
 			canonicalOK = true
@@ -158,10 +156,15 @@ func InstallDetected(configDir, version string, now time.Time, opts DetectOption
 			if sameSkillPath(codexSkills, canonicalDir) {
 				continue
 			}
-			_, _ = cleanupLegacyCodexSkill(codexSkills, canonicalTarget)
+			if _, err := cleanupLegacyCodexSkill(codexSkills, canonicalTarget); err != nil {
+				errs = append(errs, err)
+			}
 		}
 	}
 
+	if err := recordTargets(configDir, results, now); err != nil {
+		errs = append(errs, err)
+	}
 	return results, errors.Join(errs...)
 }
 
@@ -181,6 +184,12 @@ func hasClaudeCode(opts DetectOptions) bool {
 		filepath.Join(opts.Home, ".npm-global", "bin", "claude"),
 	}
 	if runtime.GOOS == "windows" {
+		if local := opts.Getenv("LOCALAPPDATA"); local != "" {
+			bins = append(bins, filepath.Join(local, "Programs", "claude", "claude.exe"))
+		}
+		if data := opts.Getenv("APPDATA"); data != "" {
+			bins = append(bins, filepath.Join(data, "npm", "claude.cmd"))
+		}
 		bins = append(bins,
 			filepath.Join(opts.Home, ".local", "bin", "claude.exe"),
 			filepath.Join(claudeDir, "local", "claude.exe"),
