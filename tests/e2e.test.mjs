@@ -1071,7 +1071,8 @@ test(
         .getByRole("status")
         .getByText(await message("state_connected"))
         .waitFor();
-      // The prompt holds a suggestion and moves on to the next one by itself.
+      // Prompt composer sits collapsed at rest; opening it reveals rotating suggestions.
+      await page.locator("[data-prompt-toggle]").click();
       const prompt = page.getByRole("textbox", { name: await message("prompt") });
       const suggestions = await Promise.all(
         Object.keys(en)

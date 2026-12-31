@@ -383,8 +383,8 @@ test(
 
     const openLibrarySettings = async () => {
       const settings = await context.newPage();
-      await settings.goto(new URL("app.html#settings", worker.url()).href);
-      const fxSettings = await firefox.openExtensionPage("app.html#settings");
+      await settings.goto(new URL("app.html#permissions", worker.url()).href);
+      const fxSettings = await firefox.openExtensionPage("app.html#permissions");
       const toggle = async (browser, grant, enabled) => {
         const selector = '[role="switch"][data-access="' + grant + '"]';
         if (browser === "chrome") {
@@ -1152,9 +1152,9 @@ test(
     const openSettings = async (browser) => {
       const isFx = browser === "firefox";
       const page = isFx
-        ? await firefox.openExtensionPage("app.html#settings")
+        ? await firefox.openExtensionPage("app.html#approvals")
         : await context.newPage();
-      if (!isFx) await page.goto(new URL("app.html#settings", worker.url()).href);
+      if (!isFx) await page.goto(new URL("app.html#approvals", worker.url()).href);
       const evaluate = (expression) =>
         isFx ? firefox.evaluate(page, expression) : page.evaluate(expression);
       const visible = (sel) =>
@@ -1168,10 +1168,12 @@ test(
         else await page.locator(sel).click({ timeout: 5000 });
       };
       const toggle = async (key, enabled) => {
+        await click('[data-settings-tab="permissions"]');
         const selector = '[role="switch"][data-access="' + key + '"]';
         await visible(selector + '[aria-checked="' + !enabled + '"]');
         await click(selector);
         await visible(selector + '[aria-checked="' + enabled + '"]');
+        await click('[data-settings-tab="approvals"]');
       };
       const close = () =>
         isFx ? firefox.send("browsingContext.close", { context: page }) : page.close();

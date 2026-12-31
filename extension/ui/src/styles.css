@@ -181,28 +181,30 @@
   --code: var(--omw-fill);
   --code-foreground: var(--omw-ink);
   --code-highlight: var(--omw-fill);
-  --radius: 0.625rem;
+  --radius: 0.375rem;
   --sidebar: var(--omw-rail);
   --sidebar-accent: var(--omw-rail-fill);
   --sidebar-accent-foreground: var(--omw-rail-ink);
-  --sidebar-border: rgb(255 255 255 / 0.12);
+  --sidebar-border: var(--omw-hairline);
   --sidebar-foreground: var(--omw-rail-ink-secondary);
-  --sidebar-primary: var(--omw-rail-ink);
-  --sidebar-primary-foreground: var(--omw-rail);
-  --sidebar-ring: var(--omw-rail-ink);
-  /* The command well: dark ink in the light theme, a raised fill in the dark theme. */
-  --well: var(--omw-ink);
-  --well-foreground: var(--omw-canvas);
+  --sidebar-primary: var(--omw-primary);
+  --sidebar-primary-foreground: var(--omw-primary-foreground);
+  --sidebar-ring: var(--omw-primary);
+  /* The command well: dark ink well in both light and obsidian themes. */
+  --well: #141417;
+  --well-foreground: #fafafa;
   --well-hover: rgb(255 255 255 / 0.12);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   /* Negative tracking and capitals suit Latin text only. */
-  --tracking-display: -0.02em;
-  --tracking-heading: -0.01em;
-  --caption-case: uppercase;
+  --tracking-display: -0.025em;
+  --tracking-heading: -0.015em;
+  --caption-case: none;
 }
 
 .dark {
-  --well: var(--omw-fill);
-  --well-foreground: var(--omw-ink);
+  --well: #15151a;
+  --well-foreground: #f4f4f5;
 }
 
 :root:lang(zh) {
@@ -211,16 +213,16 @@
   --caption-case: none;
 }
 
-/* Type roles from design.md. The type- prefix keeps them apart from the text-<color> utilities. */
+/* Type roles from design.md. */
 @utility type-title-l {
-  font-size: 28px;
-  line-height: 34px;
-  font-weight: 650;
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 600;
   letter-spacing: var(--tracking-display);
 }
 @utility type-title {
-  font-size: 17px;
-  line-height: 24px;
+  font-size: 14px;
+  line-height: 20px;
   font-weight: 600;
   letter-spacing: var(--tracking-heading);
 }
@@ -228,25 +230,60 @@
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
-  letter-spacing: 0.01em;
 }
 @utility type-group {
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: var(--caption-case);
+  letter-spacing: 0.01em;
 }
 @utility type-code {
   font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 20px;
+  font-size: 12px;
+  line-height: 17px;
   font-weight: 500;
 }
 
 /* Two four-point stars flare at the corners of the popup prompt whenever a
    new suggestion appears in it. */
 @layer components {
+  .dark .omw-spec-top {
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.045);
+  }
+  .omw-chrome-glass {
+    background-color: color-mix(in srgb, var(--omw-rail) 86%, transparent);
+    backdrop-filter: blur(16px) saturate(160%);
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .omw-chrome-glass {
+      background-color: var(--omw-rail);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .omw-row-hover:hover {
+      background-color: var(--omw-fill);
+    }
+  }
+  [data-slot="button"] {
+    transition:
+      transform 140ms var(--ease-out),
+      background-color 140ms ease,
+      border-color 140ms ease,
+      color 140ms ease;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    [data-slot="button"]:not(:disabled):active {
+      transform: scale(0.97);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot="button"] {
+      transition: opacity 150ms ease;
+    }
+  }
   .prompt-spark::before,
   .prompt-spark::after {
     content: "";
