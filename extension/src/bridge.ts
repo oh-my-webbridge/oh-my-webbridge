@@ -285,7 +285,7 @@ function enqueue(request: Request, connection: WebSocket, execute: Bridge["execu
     if (Date.now() >= request.deadline) expired();
   };
   const previous = queue.tail;
-  queue.tail = (async () => {
+  const run = (async () => {
     await previous;
     try {
       // A command cancelled while it waited in the session queue never started.
@@ -316,6 +316,19 @@ function enqueue(request: Request, connection: WebSocket, execute: Bridge["execu
       if (!queue.count) queues.delete(queueName);
     }
   })();
+  // The next command of the session starts when this one settles, or once
+  // this one's deadline or cancellation has passed. A browser call that
+  // ignores the abort signal, such as Runtime.evaluate while the page shows
+  // its print preview, would otherwise hold every later command until the tab
+  // closes. The job keeps its slot until it settles, so the work stays bounded.
+  queue.tail = previous.then(() => Promise.race([run, aborted(abort.signal)]));
+}
+// Resolves when signal aborts.
+function aborted(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) =>
+    signal.addEventListener("abort", () => resolve(), { once: true }),
+  );
 }
 // Sends hello on a new connection. Without the session state that hello
 // reports, the connection closes and the next attempt starts over.
