@@ -1,0 +1,64 @@
+param([Parameter(Mandatory = $true)][string]$Root)
+
+Set-StrictMode -Version 3.0
+$ErrorActionPreference = "Stop"
+New-Item -ItemType Directory -Path $Root | Out-Null
+
+# Current releases use install-skill --auto. Exercise the older installer
+# path directly without changing the Windows user's profile or Path.
+$installer = (Resolve-Path -LiteralPath "docs/public/install.ps1").Path
+$tokens = $null
+$errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($installer, [ref]$tokens, [ref]$errors)
+if ($errors.Count) { throw $errors }
+foreach ($name in @("Ok", "Warn", "Resolve-SkillTarget", "Remove-LegacyCodexSkill")) {
+  $definition = $ast.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
+  }, $true)
+  . ([scriptblock]::Create($definition.Extent.Text))
+}
+
+$linkType = if ($env:OS -eq "Windows_NT") { "Junction" } else { "SymbolicLink" }
+foreach ($case in @("copy", "independent", "chain", "profile", "notes", "folder")) {
+  $homeDir = Join-Path $Root $case
+  $skills = Join-Path $homeDir ".codex/skills"
+  $legacy = Join-Path $skills "oh-my-webbridge"
+  $agents = Join-Path $homeDir ".agents/skills"
+  $canonical = Join-Path $agents "oh-my-webbridge"
+  $client = Join-Path $homeDir ".cursor/skills"
+  New-Item -ItemType Directory -Path $skills -Force | Out-Null
+  New-Item -ItemType Directory -Path (Join-Path $canonical "references") -Force | Out-Null
+  Set-Content -LiteralPath (Join-Path $canonical "SKILL.md") -Value "name: oh-my-webbridge"
+  Set-Content -LiteralPath (Join-Path $canonical "references/cli.mdx") -Value "cli"
+  if ($case -in @("independent", "chain")) {
+    New-Item -ItemType $linkType -Path $legacy -Target $canonical | Out-Null
+    New-Item -ItemType Directory -Path $client -Force | Out-Null
+    $target = if ($case -eq "chain") { $legacy } else { $canonical }
+    New-Item -ItemType $linkType -Path (Join-Path $client "oh-my-webbridge") -Target $target | Out-Null
+  } else {
+    Copy-Item -LiteralPath $canonical -Destination $legacy -Recurse
+  }
+  if ($case -eq "profile") {
+    New-Item -ItemType $linkType -Path (Join-Path $homeDir ".cursor") -Target (Join-Path $homeDir ".codex") | Out-Null
+  }
+  if ($case -eq "notes") {
+    Set-Content -LiteralPath (Join-Path $legacy "references/notes.mdx") -Value "local"
+    Set-Content -LiteralPath (Join-Path $canonical "references/notes.mdx") -Value "other"
+  }
+  if ($case -eq "folder") {
+    foreach ($path in @($canonical, $legacy)) {
+      New-Item -ItemType Directory -Path (Join-Path $path "personal") | Out-Null
+    }
+  }
+  $removed = Remove-LegacyCodexSkill $skills $canonical @($agents, $client)
+  $expected = $case -in @("copy", "independent")
+  if ($removed -ne $expected -or (Test-Path -LiteralPath $legacy) -eq $expected) {
+    throw "Unexpected legacy skill cleanup for $case"
+  }
+  if (-not (Test-Path -LiteralPath (Join-Path $canonical "SKILL.md"))) { throw "Missing canonical guide for $case" }
+  if ($case -in @("chain", "profile", "independent") -and
+      -not (Test-Path -LiteralPath (Join-Path $client "oh-my-webbridge/SKILL.md"))) {
+    throw "Broken client link for $case"
+  }
+}

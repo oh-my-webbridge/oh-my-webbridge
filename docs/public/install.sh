@@ -373,11 +373,14 @@ has_only_bundled_paths() {
     [ ! -L "$path" ] || return 1
     rel="${path#"$legacy"/}"
     if [ -d "$path" ]; then
-      [ -d "$canonical/$rel" ] || return 1
+      case "$rel" in
+        references|references/*) [ -d "$canonical/$rel" ] || return 1 ;;
+        *) return 1 ;;
+      esac
     elif [ -f "$path" ]; then
       case "$rel" in
         SKILL.md|.DS_Store|*/.DS_Store|Thumbs.db|*/Thumbs.db) ;;
-        references/*.mdx) [ -f "$canonical/$rel" ] || return 1 ;;
+        references/*.mdx) [ -f "$canonical/$rel" ] && cmp -s "$path" "$canonical/$rel" || return 1 ;;
         *) return 1 ;;
       esac
     else
@@ -387,22 +390,35 @@ has_only_bundled_paths() {
 }
 
 cleanup_legacy_codex_skill() {
-  local codex_skills="$1"
+  local codex_skills="$1" client link
   local codex_skill="$codex_skills/oh-my-webbridge"
   local canonical_skill="$canonical_dir/oh-my-webbridge"
   [ ! -L "$canonical_skill" ] || return 1
+  local -a others=("${client_dirs[@]}")
+  for client in "${codex_dirs[@]}"; do
+    [ "$client" = "$codex_skills" ] || others+=("$client")
+  done
+  for client in "${others[@]}"; do
+    same_dir "$client/oh-my-webbridge" "$codex_skill" || continue
+    if [ -L "$codex_skill" ] && ! same_dir "$client" "$codex_skills"; then
+      link="$(readlink "$client/oh-my-webbridge")" || return 1
+      [[ "$link" = /* ]] || link="$client/$link"
+      [ ! -L "$link" ] && same_dir "$link" "$canonical_skill" && continue
+    fi
+    return 1
+  done
   if [ -L "$codex_skill" ]; then
     same_dir "$codex_skill" "$canonical_skill" || return 1
-    rm -f "$codex_skill"
-    rm -f "$codex_skills/.oh-my-webbridge.lock"
+    rm -f "$codex_skill" || return 1
+    rm -f "$codex_skills/.oh-my-webbridge.lock" || return 1
     ok "removed duplicate agent skill link in $codex_skill (Codex reads $HOME/.agents/skills)"
     return 0
   fi
-  [ -d "$codex_skill" ] || return 0
+  [ -d "$codex_skill" ] || return 1
   if [ -f "$codex_skill/SKILL.md" ] && grep -q 'oh-my-webbridge' "$codex_skill/SKILL.md" &&
      has_only_bundled_paths "$codex_skill" "$canonical_skill"; then
-    rm -rf "$codex_skill"
-    rm -f "$codex_skills/.oh-my-webbridge.lock"
+    rm -rf "$codex_skill" || return 1
+    rm -f "$codex_skills/.oh-my-webbridge.lock" || return 1
     ok "removed duplicate agent skill in $codex_skill (Codex reads $HOME/.agents/skills)"
     return 0
   fi
@@ -442,23 +458,34 @@ elif [ "$SKILL" = 1 ]; then
     fi
   done
   if [ "$canonical_ok" = 1 ]; then
-    pruned=0
-    for codex_home in "$HOME/.codex" "${CODEX_HOME:-}"; do
-      [ -n "$codex_home" ] || continue
-      if [ "$TARGET" = windows ] && [ "$WSL" = 0 ] && [ "$codex_home" != "$HOME/.codex" ]; then
-        codex_home="$(unix_path "$codex_home")"
+    client_dirs=("$(claude_config_dir)/skills" "$HOME/.cursor/skills" "$HOME/.codeium/windsurf/skills"
+      "$HOME/.gemini/config/skills" "$HOME/.config/opencode/skills" "$HOME/.pi/agent/skills")
+    codex_dirs=("$HOME/.codex/skills")
+    if [ -n "${CODEX_HOME:-}" ]; then
+      codex_home="$CODEX_HOME"
+      if [ "$TARGET" = windows ] && [ "$WSL" = 0 ]; then
+        codex_home="$(unix_path "$CODEX_HOME")"
       fi
-      codex_skills="$codex_home/skills"
+      codex_dirs+=("$codex_home/skills")
+    fi
+    pruned=0
+    kept=0
+    for codex_skills in "${codex_dirs[@]}"; do
       if [ -e "$codex_skills/oh-my-webbridge" ] || [ -L "$codex_skills/oh-my-webbridge" ]; then
         if ! same_dir "$codex_skills" "$canonical_dir" &&
            { [ -L "$codex_skills/oh-my-webbridge" ] || ! same_dir "$codex_skills/oh-my-webbridge" "$canonical_dir/oh-my-webbridge"; }; then
           if cleanup_legacy_codex_skill "$codex_skills"; then
             pruned=1
+          else
+            kept=1
           fi
         fi
       fi
     done
-    [ "$pruned" = 1 ] && { "$DEST" install-skill --refresh >/dev/null 2>&1 || true; }
+    # Older CLIs repeat legacy cleanup during a global refresh.
+    if [ "$pruned" = 1 ] && [ "$kept" = 0 ]; then
+      "$DEST" install-skill --refresh >/dev/null || warn "could not refresh tracked agent skills"
+    fi
   fi
 fi
 
