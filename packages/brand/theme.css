@@ -1,33 +1,32 @@
-/* oh-my-webbridge brand palette and type stacks. Each surface maps these
-   values to its own component tokens: the extension pages to coss tokens in
-   extension/ui/src/styles.css, the docs site to Fumadocs tokens in
-   docs/app/tokens.css. The brand is ink on paper; amber is the only signal. */
+/* oh-my-webbridge brand palette and type stacks (Vercel Geist Light + Linear Obsidian Dark).
+   Static containers forbid box-shadow; depth relies on stepped surface luminance and 1px hairlines. */
 :root {
-  --omw-primary: #101318;
-  --omw-primary-hover: #2b3038;
+  --omw-primary: #171717;
+  --omw-primary-hover: #2e2e2e;
   --omw-primary-foreground: #ffffff;
-  --omw-primary-tint: rgb(16 19 24 / 0.07);
-  --omw-primary-soft: #eceef1;
-  /* The side rail of the full-page views. */
-  --omw-rail: #101318;
-  --omw-rail-deep: #0b0d11;
-  --omw-rail-ink: #ffffff;
-  --omw-rail-ink-secondary: #b3b9c3;
-  --omw-rail-fill: rgb(255 255 255 / 0.1);
-  /* The signal color: an agent controls this page. */
+  --omw-primary-tint: rgb(0 0 0 / 0.04);
+  --omw-primary-soft: #f4f4f5;
+  --omw-linear-accent: #5e6ad2;
+  /* Chrome band / master rail tint. */
+  --omw-rail: #fafafa;
+  --omw-rail-deep: #f4f4f5;
+  --omw-rail-ink: #171717;
+  --omw-rail-ink-secondary: #666666;
+  --omw-rail-fill: rgb(0 0 0 / 0.045);
+  /* Signal color: an agent controls this page or awaits time-bounded confirmation. */
   --omw-live: #ffb020;
   --omw-live-ink: #8a5300;
-  --omw-danger: #b3261e;
-  --omw-success: #1d7a4c;
+  --omw-danger: #cb2b2b;
+  --omw-success: #16794f;
   --omw-warning: #8a5300;
-  --omw-canvas: #f4f5f7;
+  --omw-canvas: #ffffff;
   --omw-surface: #ffffff;
-  --omw-ink: #101318;
-  --omw-ink-secondary: #5a6270;
-  --omw-hairline: rgb(16 19 24 / 0.09);
-  --omw-control: rgb(16 19 24 / 0.14);
-  --omw-fill: rgb(16 19 24 / 0.045);
-  --omw-shadow-float: 0 12px 32px rgb(16 19 24 / 0.14), 0 2px 6px rgb(16 19 24 / 0.06);
+  --omw-ink: #171717;
+  --omw-ink-secondary: #666666;
+  --omw-hairline: #eaeaea;
+  --omw-control: #d4d4d8;
+  --omw-fill: rgb(0 0 0 / 0.03);
+  --omw-shadow-float: 0 8px 28px rgb(0 0 0 / 0.08), 0 0 0 1px rgb(0 0 0 / 0.08);
   --omw-font-sans:
     system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "PingFang SC",
     "Microsoft JhengHei", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
@@ -36,27 +35,28 @@
 }
 
 .dark {
-  --omw-primary: #f2f3f5;
+  --omw-primary: #f4f4f5;
   --omw-primary-hover: #ffffff;
-  --omw-primary-foreground: #101318;
-  --omw-primary-tint: rgb(242 243 245 / 0.12);
-  --omw-primary-soft: rgb(242 243 245 / 0.08);
-  --omw-rail: #15181d;
-  --omw-rail-deep: #0b0d11;
-  --omw-rail-ink: #ffffff;
-  --omw-rail-ink-secondary: #9aa1ac;
-  --omw-rail-fill: rgb(255 255 255 / 0.08);
+  --omw-primary-foreground: #08080a;
+  --omw-primary-tint: rgb(255 255 255 / 0.06);
+  --omw-primary-soft: rgb(255 255 255 / 0.05);
+  --omw-linear-accent: #717ce0;
+  --omw-rail: #0d0d10;
+  --omw-rail-deep: #08080a;
+  --omw-rail-ink: #f4f4f5;
+  --omw-rail-ink-secondary: #8e8e98;
+  --omw-rail-fill: rgb(255 255 255 / 0.055);
   --omw-live: #ffb020;
   --omw-live-ink: #ffc453;
-  --omw-danger: #ff8f6b;
-  --omw-success: #5fd39a;
+  --omw-danger: #ff6b6b;
+  --omw-success: #3dd68c;
   --omw-warning: #ffc453;
-  --omw-canvas: #0b0d11;
-  --omw-surface: #15181d;
-  --omw-ink: #f2f3f5;
-  --omw-ink-secondary: #9aa1ac;
-  --omw-hairline: rgb(255 255 255 / 0.08);
-  --omw-control: rgb(255 255 255 / 0.14);
-  --omw-fill: rgb(255 255 255 / 0.06);
-  --omw-shadow-float: 0 12px 32px rgb(0 0 0 / 0.45), 0 2px 6px rgb(0 0 0 / 0.3);
+  --omw-canvas: #08080a;
+  --omw-surface: #111115;
+  --omw-ink: #f4f4f5;
+  --omw-ink-secondary: #8e8e98;
+  --omw-hairline: rgb(255 255 255 / 0.085);
+  --omw-control: rgb(255 255 255 / 0.16);
+  --omw-fill: rgb(255 255 255 / 0.035);
+  --omw-shadow-float: 0 16px 40px rgb(0 0 0 / 0.65), 0 0 0 1px rgb(255 255 255 / 0.1);
 }

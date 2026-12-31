@@ -1,91 +1,170 @@
-import { ArrowUpRightIcon, ListChecksIcon, Settings2Icon } from "lucide-react";
+import { ArrowUpRightIcon, RefreshCwIcon, TerminalIcon } from "lucide-react";
 import type * as React from "react";
 import { BrandMark } from "@/components/brand-mark";
 import { LanguageMenu } from "@/components/language-menu";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
+import { toastManager } from "@/components/ui/toast";
 import { version } from "@/lib/extension";
 import { useI18n } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
 
-export type View = "setup" | "settings";
+export type View = "setup" | "settings" | "approvals" | "permissions" | "doctor" | "advanced";
+export type SettingsTab = Exclude<View, "setup">;
 
 const docs = "https://oh-my-webbridge.github.io";
-const railItem =
-  "flex h-9 items-center gap-2.5 rounded-lg px-2.5 font-medium text-sm text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring [&_svg]:size-4 [&_svg]:shrink-0";
 
-// The full-tab extension view: a side rail with the navigation and one content
-// column. Below 768px the rail becomes a top bar.
+function CornerCrosshairs(): React.ReactElement {
+  return (
+    <>
+      <span
+        aria-hidden
+        className="pointer-events-none absolute -top-1 -start-[5px] h-[9px] w-[9px]"
+      >
+        <span className="absolute start-1/2 top-0 bottom-0 w-px -translate-x-1/2 bg-(--omw-control)" />
+        <span className="absolute top-1/2 start-0 end-0 h-px -translate-y-1/2 bg-(--omw-control)" />
+      </span>
+      <span aria-hidden className="pointer-events-none absolute -top-1 -end-[5px] h-[9px] w-[9px]">
+        <span className="absolute start-1/2 top-0 bottom-0 w-px -translate-x-1/2 bg-(--omw-control)" />
+        <span className="absolute top-1/2 start-0 end-0 h-px -translate-y-1/2 bg-(--omw-control)" />
+      </span>
+    </>
+  );
+}
+
+// Vercel Architectural Grid shell: sticky full-bleed header + optional flush underline tabs
+// over a centered 820px border-x structural column with zero static box-shadows.
 export function RailPage({
   view,
+  pendingCount = 0,
+  onSelectTab,
   children,
 }: {
   view: View;
+  pendingCount?: number;
+  onSelectTab?: (tab: SettingsTab) => void;
   children: React.ReactNode;
 }): React.ReactElement {
   const { t } = useI18n();
-  const items = [
-    { view: "setup", label: t("navSetup"), icon: ListChecksIcon },
-    { view: "settings", label: t("navSettings"), icon: Settings2Icon },
-  ] as const;
+  const isSettings = view !== "setup";
+  const settingsTabs: { id: SettingsTab; label: string }[] = [
+    { id: "settings", label: t("navOverview") },
+    { id: "approvals", label: t("navApprovals") },
+    { id: "permissions", label: t("navPermissions") },
+    { id: "doctor", label: t("navDoctor") },
+    { id: "advanced", label: t("navAdvanced") },
+  ];
+
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[248px_minmax(0,1fr)]">
-      <aside className="sticky top-0 z-10 flex h-14 items-center gap-2 bg-sidebar px-3 text-sidebar-foreground md:h-dvh md:flex-col md:items-stretch md:gap-6 md:px-4 md:py-5">
-        <div className="flex items-center gap-2.5 px-1 md:px-1.5">
-          {/* The mark's ink tile meets the ink rail, so a hairline keeps its outline. */}
-          <BrandMark className="size-7 rounded-[9px] ring-1 ring-white/15" />
-          <span className="hidden font-semibold text-[15px] text-sidebar-accent-foreground leading-5 md:inline">
-            {t("extensionName")}
-          </span>
-        </div>
-        <nav aria-label={t("navMain")} className="flex flex-1 gap-1 md:flex-none md:flex-col">
-          {items.map((item) => (
-            <a
-              aria-current={item.view === view ? "page" : undefined}
-              className={cn(
-                railItem,
-                "aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground",
-              )}
-              href={`#${item.view}`}
-              key={item.view}
+    <div className="min-h-dvh bg-background text-foreground">
+      <header className="omw-chrome-glass sticky top-0 z-20 border-b border-border">
+        <div className="mx-auto flex h-11 max-w-[820px] items-center justify-between gap-3 px-4 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2 text-[13px]">
+            <BrandMark className="size-5 shrink-0 rounded-[4px]" />
+            <span className="truncate font-semibold">{t("extensionName")}</span>
+            <span className="text-muted-foreground">/</span>
+            <span className="font-mono text-xs text-muted-foreground tabular-nums">v{version}</span>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {isSettings ? (
+              <Button
+                onClick={() => {
+                  location.hash = "#setup";
+                }}
+                size="xs"
+                variant="ghost"
+              >
+                <RefreshCwIcon aria-hidden />
+                {t("rePairAction")}
+              </Button>
+            ) : (
+              <Button
+                onClick={() => {
+                  location.hash = "#settings";
+                }}
+                size="xs"
+                variant="ghost"
+              >
+                {t("navSettings")}
+              </Button>
+            )}
+            <Button
+              onClick={() => {
+                void navigator.clipboard?.writeText("omw doctor").catch(() => {});
+                toastManager.add({ title: t("doctorCopiedCmd"), type: "success" });
+              }}
+              size="xs"
+              variant="outline"
             >
-              <item.icon aria-hidden />
-              {item.label}
+              <TerminalIcon aria-hidden />
+              {t("doctorCopyCmd")}
+            </Button>
+            <LanguageMenu className="w-auto max-md:[&>span]:sr-only" />
+            <a
+              aria-label={t("documentation")}
+              className="inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-(--omw-fill) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              href={docs}
+              rel="noreferrer"
+              target="_blank"
+            >
+              <ArrowUpRightIcon aria-hidden className="size-4" />
             </a>
-          ))}
-        </nav>
-        <div className="flex items-center gap-1 md:mt-auto md:flex-col md:items-stretch">
-          <LanguageMenu className="w-auto text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring data-popup-open:bg-sidebar-accent max-md:[&>span]:sr-only md:w-full" />
-          <a
-            className={cn(railItem, "hidden md:flex")}
-            href={docs}
-            rel="noreferrer"
-            target="_blank"
-          >
-            <ArrowUpRightIcon aria-hidden />
-            {t("documentation")}
-          </a>
-          <p className="hidden px-2.5 pt-2 type-caption text-sidebar-foreground/80 tabular-nums md:block">
-            {t("versionLabel", { version })}
-          </p>
+          </div>
         </div>
-      </aside>
-      <main className="px-5 pt-8 pb-16 md:px-10 md:pt-12">
-        <div className="mx-auto w-full max-w-[640px] md:mx-0">{children}</div>
+
+        {isSettings && onSelectTab && (
+          <div className="mx-auto max-w-[820px] px-4 sm:px-5">
+            <Tabs onValueChange={(value) => onSelectTab(value as SettingsTab)} value={view}>
+              <TabsList className="gap-5" variant="underline">
+                {settingsTabs.map((item) => (
+                  <TabsTab
+                    className="px-0.5 text-[13px]"
+                    data-settings-tab={item.id}
+                    key={item.id}
+                    value={item.id}
+                  >
+                    {item.label}
+                    {item.id === "approvals" && pendingCount > 0 && (
+                      <span className="ms-1.5 font-mono text-[11px] font-semibold text-live-ink tabular-nums">
+                        {pendingCount}
+                      </span>
+                    )}
+                  </TabsTab>
+                ))}
+              </TabsList>
+            </Tabs>
+          </div>
+        )}
+      </header>
+
+      <main className="mx-auto max-w-[820px] px-2 sm:px-0">
+        <div className="omw-spec-top relative min-h-[calc(100dvh-45px)] border-x border-border bg-background">
+          <CornerCrosshairs />
+          {children}
+        </div>
       </main>
     </div>
   );
 }
 
-// The first heading of a rail page and an optional caption line under it.
+// Flush Vercel heading band at the top of the 820px column.
 export function PageTitle({
   title,
+  meta,
   children,
 }: {
   title: string;
+  meta?: React.ReactNode;
   children?: React.ReactNode;
 }): React.ReactElement {
   return (
-    <header className="mb-6">
-      <h1 className="type-title-l">{title}</h1>
+    <header className="border-b border-border px-5 py-3.5">
+      <div className="flex items-baseline justify-between gap-3">
+        <h1 className="type-title-l">{title}</h1>
+        {meta && (
+          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">{meta}</span>
+        )}
+      </div>
       {children}
     </header>
   );

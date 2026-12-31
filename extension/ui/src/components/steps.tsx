@@ -8,11 +8,10 @@ export type StepState = "done" | "current" | "upcoming";
 
 const spring = { type: "spring", bounce: 0, duration: 0.35 } as const;
 
-// One surface with a row for each step. The current step shows its body,
-// finished steps collapse to a checked title, later steps show their title.
+// Flush vertical hairline track for multi-step verification (no outer card radius or drop shadow).
 export function Steps({ children }: { children: React.ReactNode }): React.ReactElement {
   return (
-    <ol className="overflow-hidden rounded-[14px] border bg-card bg-clip-padding">{children}</ol>
+    <ol className="divide-y divide-border border-b border-border bg-background">{children}</ol>
   );
 }
 
@@ -35,14 +34,11 @@ export function Step({
 }): React.ReactElement {
   const reduced = useReducedMotion();
   return (
-    <li
-      aria-current={state === "current" ? "step" : undefined}
-      className="flex gap-4 border-t px-5 py-4 first:border-t-0"
-    >
+    <li aria-current={state === "current" ? "step" : undefined} className="flex gap-3.5 px-5 py-4">
       <span
         className={cn(
-          "relative flex size-7 shrink-0 items-center justify-center rounded-full font-semibold text-xs tabular-nums transition-colors",
-          state === "done" && "bg-success text-card",
+          "relative mt-0.5 flex size-5.5 shrink-0 items-center justify-center rounded-full font-semibold text-[11px] tabular-nums transition-colors",
+          state === "done" && "bg-success text-background",
           state === "current" && "bg-primary text-primary-foreground",
           state === "upcoming" && "border border-input text-muted-foreground",
         )}
@@ -51,15 +47,15 @@ export function Step({
           {state === "done" ? (
             <motion.span
               animate={{ opacity: 1, scale: 1 }}
-              initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.5 }}
+              initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.7 }}
               key="done"
               transition={spring}
             >
-              <CheckIcon aria-hidden className="size-4" strokeWidth={2.5} />
+              <CheckIcon aria-hidden className="size-3.5" strokeWidth={2.5} />
             </motion.span>
           ) : state === "current" && busy ? (
             <motion.span animate={{ opacity: 1 }} initial={{ opacity: 0 }} key="busy">
-              <Spinner className="size-4" />
+              <Spinner className="size-3.5" />
             </motion.span>
           ) : (
             <motion.span animate={{ opacity: 1 }} initial={{ opacity: 0 }} key="index">
@@ -68,12 +64,20 @@ export function Step({
           )}
         </AnimatePresence>
       </span>
-      <div className="min-w-0 flex-1 pt-0.5">
-        <h2 className={cn("type-title", state === "upcoming" && "text-muted-foreground")}>
-          {title}
-        </h2>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-2">
+          <h2
+            className={cn(
+              "text-[14px] font-semibold leading-5",
+              state === "upcoming" && "font-medium text-muted-foreground",
+            )}
+          >
+            {title}
+          </h2>
+          {state === "done" && <span className="font-mono text-[11px] text-success">DONE</span>}
+        </div>
         {state === "done" && summary && (
-          <p className="mt-0.5 text-muted-foreground text-sm">{summary}</p>
+          <p className="mt-0.5 text-muted-foreground text-xs">{summary}</p>
         )}
         <AnimatePresence initial={false}>
           {state === "current" && (
