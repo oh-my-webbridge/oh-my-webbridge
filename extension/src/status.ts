@@ -1,7 +1,14 @@
 // State that the background publishes for the toolbar icon, the popup and the
 // app page. The background owns every write; the pages only read it, except
 // for the token and preferences in chrome.storage.local.
-import { channelVersion, generateChannelKey, validKey, type ChannelKeys } from "./channel.js";
+import {
+  channelVersion,
+  generateChannelKey,
+  validKey,
+  type ChannelKeys,
+  type PairDiscovery,
+  type PairV1Client,
+} from "./channel.js";
 import type { LanguageChoice } from "./i18n.js";
 
 export const daemonOrigin = "http://127.0.0.1:17373";
@@ -186,4 +193,111 @@ export async function saveToken(token: string, channel?: ChannelKeys): Promise<v
   if (channel) await chrome.storage.local.set({ channel });
   else await chrome.storage.local.remove("channel");
   await chrome.storage.local.set({ token, paused: false });
+}
+
+export async function readPingDiscovery(signal?: AbortSignal): Promise<PairDiscovery | undefined> {
+  try {
+    const response = await fetch(`${daemonOrigin}/ping`, {
+      cache: "no-store",
+      credentials: "omit",
+      redirect: "error",
+      signal: signal ?? AbortSignal.timeout(2000),
+    });
+    if (!response.ok) return undefined;
+    const status = (await response.json()) as { pairing?: PairDiscovery } | null;
+    const p = status?.pairing;
+    if (p?.protocol === "pair.v1" && p.sid && validKey(p.daemon_eph) && validKey(p.daemon_static)) {
+      return p;
+    }
+  } catch {
+    // Daemon offline or older daemon without Pair v1 discovery.
+  }
+  return undefined;
+}
+
+export async function proposePairV1(
+  discovery: PairDiscovery,
+  client: PairV1Client,
+  extVersion: string,
+): Promise<
+  | { ok: true; proposalId: string; expiresIn: number }
+  | { ok: false; reason: "offline" | "busy" | "rejected" }
+> {
+  let response: Response;
+  try {
+    response = await fetch(`${daemonOrigin}/pair/v1/propose`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sid: discovery.sid,
+        eph: client.ephPublic,
+        static: client.staticKeys.publicKey,
+        ext_version: extVersion,
+      }),
+      signal: AbortSignal.timeout(4000),
+    });
+  } catch {
+    return { ok: false, reason: "offline" };
+  }
+  if (response.status === 429) return { ok: false, reason: "busy" };
+  if (!response.ok) return { ok: false, reason: "rejected" };
+  const data = (await response.json()) as { proposal_id?: string; expires_in_seconds?: number };
+  if (!data.proposal_id) return { ok: false, reason: "rejected" };
+  return { ok: true, proposalId: data.proposal_id, expiresIn: data.expires_in_seconds ?? 300 };
+}
+
+export async function claimPairV1(
+  sid: string,
+  proposalId: string,
+  client: PairV1Client,
+): Promise<{ state: "paired" | "pending" | "failed" }> {
+  try {
+    const proof = await client.proveClaim();
+    const response = await fetch(`${daemonOrigin}/pair/v1/claim`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sid, proposal_id: proposalId, proof }),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (response.status === 202) return { state: "pending" };
+    if (!response.ok) return { state: "failed" };
+    const { nonce, ciphertext } = (await response.json()) as {
+      nonce?: string;
+      ciphertext?: string;
+    };
+    if (!nonce || !ciphertext) return { state: "failed" };
+    const { token, key } = await client.openBundle(nonce, ciphertext);
+    if (!validToken(token) || !validKey(key)) return { state: "failed" };
+    await saveToken(token, { ...client.staticKeys, daemonKey: key });
+    return { state: "paired" };
+  } catch {
+    return { state: "failed" };
+  }
+}
+
+export type InstalledSkill = { client: string; dir: string; version: string; updated?: string };
+
+export async function readSkillsStatus(token: string): Promise<InstalledSkill[] | undefined> {
+  if (!validToken(token)) return undefined;
+  try {
+    const response = await fetch(`${daemonOrigin}/skills`, {
+      cache: "no-store",
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!response.ok) return undefined;
+    const data = (await response.json()) as { entries?: InstalledSkill[] } | null;
+    return Array.isArray(data?.entries) ? data.entries : [];
+  } catch {
+    return undefined;
+  }
+}
+
+export async function refreshSkillsStatus(token: string): Promise<void> {
+  if (!validToken(token)) return;
+  await fetch(`${daemonOrigin}/skills`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(5000),
+  }).catch(() => {});
 }
