@@ -8,6 +8,15 @@ import (
 	"syscall"
 )
 
+func terminalInput(f *os.File) bool {
+	info, err := f.Stat()
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	null, err := os.Stat(os.DevNull)
+	return err == nil && !os.SameFile(info, null)
+}
+
 // detach starts a background process in a session of its own, so it outlives
 // the terminal that ran it. Its output goes to log.
 func detach(name string, args, env []string, log *os.File) (*os.Process, error) {

@@ -44,7 +44,7 @@ type Server struct {
 	FiltersStatus func() any
 	UpdateFilters func(ctx context.Context, path string, raw []byte) (any, error)
 	// SkillsStatus and RefreshSkills report or refresh tracked skill directories.
-	SkillsStatus  func() any
+	SkillsStatus  func() (any, error)
 	RefreshSkills func() (any, error)
 	admitted      chan struct{}
 	ordinary      map[string]chan struct{}
@@ -205,7 +205,12 @@ func (s *Server) Handler() http.Handler {
 			jsonOut(w, 200, map[string]any{"entries": []any{}})
 			return
 		}
-		jsonOut(w, 200, s.SkillsStatus())
+		report, err := s.SkillsStatus()
+		if err != nil {
+			replyError(w, "", &Fault{"skill_status_failed", err.Error()})
+			return
+		}
+		jsonOut(w, 200, report)
 	})
 	mux.HandleFunc("POST /skills", func(w http.ResponseWriter, r *http.Request) {
 		if s.RefreshSkills == nil {

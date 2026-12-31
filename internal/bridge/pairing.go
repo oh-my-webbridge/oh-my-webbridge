@@ -9,7 +9,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -44,19 +43,19 @@ const (
 var validSID = regexp.MustCompile(`^[0-9a-f]{32,64}$`)
 
 type pairing struct {
-	mu          sync.Mutex
-	code        string
-	sid         string
-	ephemeral   *ecdh.PrivateKey
-	daemonKey   *ecdh.PrivateKey
-	expires     time.Time
-	attempts    int
-	browser     string
-	proposals   []*pairV1Proposal
-	approvedID  string
-	rateStart   time.Time
-	rateCount   int
-	now         func() time.Time
+	mu         sync.Mutex
+	code       string
+	sid        string
+	ephemeral  *ecdh.PrivateKey
+	daemonKey  *ecdh.PrivateKey
+	expires    time.Time
+	attempts   int
+	browser    string
+	proposals  []*pairV1Proposal
+	approvedID string
+	rateStart  time.Time
+	rateCount  int
+	now        func() time.Time
 }
 
 type pairV1Proposal struct {
@@ -107,23 +106,6 @@ func randomHex(nBytes int) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(buf), nil
-}
-
-func keyFingerprint(keyB64 string) (string, error) {
-	pub, err := parsePublic(keyB64)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(pub.Bytes())
-	return hex.EncodeToString(sum[:8]), nil
-}
-
-func formatKeyGroups(hexDigest string) string {
-	var groups []string
-	for i := 0; i+4 <= len(hexDigest); i += 4 {
-		groups = append(groups, hexDigest[i:i+4])
-	}
-	return strings.Join(groups, " ")
 }
 
 func pairV1Transcript(sid, origin, browser, ephD, staticD, ephX, staticX string) []byte {
@@ -218,12 +200,12 @@ func (p *pairing) start(daemonStatic *ecdh.PrivateKey) (code, sid string, ttl ti
 	if err != nil {
 		return "", "", 0, fmt.Errorf("generate pairing sid: %w", err)
 	}
-	eph, err := ecdh.X25519().GenerateKey(rand.Reader)
-	if err != nil {
-		return "", "", 0, fmt.Errorf("generate ephemeral key: %w", err)
-	}
-	if daemonStatic == nil {
-		daemonStatic = eph
+	var eph *ecdh.PrivateKey
+	if daemonStatic != nil {
+		eph, err = ecdh.X25519().GenerateKey(rand.Reader)
+		if err != nil {
+			return "", "", 0, fmt.Errorf("generate ephemeral key: %w", err)
+		}
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -241,7 +223,7 @@ func (p *pairing) start(daemonStatic *ecdh.PrivateKey) (code, sid string, ttl ti
 func (p *pairing) discovery() *PairDiscovery {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !p.activeLocked() {
+	if !p.activeLocked() || p.ephemeral == nil {
 		return nil
 	}
 	rem := max(1, int(p.expires.Sub(p.now()).Seconds()))
@@ -269,7 +251,7 @@ func (p *pairing) state() PairingState {
 				Browser:        prop.Browser,
 				Official:       prop.Official,
 				ExtVersion:     prop.ExtVersion,
-				KeyFingerprint: formatKeyGroups(prop.KeyFingerprint),
+				KeyFingerprint: prop.KeyFingerprint,
 				SAS:            prop.SAS[:3] + " " + prop.SAS[3:],
 			})
 		}
@@ -331,7 +313,7 @@ func (p *pairing) propose(sid, origin, browser, ephX, staticX, extVersion string
 	if p.rateCount > pairV1RateMaxCalls {
 		return "", 0, errPairRateLimited
 	}
-	if !p.activeLocked() || p.approvedID != "" || subtle.ConstantTimeCompare([]byte(sid), []byte(p.sid)) != 1 {
+	if !p.activeLocked() || p.ephemeral == nil || p.approvedID != "" || subtle.ConstantTimeCompare([]byte(sid), []byte(p.sid)) != 1 {
 		return "", 0, errPairInvalidSession
 	}
 
@@ -353,10 +335,6 @@ func (p *pairing) propose(sid, origin, browser, ephX, staticX, extVersion string
 	if err != nil {
 		return "", 0, err
 	}
-	fp, err := keyFingerprint(staticX)
-	if err != nil {
-		return "", 0, err
-	}
 	id, err := randomHex(8)
 	if err != nil {
 		return "", 0, err
@@ -368,7 +346,7 @@ func (p *pairing) propose(sid, origin, browser, ephX, staticX, extVersion string
 		Official:       origin == officialChromeOrigin,
 		ExtVersion:     extVersion,
 		StaticKey:      staticX,
-		KeyFingerprint: fp,
+		KeyFingerprint: Fingerprint(staticX),
 		SAS:            sas,
 		Transcript:     transcript,
 		ClaimKey:       kClaim,
@@ -427,7 +405,7 @@ func (p *pairing) claim(sid, proposalID, origin, proofB64, token string, channel
 	mac.Write([]byte("claim"))
 	mac.Write(target.Transcript)
 	expectedProof := mac.Sum(nil)
-	gotProof, decErr := base64.RawURLEncoding.DecodeString(proofB64)
+	gotProof, decErr := b64.DecodeString(proofB64)
 	if decErr != nil || !hmac.Equal(gotProof, expectedProof) {
 		return "", "", errors.New("invalid claim proof")
 	}
@@ -476,7 +454,7 @@ func (s *Server) ping(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) startPairing(w http.ResponseWriter, r *http.Request) {
 	var staticPriv *ecdh.PrivateKey
-	if s.Channel != nil {
+	if s.Channel != nil && r.URL.Query().Get("mode") != "code" {
 		staticPriv = s.Channel.private
 	}
 	code, sid, ttl, err := s.pairing.start(staticPriv)
@@ -484,12 +462,15 @@ func (s *Server) startPairing(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, 500, Reply{Error: &Fault{Code: "internal", Message: err.Error()}})
 		return
 	}
-	jsonOut(w, 200, map[string]any{
+	reply := map[string]any{
 		"code":               code,
 		"sid":                sid,
-		"launch_url":         fmt.Sprintf("http://%s/pair/launch?sid=%s", s.Config.Address, sid),
 		"expires_in_seconds": int(ttl.Seconds()),
-	})
+	}
+	if staticPriv != nil {
+		reply["launch_url"] = fmt.Sprintf("http://%s/pair/launch?sid=%s", r.Host, sid)
+	}
+	jsonOut(w, 200, reply)
 }
 
 func (s *Server) pairingState(w http.ResponseWriter, r *http.Request) {
