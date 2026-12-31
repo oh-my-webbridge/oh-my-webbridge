@@ -22,7 +22,7 @@ foreach ($name in @("Ok", "Warn", "Resolve-SkillTarget", "Remove-LegacyCodexSkil
 }
 
 $linkType = if ($env:OS -eq "Windows_NT") { "Junction" } else { "SymbolicLink" }
-foreach ($case in @("copy", "dot-segment", "independent", "chain", "profile", "notes", "folder", "alias-home", "linked-home")) {
+foreach ($case in @("copy", "dot-segment", "independent", "chain", "profile", "notes", "folder", "alias-home", "linked-home", "edited-guide")) {
   $homeDir = Join-Path $Root $case
   $skills = Join-Path $homeDir ".codex/skills"
   $legacy = Join-Path $skills "oh-my-webbridge"
@@ -45,16 +45,19 @@ foreach ($case in @("copy", "dot-segment", "independent", "chain", "profile", "n
   if ($case -eq "profile") {
     New-Item -ItemType $linkType -Path (Join-Path $homeDir ".cursor") -Target (Join-Path $homeDir ".codex") | Out-Null
   }
-  if ($case -in @("alias-home", "linked-home")) {
+  if ($case -in @("alias-home", "linked-home", "edited-guide")) {
     $custom = Join-Path $homeDir "custom"
     $customSkills = Join-Path $custom "skills"
     $codexDirs += $customSkills
-    if ($case -eq "alias-home") {
+    if ($case -ne "linked-home") {
       New-Item -ItemType $linkType -Path $custom -Target (Join-Path $homeDir ".codex") | Out-Null
     } else {
       New-Item -ItemType Directory -Path $customSkills -Force | Out-Null
       New-Item -ItemType $linkType -Path (Join-Path $customSkills "oh-my-webbridge") -Target $legacy | Out-Null
     }
+  }
+  if ($case -eq "edited-guide") {
+    Add-Content -LiteralPath (Join-Path $legacy "SKILL.md") -Value "Local changes"
   }
   if ($case -eq "notes") {
     Set-Content -LiteralPath (Join-Path $legacy "references/notes.mdx") -Value "local"

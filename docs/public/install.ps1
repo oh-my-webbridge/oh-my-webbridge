@@ -285,7 +285,10 @@ Options:
       }
       if (-not $item.PSIsContainer) { return $false }
       $guidePath = Join-Path $codexSkill "SKILL.md"
-      $hasGuide = (Test-Path -LiteralPath $guidePath -PathType Leaf) -and (Select-String -LiteralPath $guidePath -SimpleMatch -Pattern "oh-my-webbridge" -Quiet)
+      $shippedGuide = Join-Path $CanonicalSkill "SKILL.md"
+      $sameGuide = (Test-Path -LiteralPath $guidePath -PathType Leaf) -and
+        (Test-Path -LiteralPath $shippedGuide -PathType Leaf) -and
+        (Get-FileHash -LiteralPath $guidePath).Hash -eq (Get-FileHash -LiteralPath $shippedGuide).Hash
       # The caller can supply an 8.3 path or a dot segment. Measure the
       # prefix in the same form as the children's FullName property.
       $prefixLen = $item.FullName.TrimEnd('\', '/').Length + 1
@@ -302,7 +305,7 @@ Options:
           }
           $rel -ne "SKILL.md" -and $_.Name -notin @(".DS_Store", "Thumbs.db")
         })
-      if ($hasGuide -and $extra.Count -eq 0) {
+      if ($sameGuide -and $extra.Count -eq 0) {
         Remove-Item -LiteralPath $codexSkill -Recurse -Force
         Remove-Item -LiteralPath $lockFile -Force -ErrorAction SilentlyContinue
         Ok "removed duplicate agent skill in $codexSkill (Codex reads $HOME\.agents\skills)"

@@ -2,6 +2,7 @@ package skills
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,10 +48,10 @@ func Record(configDir, parent, version string, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	return recordTargets(configDir, []TargetStatus{{Dir: abs, Version: version}}, now)
+	return recordTargets(configDir, []TargetStatus{{Dir: abs, Version: version}}, nil, now)
 }
 
-func recordTargets(configDir string, targets []TargetStatus, now time.Time) error {
+func recordTargets(configDir string, targets []TargetStatus, retired []string, now time.Time) error {
 	if configDir == "" || len(targets) == 0 {
 		return nil
 	}
@@ -68,6 +69,9 @@ func recordTargets(configDir string, targets []TargetStatus, now time.Time) erro
 		return err
 	}
 	entries, _ = normalizeAndDeduplicateEntries(entries, targets[0].Version)
+	for _, dir := range retired {
+		entries, _ = pruneSkillDir(entries, dir, false)
+	}
 	byKey := make(map[string]int, len(entries))
 	for i := range entries {
 		byKey[canonicalSkillKey(entries[i].Dir)] = i
@@ -116,6 +120,9 @@ func RefreshInstalled(configDir, version string, now time.Time) ([]string, error
 	entries, changed := normalizeAndDeduplicateEntries(entries, version)
 
 	canonicalDir, codexDirs, manageCodex := homeCodexPaths(entries)
+	// A failed migration can leave an unchecked copy in the registry. Don't
+	// overwrite its files in the general refresh pass below.
+	skipRefresh := make(map[string]bool)
 	canonicalOK := false
 	if manageCodex {
 		var migErr error
@@ -126,6 +133,9 @@ func RefreshInstalled(configDir, version string, now time.Time) ([]string, error
 		changed = changed || migChanged
 		if migErr != nil {
 			errs = append(errs, migErr)
+			for _, dir := range codexDirs {
+				skipRefresh[canonicalSkillKey(dir)] = true
+			}
 		}
 		if canonicalOK {
 			canonicalTarget := filepath.Join(canonicalDir, "oh-my-webbridge")
@@ -133,11 +143,13 @@ func RefreshInstalled(configDir, version string, now time.Time) ([]string, error
 				if sameSkillPath(codexSkills, canonicalDir) {
 					continue
 				}
-				removed, cleanErr := cleanupLegacyCodexSkill(codexSkills, canonicalTarget, DetectOptions{})
+				retired, cleanErr := cleanupLegacyCodexSkill(codexSkills, canonicalTarget, DetectOptions{})
 				if cleanErr != nil {
 					errs = append(errs, cleanErr)
+					skipRefresh[canonicalSkillKey(codexSkills)] = true
+					continue
 				}
-				if removed {
+				if retired {
 					entries, changed = pruneSkillDir(entries, codexSkills, changed)
 				}
 			}
@@ -157,7 +169,7 @@ func RefreshInstalled(configDir, version string, now time.Time) ([]string, error
 			continue
 		}
 		seen[key] = true
-		if entry.Version != version {
+		if !skipRefresh[key] && entry.Version != version {
 			if err := Install(entry.Dir, true); err != nil {
 				errs = append(errs, err)
 				kept = append(kept, entry)
@@ -391,45 +403,54 @@ func legacySkillInUse(codexSkills string, legacy fs.FileInfo, opts DetectOptions
 			clients = append(clients, ClientTarget{Dir: dir})
 		}
 	}
-	legacyPath := filepath.Join(codexSkills, "oh-my-webbridge")
 	for _, client := range clients {
 		path := filepath.Join(client.Dir, "oh-my-webbridge")
-		if sameSkillPath(path, legacyPath) && (legacy.IsDir() || usesSkillLink(path, legacy)) {
+		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if usesSkillPath(path, legacy) {
 			return true
 		}
 	}
 	return false
 }
 
-// Two clients can reach the same guide through independent chains. Compare
-// each link itself and keep the legacy path if the chain cannot be resolved.
-func usesSkillLink(path string, legacy fs.FileInfo) bool {
+// A link followed by ".." is still needed to reach the next directory.
+// Expand the outermost link first, leaving the remaining path intact.
+func usesSkillPath(path string, legacy fs.FileInfo) bool {
+	const sep = string(filepath.Separator)
 	for range 64 {
-		info, err := os.Lstat(path)
-		if err != nil || os.SameFile(info, legacy) {
-			return true
+		var link string
+		volume := filepath.VolumeName(path)
+		for part := strings.TrimRight(path, sep); len(part) > len(volume); {
+			info, err := os.Lstat(part)
+			if err != nil || os.SameFile(info, legacy) {
+				return true
+			}
+			if info.Mode()&os.ModeSymlink != 0 {
+				link = part
+			}
+			dir, _ := filepath.Split(part)
+			part = strings.TrimRight(dir, sep)
 		}
-		if info.Mode()&os.ModeSymlink == 0 {
+		if link == "" {
 			return false
 		}
-		link, err := os.Readlink(path)
+		target, err := os.Readlink(link)
 		if err != nil {
 			return true
 		}
-		// Let the filesystem resolve ".." after any linked ancestor. Joining
-		// or cleaning first can redirect the lookup to a different profile.
-		if !filepath.IsAbs(link) {
-			dir, _ := filepath.Split(path)
-			link = dir + link
+		if !filepath.IsAbs(target) {
+			dir, _ := filepath.Split(link)
+			target = dir + target
 		}
-		path = strings.TrimRight(filepath.FromSlash(link), string(filepath.Separator))
-		if base := filepath.Base(path); base == "." || base == ".." {
-			return true
-		}
+		path = filepath.FromSlash(target) + path[len(link):]
 	}
 	return true
 }
 
+// The result tells refresh to retire a removed or locally edited copy from
+// skills.json. Shared paths still belong to their other clients.
 func cleanupLegacyCodexSkill(codexSkills, canonicalTarget string, opts DetectOptions) (bool, error) {
 	codexTarget := filepath.Join(codexSkills, "oh-my-webbridge")
 	info, err := os.Lstat(codexTarget)
@@ -488,7 +509,7 @@ func cleanupLegacyCodexSkill(codexSkills, canonicalTarget string, opts DetectOpt
 	}
 	if !managed {
 		slog.Warn("kept duplicate skill with custom files", "path", codexTarget)
-		return false, nil
+		return true, nil
 	}
 	if err := os.RemoveAll(codexTarget); err != nil {
 		return false, err
@@ -499,51 +520,83 @@ func cleanupLegacyCodexSkill(codexSkills, canonicalTarget string, opts DetectOpt
 }
 
 func isManagedSkillCopy(dir string) (bool, error) {
-	guidePath := filepath.Join(dir, "SKILL.md")
-	guideInfo, err := os.Lstat(guidePath)
-	if err != nil || !guideInfo.Mode().IsRegular() {
-		return false, nil
-	}
-	data, err := os.ReadFile(guidePath)
-	if err != nil || !bytes.Contains(data, []byte("oh-my-webbridge")) {
-		return false, nil
-	}
-	clean := true
-	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, walkErr error) error {
+	files := os.DirFS(dir)
+	manifest := sha256.New()
+	current, hasGuide, extra := true, false, false
+	err := fs.WalkDir(files, ".", func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		rel, err := filepath.Rel(dir, path)
+		if path == "." || (entry.IsDir() && path == "references") {
+			return nil
+		}
+		if entry.Type().IsRegular() && (entry.Name() == ".DS_Store" || entry.Name() == "Thumbs.db") {
+			return nil
+		}
+		var bundled []byte
+		switch {
+		case path == "SKILL.md" && entry.Type().IsRegular():
+			hasGuide = true
+			bundled = []byte(Guide)
+		case strings.HasPrefix(path, "references/"):
+			ref := strings.TrimPrefix(path, "references/")
+			shipped, err := fs.Stat(docs.References, ref)
+			if err != nil || shipped.Mode().Type() != entry.Type() {
+				extra = true
+				return fs.SkipAll
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			bundled, err = docs.References.ReadFile(ref)
+			if err != nil {
+				return err
+			}
+		default:
+			extra = true
+			return fs.SkipAll
+		}
+		info, err := entry.Info()
 		if err != nil {
 			return err
 		}
-		if rel == "." {
-			return nil
-		}
-		relSlash := filepath.ToSlash(rel)
-		if entry.Type()&os.ModeSymlink != 0 {
-			clean = false
+		if info.Size() > 1<<20 {
+			extra = true
 			return fs.SkipAll
 		}
-		name := entry.Name()
-		if entry.Type().IsRegular() && (relSlash == "SKILL.md" || name == ".DS_Store" || name == "Thumbs.db") {
-			return nil
+		data, err := fs.ReadFile(files, path)
+		if err != nil {
+			return err
 		}
-		if relSlash == "references" && entry.IsDir() {
-			return nil
-		}
-		if path, ok := strings.CutPrefix(relSlash, "references/"); ok {
-			if shipped, err := fs.Stat(docs.References, path); err == nil && shipped.Mode().Type() == entry.Type() {
-				return nil
-			}
-		}
-		clean = false
-		return fs.SkipAll
+		current = current && bytes.Equal(data, bundled)
+		fmt.Fprintf(manifest, "%x  %s\n", sha256.Sum256(data), path)
+		return nil
 	})
-	if err != nil {
+	if err != nil || !hasGuide || extra {
 		return false, err
 	}
-	return clean, nil
+	return current || isLegacyBundle(fmt.Sprintf("%x", manifest.Sum(nil))), nil
+}
+
+// Before automatic client detection, installs recorded a version but no file
+// hashes. Only recognize complete published bundles, using the SHA-256 of
+// sha256sum output for SKILL.md and its references in WalkDir order.
+func isLegacyBundle(digest string) bool {
+	switch digest {
+	case "e3cbc24be7e2c6b27d9298147fe46b99f80d5205898f3a5bcae4f911ea7f1bf2", // 0.1.1
+		"abdf439e77d09d8116e7c6afa5911f5b9627cc69bdfa4b121ce6990a64c3f529", // 0.2.0–0.2.1
+		"2a9818f0774bd86085e18144531e44d6f1844c75399d28a928b0e45febcff2bc", // 0.2.2
+		"3da5beabe6018a64df30c59c3db8894efd2ede7a0b307085bafe0dca75acb378", // 0.3.0
+		"dec43089b66d049ba476cc6bb08c30117d27f937df2486a6b4043d266a355d53", // 0.3.1
+		"ad23912be2962c9379740247466c25da355dd5348e19df55e8a1d9664a305be5", // 0.4.0
+		"bef0e736040d05bd214fe0734cdfc2233e35c698f0a131f9fd8b7e7431f7e35c", // 0.4.1
+		"6b8d2355a1974f907c522902c059a575cc047e9718eba5ba5cd157006e0f03cc", // 0.5.0
+		"2f3ed8581092d2e615367d648fd96b38989c86b32f8621224e6cc4254eb1afa2", // 0.6.0–0.6.1
+		"f14de1cf1b0337857c4fbcb10414096ce4546a20355031bea6e9f4f283998f1d", // 0.6.2
+		"2e92939d32064117220c593bc71f24ef376dafdbaceebd90b3e44a69d95270ad": // 0.7.0
+		return true
+	}
+	return false
 }
 
 func pruneSkillDir(entries []Entry, dir string, changed bool) ([]Entry, bool) {

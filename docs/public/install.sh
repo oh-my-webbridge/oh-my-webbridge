@@ -388,38 +388,43 @@ has_only_bundled_paths() {
   done
 }
 
-# Clients can share the canonical guide without going through the Codex link.
-independent_skill_path() {
-  local path="$1" codex_skills="$2" canonical="$3" parent link hop
+# Resolve the outermost link first. A later ".." can leave the old skill
+# directory, but the client still needs the link to traverse that path.
+independent_skill_path() (
+  local path="$1" codex_skills="$2" part parent link target hop
+  shopt -s nocasematch
+  [[ "$path" = /* ]] || path="$PWD/$path"
   for ((hop = 0; hop < 64; hop++)); do
-    if [ ! -L "$path" ]; then
-      same_dir "$path" "$canonical"
-      return
-    fi
-    parent="${path%/*}"
-    same_dir "$parent" "$codex_skills" && return 1
-    link="$(readlink "$path")" || return 1
-    [[ "$link" = /* ]] || link="$parent/$link"
-    # A trailing separator makes -L inspect the target instead of the link.
-    path="${link%/}"
-    [[ "$path" != */ && "$path" != */. && "$path" != */.. ]] || return 1
+    part="$path"
+    link=""
+    while [[ "$part" = */* ]]; do
+      parent="${part%/*}"
+      if [[ "${part##*/}" = oh-my-webbridge ]] && same_dir "$parent" "$codex_skills"; then
+        return 1
+      fi
+      if [ -L "$part" ]; then link="$part"; fi
+      part="$parent"
+    done
+    [ -n "$link" ] || return 0
+    target="$(readlink "$link")" || return 1
+    [[ "$target" = /* ]] || target="${link%/*}/$target"
+    path="$target${path#"$link"}"
   done
   return 1
-}
+)
 
 cleanup_legacy_codex_skill() {
   local codex_skills="$1" client
   local codex_skill="$codex_skills/oh-my-webbridge"
   local canonical_skill="$canonical_dir/oh-my-webbridge"
   [ ! -L "$canonical_skill" ] || return 1
-  local -a others=("${client_dirs[@]}")
+  local -a others=("$canonical_dir" "${client_dirs[@]}")
   for client in "${codex_dirs[@]}"; do
     same_dir "$client" "$codex_skills" || others+=("$client")
   done
   for client in "${others[@]}"; do
-    same_dir "$client/oh-my-webbridge" "$codex_skill" || continue
-    [ -L "$codex_skill" ] || return 1
-    independent_skill_path "$client/oh-my-webbridge" "$codex_skills" "$canonical_skill" || return 1
+    [ -e "$client/oh-my-webbridge" ] || continue
+    independent_skill_path "$client/oh-my-webbridge" "$codex_skills" || return 1
   done
   if [ -L "$codex_skill" ]; then
     same_dir "$codex_skill" "$canonical_skill" || return 1
@@ -429,7 +434,7 @@ cleanup_legacy_codex_skill() {
     return 0
   fi
   [ -d "$codex_skill" ] || return 1
-  if [ -f "$codex_skill/SKILL.md" ] && grep -q 'oh-my-webbridge' "$codex_skill/SKILL.md" &&
+  if [ -f "$codex_skill/SKILL.md" ] && cmp -s "$codex_skill/SKILL.md" "$canonical_skill/SKILL.md" &&
      has_only_bundled_paths "$codex_skill" "$canonical_skill"; then
     rm -rf "$codex_skill" || return 1
     rm -f "$codex_skills/.oh-my-webbridge.lock" || return 1

@@ -3,6 +3,7 @@ package skills
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -204,6 +205,7 @@ func TestLegacySkillUsedByAnotherClient(t *testing.T) {
 	for _, kind := range []string{
 		"skill", "parent", "chain", "independent", "independent chain", "dependent chain",
 		"custom codex", "inactive client", "inactive default profile", "trailing separator", "linked ancestor",
+		"shared traversal", "independent traversal", "linked parent", "different destination",
 	} {
 		t.Run(kind, func(t *testing.T) {
 			home, config := t.TempDir(), t.TempDir()
@@ -215,25 +217,30 @@ func TestLegacySkillUsedByAnotherClient(t *testing.T) {
 			canonical := filepath.Join(home, ".agents", "skills", "oh-my-webbridge")
 			legacy := filepath.Join(home, ".codex", "skills", "oh-my-webbridge")
 			client := filepath.Join(home, ".cursor", "skills", "oh-my-webbridge")
-			link := func(target, path string) {
+			rawLink := func(target, path string) {
 				t.Helper()
 				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 					t.Fatal(err)
 				}
-				rel, err := filepath.Rel(filepath.Dir(path), target)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(rel, path); err != nil {
+				if err := os.Symlink(target, path); err != nil {
 					if os.IsPermission(err) {
 						t.Skip(err)
 					}
 					t.Fatal(err)
 				}
 			}
-			independent := kind == "independent" || kind == "independent chain"
+			link := func(target, path string) {
+				t.Helper()
+				rel, err := filepath.Rel(filepath.Dir(path), target)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rawLink(rel, path)
+			}
+			independent := kind == "independent" || kind == "independent chain" || kind == "independent traversal"
 			linked := independent || kind == "chain" || kind == "dependent chain" ||
-				kind == "trailing separator" || kind == "linked ancestor"
+				kind == "trailing separator" || kind == "linked ancestor" ||
+				kind == "shared traversal" || kind == "linked parent" || kind == "different destination"
 			if linked {
 				if err := Install(filepath.Dir(canonical), false); err != nil {
 					t.Fatal(err)
@@ -248,16 +255,35 @@ func TestLegacySkillUsedByAnotherClient(t *testing.T) {
 			case "independent":
 				link(canonical, client)
 			case "trailing separator", "linked ancestor":
-				if err := os.MkdirAll(filepath.Dir(client), 0700); err != nil {
-					t.Fatal(err)
-				}
 				target := legacy + string(filepath.Separator)
 				if kind == "linked ancestor" {
 					alias := filepath.Join(home, ".agents", "alias")
 					link(filepath.Dir(legacy), alias)
 					target = alias + filepath.FromSlash("/../skills/oh-my-webbridge")
 				}
-				if err := os.Symlink(target, client); err != nil {
+				rawLink(target, client)
+			case "linked parent", "shared traversal", "independent traversal", "different destination":
+				if runtime.GOOS == "windows" {
+					t.Skip("Windows resolves parent segments before following directory links")
+				}
+				via := filepath.Join(home, "shared", "guide")
+				switch kind {
+				case "linked parent":
+					rawLink(legacy+"/..", filepath.Dir(client))
+				case "different destination":
+					if err := Install(filepath.Join(home, ".agents", "other"), false); err != nil {
+						t.Fatal(err)
+					}
+					rawLink(legacy+"/../../other/oh-my-webbridge", via)
+					link(via, client)
+				case "independent traversal":
+					rawLink(canonical+"/../oh-my-webbridge", via)
+					link(via, client)
+				default:
+					rawLink("../.codex/skills/oh-my-webbridge/../oh-my-webbridge", via)
+					link(via, client)
+				}
+				if _, err := os.Stat(filepath.Join(client, "SKILL.md")); err != nil {
 					t.Fatal(err)
 				}
 			case "independent chain", "dependent chain":

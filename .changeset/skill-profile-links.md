@@ -4,4 +4,4 @@
 
 # Keep shared skills available across profiles
 
-Setup and skill refresh keep the old Codex path when another client uses it, including the default Claude Code profile while a custom profile is active. They remove duplicate links when clients reach the same skill independently. ([#161](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/161))
+Setup and skill refresh keep the old Codex path when another client needs it, even through a linked parent directory or an inactive Claude Code profile. They remove independent duplicate links and leave locally edited copies of the guide and references in place. ([#161](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/161))

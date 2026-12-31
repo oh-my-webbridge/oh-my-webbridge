@@ -155,19 +155,22 @@ func InstallDetected(configDir, version string, now time.Time, opts DetectOption
 		}
 	}
 
+	var retired []string
 	if canonicalOK {
 		canonicalTarget := filepath.Join(canonicalDir, "oh-my-webbridge")
 		for _, codexSkills := range codexSkillDirs(opts) {
 			if sameSkillPath(codexSkills, canonicalDir) {
 				continue
 			}
-			if _, err := cleanupLegacyCodexSkill(codexSkills, canonicalTarget, opts); err != nil {
+			if retire, err := cleanupLegacyCodexSkill(codexSkills, canonicalTarget, opts); err != nil {
 				errs = append(errs, err)
+			} else if retire {
+				retired = append(retired, codexSkills)
 			}
 		}
 	}
 
-	if err := recordTargets(configDir, results, now); err != nil {
+	if err := recordTargets(configDir, results, retired, now); err != nil {
 		errs = append(errs, err)
 	}
 	return results, errors.Join(errs...)
