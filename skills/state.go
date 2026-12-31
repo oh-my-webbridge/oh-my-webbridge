@@ -130,7 +130,7 @@ func RefreshInstalled(configDir, version string, now time.Time) ([]string, error
 				if sameSkillPath(codexSkills, canonicalDir) {
 					continue
 				}
-				removed, cleanErr := cleanupLegacyCodexSkill(codexSkills, canonicalTarget)
+				removed, cleanErr := cleanupLegacyCodexSkill(codexSkills, canonicalTarget, DetectOptions{})
 				if cleanErr != nil {
 					errs = append(errs, cleanErr)
 				}
@@ -274,22 +274,27 @@ func normalizeAndDeduplicateEntries(entries []Entry, version string) ([]Entry, b
 	return out, changed
 }
 
-func homeCodexPaths(entries []Entry) (string, []string, bool) {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return "", nil, false
-	}
-	canonicalDir := filepath.Join(home, ".agents", "skills")
-	if abs, err := filepath.Abs(canonicalDir); err == nil {
-		canonicalDir = abs
-	}
-	codexDirs := []string{filepath.Join(home, ".codex", "skills")}
-	if codexHome := strings.TrimSpace(os.Getenv("CODEX_HOME")); codexHome != "" {
+func codexSkillDirs(opts DetectOptions) []string {
+	codexDirs := []string{filepath.Join(opts.Home, ".codex", "skills")}
+	if codexHome := strings.TrimSpace(opts.Getenv("CODEX_HOME")); codexHome != "" {
 		extra := filepath.Join(codexHome, "skills")
 		if !sameSkillPath(extra, codexDirs[0]) {
 			codexDirs = append(codexDirs, extra)
 		}
 	}
+	return codexDirs
+}
+
+func homeCodexPaths(entries []Entry) (string, []string, bool) {
+	opts := defaultDetectOptions(DetectOptions{})
+	if opts.Home == "" {
+		return "", nil, false
+	}
+	canonicalDir := filepath.Join(opts.Home, ".agents", "skills")
+	if abs, err := filepath.Abs(canonicalDir); err == nil {
+		canonicalDir = abs
+	}
+	codexDirs := codexSkillDirs(opts)
 	for _, entry := range entries {
 		if sameSkillPath(entry.Dir, canonicalDir) {
 			return canonicalDir, codexDirs, true
@@ -357,7 +362,47 @@ func prepareCanonicalSkill(entries []Entry, canonicalDir string, codexDirs []str
 	return entries, []string{canonicalDir}, true, true, nil
 }
 
-func cleanupLegacyCodexSkill(codexSkills, canonicalTarget string) (bool, error) {
+func legacySkillInUse(codexSkills string, legacy fs.FileInfo, opts DetectOptions) bool {
+	opts = defaultDetectOptions(opts)
+	clients := clientTargets(opts, true)
+	for _, dir := range codexSkillDirs(opts) {
+		if !sameSkillPath(dir, codexSkills) {
+			clients = append(clients, ClientTarget{Dir: dir})
+		}
+	}
+	legacyPath := filepath.Join(codexSkills, "oh-my-webbridge")
+	for _, client := range clients {
+		path := filepath.Join(client.Dir, "oh-my-webbridge")
+		if !sameSkillPath(path, legacyPath) {
+			continue
+		}
+		// Independent links to the canonical directory share an endpoint.
+		// Check the link itself before removing a step in another client's path.
+		if legacy.IsDir() || sameSkillPath(client.Dir, codexSkills) {
+			return true
+		}
+		if info, err := os.Lstat(path); err == nil && info.IsDir() {
+			continue
+		}
+		link, err := os.Readlink(path)
+		if err != nil {
+			return true
+		}
+		if !filepath.IsAbs(link) {
+			dir, err := filepath.EvalSymlinks(client.Dir)
+			if err != nil {
+				return true
+			}
+			link = filepath.Join(dir, link)
+		}
+		if next, err := os.Lstat(link); err != nil || next.Mode()&os.ModeSymlink != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func cleanupLegacyCodexSkill(codexSkills, canonicalTarget string, opts DetectOptions) (bool, error) {
 	codexTarget := filepath.Join(codexSkills, "oh-my-webbridge")
 	info, err := os.Lstat(codexTarget)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -386,6 +431,9 @@ func cleanupLegacyCodexSkill(codexSkills, canonicalTarget string) (bool, error) 
 	}
 	if err != nil {
 		return false, err
+	}
+	if legacySkillInUse(codexSkills, info, opts) {
+		return false, nil
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
 		// The canonical installation may itself depend on the legacy link.

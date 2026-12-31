@@ -46,14 +46,18 @@ func defaultDetectOptions(opts DetectOptions) DetectOptions {
 // DetectTargets returns the canonical ~/.agents/skills root plus each present
 // agent client skills directory on this machine, without deduplication.
 func DetectTargets(opts DetectOptions) []ClientTarget {
-	opts = defaultDetectOptions(opts)
+	return clientTargets(defaultDetectOptions(opts), false)
+}
+
+// Cleanup also checks links left by clients whose executable or profile is gone.
+func clientTargets(opts DetectOptions, includeInactive bool) []ClientTarget {
 	if opts.Home == "" {
 		return nil
 	}
 	targets := []ClientTarget{
 		{Client: "Agent Skills / Codex", Dir: filepath.Join(opts.Home, ".agents", "skills")},
 	}
-	if hasClaudeCode(opts) {
+	if includeInactive || hasClaudeCode(opts) {
 		claudeDir := strings.TrimSpace(opts.Getenv("CLAUDE_CONFIG_DIR"))
 		if claudeDir == "" {
 			claudeDir = filepath.Join(opts.Home, ".claude")
@@ -63,31 +67,31 @@ func DetectTargets(opts DetectOptions) []ClientTarget {
 			Dir:    filepath.Join(claudeDir, "skills"),
 		})
 	}
-	if dirExists(filepath.Join(opts.Home, ".cursor")) || cmdExists(opts.LookPath, "cursor") {
+	if includeInactive || dirExists(filepath.Join(opts.Home, ".cursor")) || cmdExists(opts.LookPath, "cursor") {
 		targets = append(targets, ClientTarget{
 			Client: "Cursor",
 			Dir:    filepath.Join(opts.Home, ".cursor", "skills"),
 		})
 	}
-	if dirExists(filepath.Join(opts.Home, ".codeium", "windsurf")) {
+	if includeInactive || dirExists(filepath.Join(opts.Home, ".codeium", "windsurf")) {
 		targets = append(targets, ClientTarget{
 			Client: "Windsurf",
 			Dir:    filepath.Join(opts.Home, ".codeium", "windsurf", "skills"),
 		})
 	}
-	if dirExists(filepath.Join(opts.Home, ".gemini", "config")) || dirExists(filepath.Join(opts.Home, ".gemini", "antigravity")) {
+	if includeInactive || dirExists(filepath.Join(opts.Home, ".gemini", "config")) || dirExists(filepath.Join(opts.Home, ".gemini", "antigravity")) {
 		targets = append(targets, ClientTarget{
 			Client: "Antigravity",
 			Dir:    filepath.Join(opts.Home, ".gemini", "config", "skills"),
 		})
 	}
-	if dirExists(filepath.Join(opts.Home, ".config", "opencode")) || cmdExists(opts.LookPath, "opencode") {
+	if includeInactive || dirExists(filepath.Join(opts.Home, ".config", "opencode")) || cmdExists(opts.LookPath, "opencode") {
 		targets = append(targets, ClientTarget{
 			Client: "OpenCode",
 			Dir:    filepath.Join(opts.Home, ".config", "opencode", "skills"),
 		})
 	}
-	if dirExists(filepath.Join(opts.Home, ".pi", "agent")) {
+	if includeInactive || dirExists(filepath.Join(opts.Home, ".pi", "agent")) {
 		targets = append(targets, ClientTarget{
 			Client: "Pi Agent",
 			Dir:    filepath.Join(opts.Home, ".pi", "agent", "skills"),
@@ -148,15 +152,11 @@ func InstallDetected(configDir, version string, now time.Time, opts DetectOption
 
 	if canonicalOK {
 		canonicalTarget := filepath.Join(canonicalDir, "oh-my-webbridge")
-		codexDirs := []string{filepath.Join(opts.Home, ".codex", "skills")}
-		if ch := strings.TrimSpace(opts.Getenv("CODEX_HOME")); ch != "" {
-			codexDirs = append(codexDirs, filepath.Join(ch, "skills"))
-		}
-		for _, codexSkills := range codexDirs {
+		for _, codexSkills := range codexSkillDirs(opts) {
 			if sameSkillPath(codexSkills, canonicalDir) {
 				continue
 			}
-			if _, err := cleanupLegacyCodexSkill(codexSkills, canonicalTarget); err != nil {
+			if _, err := cleanupLegacyCodexSkill(codexSkills, canonicalTarget, opts); err != nil {
 				errs = append(errs, err)
 			}
 		}

@@ -200,6 +200,82 @@ func TestInstallDetectedPreservesCustomCodexLinks(t *testing.T) {
 	}
 }
 
+func TestLegacySkillUsedByAnotherClient(t *testing.T) {
+	for _, kind := range []string{"skill", "parent", "chain", "independent", "custom codex", "inactive client"} {
+		t.Run(kind, func(t *testing.T) {
+			home, config := t.TempDir(), t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			t.Setenv("CODEX_HOME", "")
+			t.Setenv("CLAUDE_CONFIG_DIR", "")
+			t.Setenv("PATH", "")
+			canonical := filepath.Join(home, ".agents", "skills", "oh-my-webbridge")
+			legacy := filepath.Join(home, ".codex", "skills", "oh-my-webbridge")
+			client := filepath.Join(home, ".cursor", "skills", "oh-my-webbridge")
+			link := func(target, path string) {
+				t.Helper()
+				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+					t.Fatal(err)
+				}
+				rel, err := filepath.Rel(filepath.Dir(path), target)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(rel, path); err != nil {
+					if os.IsPermission(err) {
+						t.Skip(err)
+					}
+					t.Fatal(err)
+				}
+			}
+			if kind == "chain" || kind == "independent" {
+				if err := Install(filepath.Dir(canonical), false); err != nil {
+					t.Fatal(err)
+				}
+				link(canonical, legacy)
+			} else if err := Install(filepath.Dir(legacy), false); err != nil {
+				t.Fatal(err)
+			}
+			switch kind {
+			case "parent":
+				link(filepath.Dir(legacy), filepath.Dir(client))
+			case "independent":
+				link(canonical, client)
+			case "custom codex":
+				t.Setenv("CODEX_HOME", filepath.Join(home, "custom"))
+				client = filepath.Join(os.Getenv("CODEX_HOME"), "skills", "oh-my-webbridge")
+				link(legacy, client)
+			case "inactive client":
+				client = filepath.Join(home, ".claude", "skills", "oh-my-webbridge")
+				link(legacy, client)
+			default:
+				link(legacy, client)
+			}
+			if _, err := InstallDetected(config, "0.7.0", time.Now(), DetectOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			check := func() {
+				t.Helper()
+				for _, path := range []string{canonical, client} {
+					if _, err := os.Stat(filepath.Join(path, "SKILL.md")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if kind == "independent" {
+					if _, err := os.Lstat(legacy); !os.IsNotExist(err) {
+						t.Errorf("expected unused legacy link to be removed, got %v", err)
+					}
+				}
+			}
+			check()
+			if _, err := RefreshInstalled(config, "0.7.1", time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			check()
+		})
+	}
+}
+
 func TestInstallDetectedKeepsRenamedSymlinkTargetRefreshable(t *testing.T) {
 	home := t.TempDir()
 	configDir := t.TempDir()
