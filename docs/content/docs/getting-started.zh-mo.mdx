@@ -44,7 +44,7 @@ curl -fsSL https://oh-my-webbridge.github.io/install.sh | bash
 irm https://oh-my-webbridge.github.io/install.ps1 | iex
 ```
 
-指令碼會下載適用於你系統的最新發行版本，並以 `SHA256SUMS` 核對。它把 `omw` 安裝到 `~/.local/bin`，或把 `omw.exe` 安裝到 `%LOCALAPPDATA%\Programs\oh-my-webbridge` 並把該目錄加入使用者 `Path`。接着啓動 daemon，並把 agent skill 安裝到 `~/.agents/skills`（供 Codex 與其他支援 Agent Skills 的用户端使用）；若偵測到已安裝 Claude Code，也會一併安裝到 `~/.claude/skills`。再次執行會就地更新：執行中的 daemon 會停止，執行檔被取代後 daemon 再次啓動。
+指令碼會下載適用於你系統的最新發行版本，並以 `SHA256SUMS` 核對。它把 `omw` 安裝到 `~/.local/bin`，或把 `omw.exe` 安裝到 `%LOCALAPPDATA%\Programs\oh-my-webbridge` 並把該目錄加入使用者 `Path`。接着啓動 daemon，並把技能安裝到 `~/.agents/skills` 和[偵測到的用户端目錄](./reference/cli.mdx#install-skill-and-skill)。在 WSL 中，指令碼會使用 Linux 家目錄中的 Agent Skills 與 Claude Code 目錄。再次執行安裝程式會停止 daemon、替換執行檔，再重新啓動 daemon。
 
 | `install.sh`      | `install.ps1`     | 作用                                           |
 | ----------------- | ----------------- | ---------------------------------------------- |
@@ -148,26 +148,28 @@ go build -trimpath -ldflags='-s -w' -o dist/omw ./cmd/omw
 <Step>
 ### 啓動 daemon [#start-the-daemon]
 
-執行 `omw start`。它會在背景啓動 daemon，並印出 `started`；若已有 daemon 在執行，則印出 `already running`。頁面連上 daemon 後，這個步驟會自動完成；在此之前，頁面顯示「正在等待 127.0.0.1:17373 上的 daemon」。
+在終端機執行 [`omw setup`](./reference/cli.mdx#setup)，啓動 daemon、同步技能並開始配對。若安裝時指定了 `--no-skill` 或 `-NoSkill`，請依序執行 `omw start` 和 `omw pair`，保留原有的技能目錄。
 
 </Step>
 <Step>
 ### 配對這個瀏覽器 [#pair-this-browser]
 
-執行 `omw pair`。它會印出六位數的配對碼，例如 `482 913`，有效時間為 5 分鐘，可嘗試 5 次。把配對碼輸入配對碼欄位。擴充功能會儲存 daemon 的 token，並顯示「這個瀏覽器已配對。」
+初始設定頁開啓後，比對頁面上的驗證碼和終端機中標有 `SAS` 的驗證碼。兩者相同時才在終端機確認。若已開啓初始設定頁，請按**請求配對**。若要配對其他設定檔，請執行 `omw pair --no-open`，並用該設定檔開啓終端機印出的連結。
+
+若要手動配對，請執行 `omw pair --code`，在擴充功能中輸入六位數配對碼。配對碼會在 5 分鐘後或輸入錯誤 5 次後失效。新的配對要求會取代目前的要求。
 
 </Step>
 <Step>
 ### 和 Agent 試試看 [#try-it-with-an-agent]
 
-以 `omw install-skill ~/.agents/skills` 安裝 Agent 技能，再請 Agent 執行瀏覽器任務，例如讀取作用中的分頁。
+在初始設定頁查看技能目錄。若找不到你的用户端，請執行 `omw setup --skills` 或[指定安裝目錄](#install-the-agent-skill)。接着請 Agent 摘要目前分頁的內容。
 
 </Step>
 </Steps>
 
 Firefox 在最後一步之前多一個步驟：**允許指令碼**，其按鈕使用相同的文字。`evaluate` 動作需要選用的使用者指令碼權限；你可以在該步驟授予，也可以之後到**設定**，再到**網頁**授予。
 
-擴充功能的頁面、彈出式視窗與工具列提示使用瀏覽器的語言。若要改用其他語言，請在初始設定頁或設定頁側欄底部開啓語言選單。擴充功能提供英文、繁體中文（台灣、香港與澳門）與簡體中文。
+擴充功能的頁面、彈出式視窗與工具列提示使用瀏覽器的語言。若要改用其他語言，請在初始設定頁或設定頁頂端開啓語言選單。擴充功能提供英文、繁體中文（台灣、香港與澳門）與簡體中文。
 
 <Demo name="setup" alt="初始設定頁面，顯示各個步驟、配對碼欄位與已連線狀態。" />
 

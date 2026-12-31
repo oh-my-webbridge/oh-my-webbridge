@@ -12,10 +12,11 @@ description: omw daemon 與命令列用戶端的指令。
 | ----------------------- | -------------------------------------------------- |
 | `omw serve`             | 在前景執行 daemon。                                |
 | `omw start`             | 啟動背景 daemon；daemon 已在執行時也可以安全執行。 |
+| `omw setup`             | 啟動 daemon、同步 Agent 技能並配對瀏覽器。         |
 | `omw stop`              | 停止 daemon，並保持分頁開啟。                      |
 | `omw status`            | 印出 daemon 狀態，以及每個瀏覽器一行的狀態。       |
 | `omw doctor`            | 與 `status` 相同，另外印出組態檔路徑。             |
-| `omw pair`              | 印出瀏覽器擴充功能的配對碼。                       |
+| `omw pair`              | 確認瀏覽器的配對請求，或印出手動配對碼。           |
 | `omw connection`        | 印出 token、金鑰指紋與連線的加密狀態。             |
 | `omw call`              | 對工作階段送出一個動作。                           |
 | `omw profiles`          | 列出已配對的設定檔、設定別名或確認工作階段綁定。   |
@@ -90,23 +91,31 @@ update: auto; latest 0.3.2, checked 2026-11-29T17:00:00+09:00
 
 `status` 是需要驗證的請求。沒有執行中的 daemon 時，它以狀態碼 1 結束，並印出連線錯誤。
 
+## setup [#setup]
+
+```sh
+omw setup [--non-interactive] [--skills] [--no-open]
+```
+
+`omw setup` 會在需要時啟動 daemon，並為偵測到的用戶端安裝或更新技能。若目前沒有瀏覽器設定檔連線，指令會接著執行 [pair](#pair)。若已有設定檔連線，請直接執行 `omw pair` 來配對其他設定檔。
+
+- `--skills` 只同步技能。daemon 停止時也能使用。
+- `--non-interactive` 啟動 daemon 並同步技能，回報瀏覽器是否已連線後結束。
+- `--no-open` 在終端機等待配對，由你選擇要開啟的瀏覽器。
+
 ## pair [#pair]
 
 ```sh
-omw pair
+omw pair [--no-open] [--code]
 ```
 
-向 daemon 要求配對碼，並以兩組各三位數的格式印出：
+啟動 daemon 後，在互動式終端機執行 `omw pair`。指令會用預設瀏覽器開啟本機連結。若要自行選擇瀏覽器，請加上 `--no-open`，再用要配對的設定檔開啟終端機印出的連結。也可以在擴充功能的初始設定頁按**請求配對**。
 
-```text
-Enter this code in the oh-my-webbridge extension:
+比對擴充功能的驗證碼和終端機中標有 `SAS` 的驗證碼。兩者相同時，若只有一筆請求，按 Enter 即可確認。若有多筆請求，請輸入驗證碼相符的請求編號。輸入 `n` 可拒絕列出的請求。終端機另列的手動配對碼用於在擴充功能中輸入。
 
-    482 913
+加上 `--code` 或重新導向標準輸入時，指令會採用手動配對。請在初始設定頁輸入終端機顯示的六位數配對碼。配對碼只能使用一次，有效期為 5 分鐘，最多可嘗試 5 次。
 
-It works once and expires in 5 minutes.
-```
-
-配對碼的有效期為 5 分鐘，可嘗試 5 次。指令每 500 ms 輪詢一次 daemon，在擴充功能兌換配對碼時，印出 `Paired with Chrome.` 或 `Paired with Firefox.`。配對碼過期時，指令以狀態碼 1 結束。沒有執行中的 daemon 時，它會印出提示，要求執行 `omw start`。
+兩種模式都會等待擴充功能完成配對，成功後印出 `Paired with Chrome.` 或 `Paired with Firefox.`。再次執行指令會取代上一次的配對要求。配對要求過期或遭取代時，原指令會以狀態碼 1 結束。
 
 ## connection [#connection]
 
@@ -146,7 +155,7 @@ chrome extension key: a41c 0e9b 77d2 5f08 c3a6 19e4 b2d7 6f31
 chrome: encrypted (omw.v2), extension key a41c 0e9b 77d2 5f08 c3a6 19e4 b2d7 6f31
 ```
 
-token 是以十六進位表示的 32 個隨機位元組，與 `config.json` 保存的值相同。它授權除了 `GET /ping` 與 `POST /pair` 之外的每個請求，包括 CDP 連線，也是加密擴充功能連線金鑰的 salt。請把它當作機密：不要貼到 issue、日誌或網頁中。
+token 是以十六進位表示的 32 個隨機位元組，與 `config.json` 保存的值相同。它用來授權指令與 CDP 連線，也是擴充功能加密連線金鑰的 salt。擴充功能取得 token 前即可[尋找 daemon 並開始配對](../architecture.mdx#local-trust-model)。請勿將 token 貼到 issue、日誌或網頁中。
 
 `channel` 描述加密的擴充功能連線。`daemon_key` 是 daemon 金鑰的指紋，`extension_keys` 依瀏覽器列出已配對擴充功能所登記金鑰的指紋。daemon 執行時，`connections` 列出已連線的瀏覽器：`omw.v2` 為加密連線，`omw.v1` 則是加密功能推出前、daemon 以 token 接受的擴充功能版本。請將這些指紋與擴充功能中**設定**、**連線**下的指紋比對。交握細節請見[加密的擴充功能連線](../architecture.mdx#encrypted-extension-connection)。
 
@@ -295,9 +304,12 @@ omw filters update [--file PATH]
 
 ```sh
 omw install-skill DIRECTORY
+omw install-skill --auto [--quiet]
 omw install-skill --refresh [DIRECTORY]
 omw skill
 ```
+
+`--auto` 會在 `~/.agents/skills` 和偵測到的用戶端目錄安裝或更新技能，支援 Claude Code、Cursor、Windsurf、Antigravity、OpenCode 和 Pi。多個目錄指向同一份技能時，只會更新一次。加上 `--quiet` 可略過各用戶端的輸出。
 
 `install-skill` 會將指南和離線參考文件安裝到 `DIRECTORY/oh-my-webbridge/`，並將 `DIRECTORY` 記錄在組態目錄的 `skills.json` 中。使用 `omw install-skill --refresh DIRECTORY` 可更新單一目錄；省略 `DIRECTORY` 則重新整理所有已記錄的目錄。新版本 daemon 啟動時也會自動重新整理 `skills.json` 中的目錄。同一目錄的多個更新會透過鎖定檔 `DIRECTORY/.oh-my-webbridge.lock` 依序進行。
 

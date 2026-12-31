@@ -63,10 +63,10 @@ Firefox ESR、Developer Edition、Nightly 与未加品牌的构建版本，在 `
 
 安装扩展程序后，会打开初始设置页面（`app.html`），列出设置步骤：
 
-1. **启动 daemon**：运行 `omw start`，或运行 `omw service install` 以便登录时启动。页面连上 daemon 后，这个步骤即完成。
-2. **配对这个浏览器**：运行 `omw pair`。它会输出六位数的配对码，有效时间为 5 分钟，可尝试 5 次。把配对码输入配对码字段。
-3. **允许脚本**：授予选用的 `userScripts` 权限。
-4. **和 Agent 试试看**：运行 `omw install-skill ~/.agents/skills`，再请 Agent 做点事。
+1. 运行 `omw start`，或运行 `omw service install` 以便登录时启动。
+2. 运行 `omw pair --no-open`，用 Firefox 打开终端输出的链接。两边的验证码相同时才在终端确认。若要[手动配对](./reference/cli.mdx#pair)，请运行 `omw pair --code`，在 Firefox 中输入六位数配对码。
+3. 按**允许脚本**，授予选用的 `userScripts` 权限。
+4. 运行 `omw setup --skills` 为侦测到的客户端更新技能，再请 Agent 摘要目前标签页的内容。
 
 - **访问所有网站**是 `<all_urls>` 主机权限，在安装时请求。你可以在 `about:addons` 的“权限”中关闭它。关闭后，页面动作、`screenshot`、`cookies`、带有 `cmd: "start"` 的 `network` 与带有 `data` 的 `emulate` 会返回 `restricted_tab`，预设也会停止过滤请求。此时 `navigate` 到响应 204 No Content 或 205 Reset Content 的 URL，会一直等到命令的期限。重新打开这项权限即可恢复过滤。Firefox 不让扩展程序访问的页面（例如 `about:` 页面与 addons.mozilla.org），即使打开这项权限也会返回 `restricted_tab`。页面动作遇到标签页正在导航时返回 `outcome_unknown`，`wait` 则在新页面上继续检查。
 - **用户脚本**是选用的 `userScripts` 权限。请在步骤 3 选择**允许脚本**，或到**设置**，再到**网页**，并确认 Firefox 的提示。Firefox 只接受来自用户操作的请求，所以这些按钮是授予权限的唯一入口。在授予之前，`evaluate` 与带有 `expression` 的 `wait` 会返回 `unsupported`。

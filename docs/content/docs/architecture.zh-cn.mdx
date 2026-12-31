@@ -74,9 +74,10 @@ Firefox 运行 MV3 event page，浏览器在闲置 30 秒后会将它暂停。We
 daemon 只能从它所在的机器连接，token 是唯一的凭证。
 
 - 它绑定 `127.0.0.1:17373`，并拒绝 Host 不是 `127.0.0.1` 的请求。
-- 网页来源会被拒绝。只接受由 32 个 a 到 p 字母组成的 `chrome-extension://` 来源，以及带有 UUID 的 `moz-extension://` 来源，而且只限 `/extension`、`/ping` 与 `/pair`。
+- 带有 Origin 标头的请求必须来自 Chrome 或 Firefox 扩展程序。daemon 只在 `/extension`、`/ping`、`/pair`、`/pair/v1/propose`、`/pair/v1/claim`、`/skills` 和 `/filters/payload` 接受这些来源。读取或更新技能需要 token。
 - CLI 与 SDK 以 `Authorization: Bearer` 发送 token。URL 中不会出现 token。
-- `GET /ping` 不需要 token 即可回报版本。`POST /pair` 需要扩展程序来源，并以六位数配对码换取 token 与 daemon 的通道密钥。
+- `GET /ping` 回报版本和进行中的 Pair v1 配对信息。本机链接 `/pair/launch` 会打开该次配对的设置页面。扩展程序提出配对请求后，用户比对验证码并在终端确认，获准的扩展程序即可领取连接信息。两种配对方式请见 [CLI 参考](./reference/cli.mdx#pair)。
+- 手动配对时，`POST /pair` 需要扩展程序来源，并以六位数配对码换取 token 与 daemon 的通道密钥。
 - 扩展程序连接经过加密，请见[加密的扩展程序连接](#encrypted-extension-connection)。token 不会经过该 socket。
 - 配对码的有效期为 5 分钟，可尝试 5 次。
 - 配置目录以 0700 权限创建。存放 token 的 `config.json` 先写入暂存盘，再以 0600 权限原子性地发布。

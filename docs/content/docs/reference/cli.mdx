@@ -12,10 +12,11 @@ You can use `contributor`, `stats` and `report-issue` to manage local statistics
 | ----------------------- | ---------------------------------------------------------------- |
 | `omw serve`             | Run the daemon in the foreground.                                |
 | `omw start`             | Start a background daemon; safe to run when one is running.      |
+| `omw setup`             | Start the daemon, sync agent skills and pair a browser.          |
 | `omw stop`              | Stop the daemon and leave tabs open.                             |
 | `omw status`            | Print the daemon status and one line per browser.                |
 | `omw doctor`            | Same as `status`, plus the configuration path.                   |
-| `omw pair`              | Print a pairing code for a browser extension.                    |
+| `omw pair`              | Confirm a browser request or print a manual pairing code.        |
 | `omw connection`        | Print the token, key fingerprints and connection encryption.     |
 | `omw call`              | Send one action to a session.                                    |
 | `omw profiles`          | List paired profiles, set an alias or confirm a session binding. |
@@ -90,23 +91,31 @@ update: auto; latest 0.3.2, checked 2026-11-29T17:00:00+09:00
 
 `status` is an authenticated request. Without a running daemon it exits with status 1 and the connection error.
 
+## setup
+
+```sh
+omw setup [--non-interactive] [--skills] [--no-open]
+```
+
+`omw setup` starts the daemon if needed and installs or refreshes the skill for detected clients. If no browser profile is connected, it runs [pair](#pair). To add another profile when one is already connected, run `omw pair` directly.
+
+- `--skills` only syncs skills. It works while the daemon is stopped.
+- `--non-interactive` starts the daemon and syncs skills, then reports whether a browser is connected and exits.
+- `--no-open` keeps the pairing prompt in the terminal and leaves the browser choice to you.
+
 ## pair
 
 ```sh
-omw pair
+omw pair [--no-open] [--code]
 ```
 
-Asks the daemon for a pairing code and prints it in two groups of three digits:
+Run `omw pair` in an interactive terminal with the daemon running. It opens a local link in the default browser. To choose the browser yourself, use `--no-open` and open the printed link in the profile you want to pair. You can also choose **Request pairing** on the extension's setup page.
 
-```text
-Enter this code in the oh-my-webbridge extension:
+Compare the verification code in the extension with the code labeled `SAS` in the terminal. If they match, press Enter for a single request or enter the matching request number for multiple requests. Enter `n` to reject the listed requests. The separate manual code is for typing into the extension.
 
-    482 913
+`--code` or redirected standard input selects manual pairing. Enter the six digits from the terminal on the setup page. The code works once, with a limit of 5 attempts in 5 minutes.
 
-It works once and expires in 5 minutes.
-```
-
-The code is valid for 5 minutes and 5 attempts. The command polls the daemon every 500 ms and prints `Paired with Chrome.` or `Paired with Firefox.` when the extension redeems the code. It exits with status 1 when the code expires. Without a running daemon it prints the hint to run `omw start`.
+Both modes wait for the extension and print `Paired with Chrome.` or `Paired with Firefox.` on success. Starting a new session replaces the previous one. The command exits with status 1 if its session expires or is replaced.
 
 ## connection
 
@@ -146,7 +155,7 @@ chrome extension key: a41c 0e9b 77d2 5f08 c3a6 19e4 b2d7 6f31
 chrome: encrypted (omw.v2), extension key a41c 0e9b 77d2 5f08 c3a6 19e4 b2d7 6f31
 ```
 
-The token is 32 random bytes in hex, the same value that `config.json` holds. It authorizes every request other than `GET /ping` and `POST /pair`, including CDP connections, and salts the keys of the encrypted extension connection. Treat it as a secret: do not paste it into issues, logs or pages.
+The token is 32 random bytes in hex, the same value that `config.json` holds. It authorizes commands, including CDP connections, and salts the keys of the encrypted extension connection. [Browser discovery and pairing](../architecture.mdx#local-trust-model) can start before the extension has a token. Keep it out of issues, logs and pages.
 
 `channel` describes the encrypted extension connection. `daemon_key` is the fingerprint of the daemon key, and `extension_keys` lists the fingerprints of the keys that paired extensions enrolled, per browser. `connections` lists the connected browsers while the daemon runs: `omw.v2` is encrypted, and `omw.v1` is an extension release before encryption, which the daemon accepts with the token. Compare the fingerprints with the ones under **Settings**, **Connection** in the extension. See [Encrypted extension connection](../architecture.mdx#encrypted-extension-connection) for the handshake.
 
@@ -295,9 +304,12 @@ omw filters update [--file PATH]
 
 ```sh
 omw install-skill DIRECTORY
+omw install-skill --auto [--quiet]
 omw install-skill --refresh [DIRECTORY]
 omw skill
 ```
+
+`--auto` installs or refreshes the skill in `~/.agents/skills` and in the directories of detected clients such as Claude Code, Cursor, Windsurf, Antigravity, OpenCode and Pi. Directories that point to the same installation are updated once. `--quiet` suppresses the per-client output.
 
 `install-skill` installs the guide and its offline references under `DIRECTORY/oh-my-webbridge/` and records `DIRECTORY` in `skills.json` inside the configuration directory. Use `omw install-skill --refresh DIRECTORY` to update one directory, or omit `DIRECTORY` to refresh every tracked directory. A daemon starting on a newer version also refreshes tracked directories in `skills.json` automatically. Concurrent refreshes of one directory take turns through the lock file `DIRECTORY/.oh-my-webbridge.lock`.
 

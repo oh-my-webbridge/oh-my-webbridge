@@ -44,7 +44,7 @@ curl -fsSL https://oh-my-webbridge.github.io/install.sh | bash
 irm https://oh-my-webbridge.github.io/install.ps1 | iex
 ```
 
-脚本会下载适用于你系统的最新发布版本，并以 `SHA256SUMS` 核对。它把 `omw` 安装到 `~/.local/bin`，或把 `omw.exe` 安装到 `%LOCALAPPDATA%\Programs\oh-my-webbridge` 并把该目录加入用户 `Path`。接着启动 daemon，并把 agent skill 安装到 `~/.agents/skills`（供 Codex 与其他支持 Agent Skills 的客户端使用）；若侦测到已安装 Claude Code，也会一并安装到 `~/.claude/skills`。再次运行会就地更新：运行中的 daemon 会停止，可执行文件被取代后 daemon 再次启动。
+脚本会下载适用于你系统的最新发布版本，并以 `SHA256SUMS` 核对。它把 `omw` 安装到 `~/.local/bin`，或把 `omw.exe` 安装到 `%LOCALAPPDATA%\Programs\oh-my-webbridge` 并把该目录加入用户 `Path`。接着启动 daemon，并把技能安装到 `~/.agents/skills` 和[侦测到的客户端目录](./reference/cli.mdx#install-skill-and-skill)。在 WSL 中，脚本会使用 Linux 家目录中的 Agent Skills 与 Claude Code 目录。再次运行安装程序会停止 daemon、替换可执行文件，再重新启动 daemon。
 
 | `install.sh`      | `install.ps1`     | 作用                                           |
 | ----------------- | ----------------- | ---------------------------------------------- |
@@ -148,26 +148,28 @@ go build -trimpath -ldflags='-s -w' -o dist/omw ./cmd/omw
 <Step>
 ### 启动 daemon [#start-the-daemon]
 
-运行 `omw start`。它会在背景启动 daemon，并输出 `started`；若已有 daemon 在运行，则输出 `already running`。页面连上 daemon 后，这个步骤会自动完成；在此之前，页面显示“正在等待 127.0.0.1:17373 上的 daemon”。
+在终端运行 [`omw setup`](./reference/cli.mdx#setup)，启动 daemon、同步技能并开始配对。若安装时指定了 `--no-skill` 或 `-NoSkill`，请依序运行 `omw start` 和 `omw pair`，保留原有的技能目录。
 
 </Step>
 <Step>
 ### 配对这个浏览器 [#pair-this-browser]
 
-运行 `omw pair`。它会输出六位数的配对码，例如 `482 913`，有效时间为 5 分钟，可尝试 5 次。把配对码输入配对码字段。扩展程序会保存 daemon 的 token，并显示“这个浏览器已配对。”
+初始设置页打开后，比对页面上的验证码和终端中标有 `SAS` 的验证码。两者相同时才在终端确认。若已打开初始设置页，请按**请求配对**。若要配对其他个人资料，请运行 `omw pair --no-open`，并用该个人资料打开终端输出的链接。
+
+若要手动配对，请运行 `omw pair --code`，在扩展程序中输入六位数配对码。配对码会在 5 分钟后或输入错误 5 次后失效。新的配对要求会取代目前的要求。
 
 </Step>
 <Step>
 ### 和 Agent 试试看 [#try-it-with-an-agent]
 
-以 `omw install-skill ~/.agents/skills` 安装 Agent 技能，再请 Agent 运行浏览器任务，例如读取当前的标签页。
+在初始设置页查看技能目录。若找不到你的客户端，请运行 `omw setup --skills` 或[指定安装目录](#install-the-agent-skill)。接着请 Agent 摘要目前标签页的内容。
 
 </Step>
 </Steps>
 
 Firefox 在最后一步之前多一个步骤：**允许脚本**，其按钮使用相同的文字。`evaluate` 动作需要选用的用户脚本权限；你可以在该步骤授予，也可以之后到**设置**，再到**网页**授予。
 
-扩展程序的页面、弹出式窗口与工具栏提示使用浏览器的语言。若要改用其他语言，请在初始设置页或设置页侧栏底部打开语言菜单。扩展程序提供英文、繁体中文（台湾、香港与澳门）与简体中文。
+扩展程序的页面、弹出式窗口与工具栏提示使用浏览器的语言。若要改用其他语言，请在初始设置页或设置页顶端打开语言菜单。扩展程序提供英文、繁体中文（台湾、香港与澳门）与简体中文。
 
 <Demo name="setup" alt="初始设置页面，显示各个步骤、配对码字段与已连接状态。" />
 

@@ -42,7 +42,7 @@ In Windows PowerShell:
 irm https://oh-my-webbridge.github.io/install.ps1 | iex
 ```
 
-The script downloads the latest release for your system and checks it against `SHA256SUMS`. It installs `omw` to `~/.local/bin`, or `omw.exe` to `%LOCALAPPDATA%\Programs\oh-my-webbridge` and adds that directory to the user `Path`. Then it starts the daemon and installs the agent skill into `~/.agents/skills` (used by Codex and other Agent Skills clients), and into `~/.claude/skills` as well when Claude Code is installed. Running it again upgrades in place: a running daemon stops, the binary is replaced and the daemon starts again.
+The script downloads the latest release for your system and checks it against `SHA256SUMS`. It installs `omw` to `~/.local/bin`, or `omw.exe` to `%LOCALAPPDATA%\Programs\oh-my-webbridge` and adds that directory to the user `Path`. It starts the daemon and installs the skill in `~/.agents/skills` and the directories of [detected clients](./reference/cli.mdx#install-skill-and-skill). In WSL, the script uses the Linux home directory for Agent Skills and Claude Code. Running the installer again stops the daemon, replaces the binary and restarts the daemon.
 
 | `install.sh`      | `install.ps1`     | Effect                                                |
 | ----------------- | ----------------- | ----------------------------------------------------- |
@@ -146,26 +146,28 @@ Installing the extension opens the setup page. The popup reopens it with **Open 
 <Step>
 ### Start the daemon
 
-Run `omw start`. It starts the daemon in the background and prints `started`, or `already running` when one is up. The step completes by itself once the page reaches the daemon; until then it reads "Waiting for the daemon on 127.0.0.1:17373".
+Run [`omw setup`](./reference/cli.mdx#setup) in your terminal to start the daemon, sync skills and begin pairing. If you installed with `--no-skill` or `-NoSkill`, use `omw start` followed by `omw pair` to keep the skill directories unchanged.
 
 </Step>
 <Step>
 ### Pair this browser
 
-Run `omw pair`. It prints a six-digit code such as `482 913`, valid for 5 minutes and 5 attempts. Type the code into the pairing code field. The extension saves the daemon token and shows "This browser is paired."
+When the setup page opens, compare its verification code with the `SAS` code in the terminal. Confirm in the terminal only if they match. If your browser is already open on the setup page, choose **Request pairing**. To add another profile, run `omw pair --no-open` and open the printed link in that profile.
+
+For manual pairing, run `omw pair --code` and enter the six digits in the extension. The code expires after 5 minutes or 5 failed attempts. Starting another pairing session replaces the current one.
 
 </Step>
 <Step>
 ### Try it with an agent
 
-Install the agent skill with `omw install-skill ~/.agents/skills`, then ask the agent for a browser task, for example to read the active tab.
+Check the skill directories on the setup page. If your client is missing, run `omw setup --skills` or [specify its directory](#install-the-agent-skill). Ask the agent to summarize the active tab.
 
 </Step>
 </Steps>
 
 Firefox adds a step of its own before the last one, **Allow scripts**, whose button carries the same label. The `evaluate` action needs the optional user script permission; you can grant it there, or later under **Settings**, then **Pages**.
 
-The extension pages, the popup and the toolbar tooltip use the language of the browser. To choose another language, open the language menu at the bottom of the side rail on the setup or settings page. The extension has English, Traditional Chinese (Taiwan, Hong Kong and Macau) and Simplified Chinese.
+The extension pages, the popup and the toolbar tooltip use the language of the browser. To choose another language, open the language menu in the top bar on the setup or settings page. The extension has English, Traditional Chinese (Taiwan, Hong Kong and Macau) and Simplified Chinese.
 
 <Demo
   name="setup"
