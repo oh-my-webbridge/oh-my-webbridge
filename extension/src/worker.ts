@@ -17,6 +17,7 @@ import {
   withoutLayer,
 } from "./activity.js";
 import { emit, startBridge } from "./bridge.js";
+import { redirectPairLaunchTab } from "./pair-launch.js";
 import {
   attached,
   clearRefs,
@@ -117,6 +118,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 // reports a selected frame whose document went away.
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (!change.url) return;
+  if (redirectPairLaunchTab(tabId, change.url)) return;
   if (attached(tabId) && change.status !== "loading") return;
   clearRefs(tabId);
   resetScope(tabId);

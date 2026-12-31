@@ -14,6 +14,7 @@ import {
   withoutLayer,
 } from "../activity.js";
 import { startBridge } from "../bridge.js";
+import { redirectPairLaunchTab } from "../pair-launch.js";
 import { startIndicator } from "../indicator.js";
 import type { Rect } from "../overlay.js";
 import { fault, type Budget, type Command, type Hello, type Json } from "../protocol.js";
@@ -58,6 +59,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 // neither ends it. A selected frame whose document is replaced or removed, a
 // reload included, fails the next command for it (inject.ts).
 chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.url !== undefined && redirectPairLaunchTab(tabId, change.url)) return;
   if (change.url !== undefined && change.url !== scopeOf(tabId)?.url) resetScope(tabId);
 });
 const siteAccessChanged = (): void =>

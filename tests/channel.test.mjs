@@ -6,6 +6,7 @@ import {
   createCipheriv,
   createDecipheriv,
   createHash,
+  createHmac,
   createPublicKey,
   diffieHellman,
   generateKeyPairSync,
@@ -21,7 +22,9 @@ import {
   fingerprint,
   generateChannelKey,
   startHandshake,
+  startPairV1,
 } from "../extension/src/channel.ts";
+import { parsePairLaunchUrl } from "../extension/src/pair-launch.ts";
 
 const label = "omw-channel-1";
 const token = "c".repeat(64);
@@ -425,4 +428,86 @@ test("an unencrypted connection whose daemon offers encryption reconnects to enr
   assert.equal(JSON.parse(encrypted.sent[0]).enroll, true);
   tokenFree(encrypted);
   await setImmediate();
+});
+
+test("parsePairLaunchUrl accepts only loopback launch links with valid hex sid", () => {
+  const sid = "a".repeat(32);
+  assert.equal(parsePairLaunchUrl(`http://127.0.0.1:17373/pair/launch?sid=${sid}`), sid);
+  assert.equal(parsePairLaunchUrl(`http://localhost:17373/pair/launch?sid=${sid}`), undefined);
+  assert.equal(parsePairLaunchUrl(`https://evil.example/pair/launch?sid=${sid}`), undefined);
+  assert.equal(parsePairLaunchUrl("http://127.0.0.1:17373/pair/launch?sid=short"), undefined);
+});
+
+test("Pair v1 client matches independent daemon SAS, claim proof, and encrypted bundle", async () => {
+  const daemonStatic = generateKeyPairSync("x25519");
+  const daemonEph = generateKeyPairSync("x25519");
+  const sid = randomBytes(16).toString("hex");
+  const discovery = {
+    protocol: "pair.v1",
+    sid,
+    daemon_eph: publicRaw(daemonEph.publicKey),
+    daemon_static: publicRaw(daemonStatic.publicKey),
+    expires_in_seconds: 180,
+  };
+  const origin = "chrome-extension://gfhmonnkmdapbocacedanaplhgkofebi";
+  const client = await startPairV1(discovery, origin, "chrome");
+
+  const extEph = publicKey(client.ephPublic);
+  const extStatic = publicKey(client.staticKeys.publicKey);
+  const ikm = Buffer.concat([
+    diffieHellman({ privateKey: daemonEph.privateKey, publicKey: extEph }),
+    diffieHellman({ privateKey: daemonStatic.privateKey, publicKey: extEph }),
+    diffieHellman({ privateKey: daemonEph.privateKey, publicKey: extStatic }),
+  ]);
+
+  const transcriptHash = createHash("sha256");
+  for (const field of [
+    discovery.protocol,
+    sid,
+    origin,
+    "chrome",
+    discovery.daemon_eph,
+    discovery.daemon_static,
+    client.ephPublic,
+    client.staticKeys.publicKey,
+  ]) {
+    const raw = Buffer.from(field);
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(raw.length, 0);
+    transcriptHash.update(len);
+    transcriptHash.update(raw);
+  }
+  const transcript = transcriptHash.digest();
+  const okm = Buffer.from(
+    hkdfSync(
+      "sha256",
+      ikm,
+      Buffer.from(sid),
+      Buffer.from(`pair.v1 keys ${transcript.toString("hex")}`),
+      96,
+    ),
+  );
+  const sasNum = okm.readUInt32BE(0) % 1_000_000;
+  const rawSas = String(sasNum).padStart(6, "0");
+  assert.equal(client.sas, `${rawSas.slice(0, 3)} ${rawSas.slice(3)}`);
+
+  const proof = await client.proveClaim();
+  const expectedProof = createHmac("sha256", okm.subarray(32, 64))
+    .update("claim")
+    .update(transcript)
+    .digest("base64url");
+  assert.equal(proof, expectedProof);
+
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", okm.subarray(64, 96), iv);
+  cipher.setAAD(transcript);
+  const payload = JSON.stringify({ token, key: discovery.daemon_static });
+  const sealed = Buffer.concat([
+    cipher.update(payload, "utf8"),
+    cipher.final(),
+    cipher.getAuthTag(),
+  ]);
+
+  const opened = await client.openBundle(iv.toString("base64url"), sealed.toString("base64url"));
+  assert.deepEqual(opened, { token, key: discovery.daemon_static });
 });

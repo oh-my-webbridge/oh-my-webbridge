@@ -140,8 +140,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /profiles", s.profiles)
 	mux.HandleFunc("GET /ping", s.ping)
 	mux.HandleFunc("POST /pair", s.pair)
+	mux.HandleFunc("GET /pair/launch", s.pairLaunch)
+	mux.HandleFunc("POST /pair/v1/propose", s.pairV1Propose)
+	mux.HandleFunc("POST /pair/v1/claim", s.pairV1Claim)
 	mux.HandleFunc("POST /pairing", s.startPairing)
 	mux.HandleFunc("GET /pairing", s.pairingState)
+	mux.HandleFunc("POST /pairing/approve", s.pairV1Approve)
 	mux.HandleFunc("POST /command", s.command)
 	mux.HandleFunc("GET /extension", s.extension)
 	mux.HandleFunc("GET /json/list", s.targets)
@@ -224,21 +228,25 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		origin := r.Header.Get("Origin")
-		// Extension pages reach /extension, and /ping and /pair before they
-		// have a token. Every other caller sends no Origin.
-		extensionPath := r.URL.Path == "/extension" || r.URL.Path == "/ping" || r.URL.Path == "/pair" || r.URL.Path == "/filters/payload"
+		// Extension pages reach /extension, /ping, /pair, and Pair v1 handshakes
+		// before they have a token. Every other caller sends no Origin.
+		extensionPath := r.URL.Path == "/extension" ||
+			r.URL.Path == "/ping" ||
+			r.URL.Path == "/pair" ||
+			r.URL.Path == "/pair/v1/propose" ||
+			r.URL.Path == "/pair/v1/claim" ||
+			r.URL.Path == "/filters/payload"
 		if origin != "" && !(extensionPath && originBrowser(origin) != "") {
 			http.Error(w, "web origins are not allowed", 403)
 			return
 		}
-		// Browsers omit Origin on an extension page's GET, so /ping answers
-		// without one; it reports only the version. Redeeming a code is a POST,
-		// which always carries the extension Origin.
-		if r.URL.Path == "/ping" {
+		// Browsers omit Origin on an extension page's GET or tab navigation, so
+		// /ping and /pair/launch answer without one using non-secret metadata only.
+		if r.URL.Path == "/ping" || r.URL.Path == "/pair/launch" {
 			mux.ServeHTTP(w, r)
 			return
 		}
-		if r.URL.Path == "/pair" {
+		if r.URL.Path == "/pair" || r.URL.Path == "/pair/v1/propose" || r.URL.Path == "/pair/v1/claim" {
 			if originBrowser(origin) == "" {
 				http.Error(w, "extension origin required", 403)
 				return

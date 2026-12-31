@@ -230,3 +230,120 @@ export async function startHandshake(
     },
   };
 }
+
+export type PairDiscovery = {
+  protocol: "pair.v1";
+  sid: string;
+  daemon_eph: string;
+  daemon_static: string;
+  expires_in_seconds: number;
+};
+
+export type PairV1Client = {
+  staticKeys: Omit<ChannelKeys, "daemonKey">;
+  ephPublic: string;
+  sas: string;
+  proveClaim: () => Promise<string>;
+  openBundle: (nonceB64: string, cipherB64: string) => Promise<{ token: string; key: string }>;
+};
+
+// Computes the Pair v1 X25519 agreement (ee || es || se), origin-bound transcript
+// digest, 6-digit SAS verification code, HMAC claim proof, and AES-GCM unwrapper.
+export async function startPairV1(
+  discovery: PairDiscovery,
+  origin: string,
+  browser: "chrome" | "firefox",
+): Promise<PairV1Client> {
+  if (!validKey(discovery.daemon_eph) || !validKey(discovery.daemon_static)) {
+    throw new Error("invalid daemon Pair v1 keys");
+  }
+  const [ephemeral, staticKeys] = await Promise.all([
+    crypto.subtle.generateKey(x25519, true, ["deriveBits"]) as Promise<CryptoKeyPair>,
+    generateChannelKey(),
+  ]);
+  const ephPublic = encode64(
+    new Uint8Array(await crypto.subtle.exportKey("raw", ephemeral.publicKey)),
+  );
+  const staticPrivate = await crypto.subtle.importKey("jwk", staticKeys.privateKey, x25519, false, [
+    "deriveBits",
+  ]);
+  const [daemonEph, daemonStatic] = await Promise.all([
+    importPublic(discovery.daemon_eph),
+    importPublic(discovery.daemon_static),
+  ]);
+
+  const ikm = new Uint8Array(96);
+  const agreed = await Promise.all([
+    agree(ephemeral.privateKey, daemonEph),
+    agree(ephemeral.privateKey, daemonStatic),
+    agree(staticPrivate, daemonEph),
+  ]);
+  agreed.forEach((part, i) => ikm.set(part, 32 * i));
+
+  const fields = [
+    discovery.protocol,
+    discovery.sid,
+    origin,
+    browser,
+    discovery.daemon_eph,
+    discovery.daemon_static,
+    ephPublic,
+    staticKeys.publicKey,
+  ].map((part) => encoder.encode(part));
+  const transcriptBytes = new Uint8Array(fields.reduce((acc, part) => acc + 4 + part.length, 0));
+  let offset = 0;
+  for (const part of fields) {
+    new DataView(transcriptBytes.buffer).setUint32(offset, part.length);
+    transcriptBytes.set(part, offset + 4);
+    offset += 4 + part.length;
+  }
+  const transcript = new Uint8Array(await crypto.subtle.digest("SHA-256", transcriptBytes));
+  const hexDigest = Array.from(transcript, (b) => b.toString(16).padStart(2, "0")).join("");
+  const material = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  const okm = new Uint8Array(
+    await crypto.subtle.deriveBits(
+      {
+        name: "HKDF",
+        hash: "SHA-256",
+        salt: encoder.encode(discovery.sid),
+        info: encoder.encode(`${discovery.protocol} keys ${hexDigest}`),
+      },
+      material,
+      768,
+    ),
+  );
+  const sasNum = new DataView(okm.buffer).getUint32(0) % 1_000_000;
+  const sasDigits = String(sasNum).padStart(6, "0");
+  const sas = `${sasDigits.slice(0, 3)} ${sasDigits.slice(3)}`;
+  const claimKey = await crypto.subtle.importKey(
+    "raw",
+    okm.slice(32, 64),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const wrapKey = await crypto.subtle.importKey("raw", okm.slice(64, 96), "AES-GCM", false, [
+    "decrypt",
+  ]);
+  const claimMsg = new Uint8Array(5 + transcript.byteLength);
+  claimMsg.set(encoder.encode("claim"), 0);
+  claimMsg.set(transcript, 5);
+
+  return {
+    staticKeys,
+    ephPublic,
+    sas,
+    async proveClaim() {
+      const sig = await crypto.subtle.sign("HMAC", claimKey, claimMsg);
+      return encode64(new Uint8Array(sig));
+    },
+    async openBundle(nonceB64, cipherB64) {
+      const plain = await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: decode64(nonceB64), additionalData: transcript },
+        wrapKey,
+        decode64(cipherB64),
+      );
+      return JSON.parse(decoder.decode(plain)) as { token: string; key: string };
+    },
+  };
+}
