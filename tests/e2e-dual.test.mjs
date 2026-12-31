@@ -2331,10 +2331,7 @@ test(
           const search = join(root, "archive-" + browser);
           const name = "手册 100% #1 %2F.pdf";
           await mkdir(source);
-          for (const version of ["A", "B"]) {
-            await mkdir(join(search, version), { recursive: true });
-            await writeFile(join(search, version, name), version);
-          }
+          await mkdir(search);
           const fragment = "#page=7&part=one%2Ftwo%20%23x";
           const old = pathToFileURL(join(source, name)).href + fragment;
           const encoded = pathToFileURL(source).href + "%2F" + encodeURIComponent(name);
@@ -2354,12 +2351,20 @@ test(
           const prepare = { cmd: "prepare", folderId };
           await reject(prepare, "needs_permission");
           await ui.toggle("localFiles", true);
+          const filePending = (expected) =>
+            until(
+              async () =>
+                (await ui.evaluate("!!document.querySelector('[data-queue-kind=file]')")) ===
+                expected,
+              browser + " file decision pending: " + expected,
+            );
           let captureHeading = browser === "chrome";
-          const inspect = async () => {
+          const inspect = async (candidateCount = 2) => {
             const { inspectionId } = await read(prepare);
             const req = { cmd: "inspect", inspectionId };
             await reject(req, "approval_required");
             await ui.visible("#file-source");
+            await filePending(true);
             if (captureHeading) {
               await ui.page
                 .locator("#file-review h2")
@@ -2375,7 +2380,10 @@ test(
             );
             await ui.click("#file-grant");
             await ui.visible("#file-ready");
+            await filePending(false);
             const report = await read(req);
+            await ui.visible("#file-review:not(:has(#file-ready))");
+            await filePending(candidateCount > 0);
             assert.equal(JSON.stringify(report).includes("file:"), false);
             assert.equal(JSON.stringify(report).includes(root), false);
             assert.equal(report.partial, false);
@@ -2384,7 +2392,7 @@ test(
             assert.deepEqual(report.items[1].candidates, []);
             const item = report.items[0];
             assert.equal(item.status, "missing");
-            assert.equal(item.candidates.length, 2);
+            assert.equal(item.candidates.length, candidateCount);
             return { inspectionId, item };
           };
           const choose = async () => {
@@ -2398,14 +2406,23 @@ test(
             await reject({ ...ids, cmd: "preview" }, "approval_required");
             await ui.click("#file-choice-" + ids.candidateId);
             await ui.visible("#file-chosen");
+            await filePending(false);
             assert.deepEqual(await read({ cmd: "selection", inspectionId }), ids);
             await read({ ...ids, cmd: "preview" });
+            await filePending(true);
             const apply = { ...ids, cmd: "apply" };
             await reject(apply, "approval_required");
             await ui.click("#file-approve");
             await ui.visible("#file-approved");
+            await filePending(false);
             return apply;
           };
+          await inspect(0);
+          await ui.click("#file-cancel");
+          for (const version of ["A", "B"]) {
+            await mkdir(join(search, version));
+            await writeFile(join(search, version, name), version);
+          }
           const first = await choose();
           await writeFile(join(source, name), "restored");
           await reject(first, "stale_preview");
