@@ -13,7 +13,7 @@ $tokens = $null
 $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($installer, [ref]$tokens, [ref]$errors)
 if ($errors.Count) { throw $errors }
-foreach ($name in @("Ok", "Warn", "Resolve-SkillTarget", "Remove-LegacyCodexSkill")) {
+foreach ($name in @("Ok", "Warn", "Resolve-SkillTarget", "Resolve-SkillLocation", "Remove-LegacyCodexSkill")) {
   $definition = $ast.Find({
     param($node)
     $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -22,7 +22,7 @@ foreach ($name in @("Ok", "Warn", "Resolve-SkillTarget", "Remove-LegacyCodexSkil
 }
 
 $linkType = if ($env:OS -eq "Windows_NT") { "Junction" } else { "SymbolicLink" }
-foreach ($case in @("copy", "dot-segment", "independent", "chain", "profile", "notes", "folder", "alias-home", "linked-home", "edited-guide")) {
+foreach ($case in @("copy", "dot-segment", "independent", "chain", "profile", "notes", "folder", "alias-home", "linked-home", "edited-guide", "shared-edit")) {
   $homeDir = Join-Path $Root $case
   $skills = Join-Path $homeDir ".codex/skills"
   $legacy = Join-Path $skills "oh-my-webbridge"
@@ -44,6 +44,17 @@ foreach ($case in @("copy", "dot-segment", "independent", "chain", "profile", "n
   }
   if ($case -eq "profile") {
     New-Item -ItemType $linkType -Path (Join-Path $homeDir ".cursor") -Target (Join-Path $homeDir ".codex") | Out-Null
+  }
+  if ($case -eq "shared-edit") {
+    $via = Join-Path $homeDir "shared"
+    New-Item -ItemType Directory -Path $client -Force | Out-Null
+    New-Item -ItemType $linkType -Path $via -Target $legacy | Out-Null
+    New-Item -ItemType $linkType -Path (Join-Path $client "oh-my-webbridge") -Target $via | Out-Null
+    Add-Content -LiteralPath (Join-Path $legacy "SKILL.md") -Value "Local changes"
+  }
+  if ($case -in @("profile", "shared-edit")) {
+    $destination = Resolve-SkillLocation (Join-Path $client "oh-my-webbridge") -FollowFinal
+    if ($destination -ne (Resolve-SkillLocation $legacy)) { throw "Missed shared refresh path for $case" }
   }
   if ($case -in @("alias-home", "linked-home", "edited-guide")) {
     $custom = Join-Path $homeDir "custom"

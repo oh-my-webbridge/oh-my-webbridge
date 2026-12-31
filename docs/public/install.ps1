@@ -229,6 +229,25 @@ Options:
       return [IO.Path]::GetFullPath($item.FullName).TrimEnd('\', '/')
     }
 
+    # Cleanup needs the link's own location. Refresh writes through the final
+    # link, so it must compare the directories that will receive the files.
+    function Resolve-SkillLocation([string]$Path, [switch]$FollowFinal) {
+      $Path = [IO.Path]::GetFullPath($Path)
+      for ($hop = 0; $hop -lt 64; $hop++) {
+        $link = $null
+        $start = [IO.DirectoryInfo]::new($Path)
+        if (-not $FollowFinal) { $start = $start.Parent }
+        for ($dir = $start; $dir; $dir = $dir.Parent) {
+          if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { $link = $dir }
+        }
+        if (-not $link) { return $Path }
+        $target = Resolve-SkillTarget $link.FullName
+        if (-not $target -or $target -eq $link.FullName) { return $null }
+        $Path = $target + $Path.Substring($link.FullName.Length)
+      }
+      return $null
+    }
+
     function Remove-LegacyCodexSkill(
       [string]$CodexSkills, [string]$CanonicalSkill, [string[]]$ClientDirs, [string[]]$CodexDirs
     ) {
@@ -237,21 +256,6 @@ Options:
       if ($null -eq $item) { return $false }
       $canonical = Get-Item -LiteralPath $CanonicalSkill -Force
       if (-not $canonical.PSIsContainer -or ($canonical.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
-      # Resolve linked profiles and skills folders, keeping the final link
-      # distinct from other clients' direct links to the same installation.
-      function Resolve-SkillLocation([string]$Path) {
-        for ($hop = 0; $hop -lt 64; $hop++) {
-          $link = $null
-          for ($dir = [IO.Directory]::GetParent($Path); $dir; $dir = $dir.Parent) {
-            if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { $link = $dir }
-          }
-          if (-not $link) { return $Path }
-          $target = Resolve-SkillTarget $link.FullName
-          if (-not $target -or $target -eq $link.FullName) { return $null }
-          $Path = $target + $Path.Substring($link.FullName.Length)
-        }
-        return $null
-      }
       $protected = Resolve-SkillLocation $item.FullName
       if (-not $protected) { return $false }
       # CODEX_HOME may name the default profile through a junction. A separate
@@ -327,14 +331,22 @@ Options:
         $skillDirs += (Join-Path $claudeDir "skills")
       }
       $canonicalOk = $false
-      $canonicalResolved = $null
+      $codexDirs = @((Join-Path $HOME ".codex\skills"))
+      if ($env:CODEX_HOME) { $codexDirs += (Join-Path $env:CODEX_HOME "skills") }
+      $sharedTargets = @()
+      foreach ($codexSkills in $codexDirs) {
+        $old = Get-Item -LiteralPath (Join-Path $codexSkills "oh-my-webbridge") -Force -ErrorAction SilentlyContinue
+        if ($old -and $old.PSIsContainer -and -not ($old.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+          $sharedTargets += Resolve-SkillLocation $old.FullName
+        }
+      }
       foreach ($skills in $skillDirs) {
         $skillTarget = Join-Path $skills "oh-my-webbridge"
-        if ($skills -ne $canonicalDir -and $canonicalResolved) {
-          $resolvedTarget = Resolve-SkillTarget $skillTarget
-          if ($resolvedTarget -and $resolvedTarget.Equals($canonicalResolved, [StringComparison]::OrdinalIgnoreCase)) { continue }
-        }
         $existingItem = Get-Item -LiteralPath $skillTarget -Force -ErrorAction SilentlyContinue
+        if ($skills -ne $canonicalDir -and $existingItem -and (Test-Path -LiteralPath $skillTarget)) {
+          $resolvedTarget = Resolve-SkillLocation $existingItem.FullName -FollowFinal
+          if (-not $resolvedTarget -or $sharedTargets -contains $resolvedTarget) { continue }
+        }
         if ($existingItem -and ($existingItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -and -not (Test-Path -LiteralPath $skillTarget)) {
           if ($existingItem.PSIsContainer) { [IO.Directory]::Delete($skillTarget) } else { [IO.File]::Delete($skillTarget) }
         }
@@ -344,7 +356,7 @@ Options:
           Ok "agent skill in $skillTarget"
           if ($skills -eq $canonicalDir) {
             $canonicalOk = $true
-            $canonicalResolved = Resolve-SkillTarget $skillTarget
+            $sharedTargets += Resolve-SkillLocation $skillTarget -FollowFinal
           }
         } else {
           Warn "could not install the agent skill into $skills"
@@ -363,8 +375,6 @@ Options:
           (Join-Path $HOME ".pi\agent\skills")
         )
         if ($env:CLAUDE_CONFIG_DIR) { $clients += (Join-Path $HOME ".claude\skills") }
-        $codexDirs = @((Join-Path $HOME ".codex\skills"))
-        if ($env:CODEX_HOME) { $codexDirs += (Join-Path $env:CODEX_HOME "skills") }
         foreach ($codexSkills in $codexDirs) {
           $codexSkill = Join-Path $codexSkills "oh-my-webbridge"
           if (Get-Item -LiteralPath $codexSkill -Force -ErrorAction SilentlyContinue) {

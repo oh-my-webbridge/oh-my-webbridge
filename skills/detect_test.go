@@ -205,7 +205,7 @@ func TestLegacySkillUsedByAnotherClient(t *testing.T) {
 	for _, kind := range []string{
 		"skill", "parent", "chain", "independent", "independent chain", "dependent chain",
 		"custom codex", "inactive client", "inactive default profile", "trailing separator", "linked ancestor",
-		"shared traversal", "independent traversal", "linked parent", "different destination",
+		"shared traversal", "independent traversal", "linked parent", "different destination", "notes only",
 	} {
 		t.Run(kind, func(t *testing.T) {
 			home, config := t.TempDir(), t.TempDir()
@@ -246,6 +246,13 @@ func TestLegacySkillUsedByAnotherClient(t *testing.T) {
 					t.Fatal(err)
 				}
 				link(canonical, legacy)
+			} else if kind == "notes only" {
+				if err := os.MkdirAll(legacy, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(legacy, "notes.md"), []byte("keep"), 0600); err != nil {
+					t.Fatal(err)
+				}
 			} else if err := Install(filepath.Dir(legacy), false); err != nil {
 				t.Fatal(err)
 			}
@@ -312,6 +319,11 @@ func TestLegacySkillUsedByAnotherClient(t *testing.T) {
 			}
 			check := func() {
 				t.Helper()
+				if kind == "notes only" {
+					if got, err := os.ReadFile(filepath.Join(client, "notes.md")); err != nil || string(got) != "keep" {
+						t.Fatalf("shared notes: %q, %v", got, err)
+					}
+				}
 				for _, path := range []string{canonical, client} {
 					if _, err := os.Stat(filepath.Join(path, "SKILL.md")); err != nil {
 						t.Fatal(err)

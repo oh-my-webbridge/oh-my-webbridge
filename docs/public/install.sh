@@ -452,14 +452,28 @@ if [ "$SKILL" = 1 ] && [ "$WSL" = 0 ] && [[ "$("$DEST" help)" == *"omw install-s
   next_command=setup
 elif [ "$SKILL" = 1 ]; then
   canonical_dir="$HOME/.agents/skills"
+  codex_dirs=("$HOME/.codex/skills")
+  if [ -n "${CODEX_HOME:-}" ]; then
+    codex_home="$CODEX_HOME"
+    if [ "$TARGET" = windows ] && [ "$WSL" = 0 ]; then
+      codex_home="$(unix_path "$CODEX_HOME")"
+    fi
+    codex_dirs+=("$codex_home/skills")
+  fi
   dirs=("$canonical_dir")
   if has_claude_code; then
     dirs+=("$(claude_config_dir)/skills")
   fi
   canonical_ok=0
   for dir in "${dirs[@]}"; do
-    if [ "$dir" != "$canonical_dir" ] && same_dir "$dir/oh-my-webbridge" "$canonical_dir/oh-my-webbridge"; then
-      continue
+    if [ "$dir" != "$canonical_dir" ]; then
+      same_dir "$dir/oh-my-webbridge" "$canonical_dir/oh-my-webbridge" && continue
+      # An explicit refresh through Claude's link would overwrite a legacy copy.
+      for codex_skills in "${codex_dirs[@]}"; do
+        if [ ! -L "$codex_skills/oh-my-webbridge" ] && same_dir "$dir/oh-my-webbridge" "$codex_skills/oh-my-webbridge"; then
+          continue 2
+        fi
+      done
     fi
     if [ -L "$dir/oh-my-webbridge" ] && [ ! -e "$dir/oh-my-webbridge" ]; then
       rm -f "$dir/oh-my-webbridge"
@@ -481,14 +495,6 @@ elif [ "$SKILL" = 1 ]; then
       "$HOME/.gemini/config/skills" "$HOME/.config/opencode/skills" "$HOME/.pi/agent/skills")
     if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
       client_dirs+=("$HOME/.claude/skills")
-    fi
-    codex_dirs=("$HOME/.codex/skills")
-    if [ -n "${CODEX_HOME:-}" ]; then
-      codex_home="$CODEX_HOME"
-      if [ "$TARGET" = windows ] && [ "$WSL" = 0 ]; then
-        codex_home="$(unix_path "$CODEX_HOME")"
-      fi
-      codex_dirs+=("$codex_home/skills")
     fi
     pruned=0
     kept=0

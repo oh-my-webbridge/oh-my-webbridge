@@ -450,7 +450,7 @@ func usesSkillPath(path string, legacy fs.FileInfo) bool {
 }
 
 // The result tells refresh to retire a removed or locally edited copy from
-// skills.json. Shared paths still belong to their other clients.
+// skills.json. A shared path can stay on disk without receiving updates.
 func cleanupLegacyCodexSkill(codexSkills, canonicalTarget string, opts DetectOptions) (bool, error) {
 	codexTarget := filepath.Join(codexSkills, "oh-my-webbridge")
 	info, err := os.Lstat(codexTarget)
@@ -481,10 +481,11 @@ func cleanupLegacyCodexSkill(codexSkills, canonicalTarget string, opts DetectOpt
 	if err != nil {
 		return false, err
 	}
-	if legacySkillInUse(codexSkills, info, opts) {
-		return false, nil
-	}
+	shared := legacySkillInUse(codexSkills, info, opts)
 	if info.Mode()&os.ModeSymlink != 0 {
+		if shared {
+			return false, nil
+		}
 		// The canonical installation may itself depend on the legacy link.
 		canonical, err := os.Lstat(canonicalTarget)
 		if err != nil {
@@ -503,13 +504,16 @@ func cleanupLegacyCodexSkill(codexSkills, canonicalTarget string, opts DetectOpt
 	if !info.IsDir() || sameSkillPath(codexTarget, canonicalTarget) {
 		return false, nil
 	}
-	managed, err := isManagedSkillCopy(codexTarget)
+	managed, err := isManagedSkillCopy(codexTarget, shared)
 	if err != nil {
 		return false, err
 	}
 	if !managed {
 		slog.Warn("kept duplicate skill with custom files", "path", codexTarget)
 		return true, nil
+	}
+	if shared {
+		return false, nil
 	}
 	if err := os.RemoveAll(codexTarget); err != nil {
 		return false, err
@@ -519,10 +523,22 @@ func cleanupLegacyCodexSkill(codexSkills, canonicalTarget string, opts DetectOpt
 	return true, nil
 }
 
-func isManagedSkillCopy(dir string) (bool, error) {
+func isManagedSkillCopy(dir string, shared bool) (bool, error) {
 	files := os.DirFS(dir)
 	manifest := sha256.New()
 	current, hasGuide, extra := true, false, false
+	// Extra files prevent deletion. A shared copy only gets refreshed, which
+	// leaves unrelated files alone and can fill in missing bundled files.
+	unrelated := func(entry fs.DirEntry) error {
+		if !shared {
+			extra = true
+			return fs.SkipAll
+		}
+		if entry.IsDir() {
+			return fs.SkipDir
+		}
+		return nil
+	}
 	err := fs.WalkDir(files, ".", func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -541,7 +557,13 @@ func isManagedSkillCopy(dir string) (bool, error) {
 		case strings.HasPrefix(path, "references/"):
 			ref := strings.TrimPrefix(path, "references/")
 			shipped, err := fs.Stat(docs.References, ref)
-			if err != nil || shipped.Mode().Type() != entry.Type() {
+			if errors.Is(err, fs.ErrNotExist) {
+				return unrelated(entry)
+			}
+			if err != nil {
+				return err
+			}
+			if shipped.Mode().Type() != entry.Type() {
 				extra = true
 				return fs.SkipAll
 			}
@@ -553,8 +575,7 @@ func isManagedSkillCopy(dir string) (bool, error) {
 				return err
 			}
 		default:
-			extra = true
-			return fs.SkipAll
+			return unrelated(entry)
 		}
 		info, err := entry.Info()
 		if err != nil {
@@ -572,7 +593,7 @@ func isManagedSkillCopy(dir string) (bool, error) {
 		fmt.Fprintf(manifest, "%x  %s\n", sha256.Sum256(data), path)
 		return nil
 	})
-	if err != nil || !hasGuide || extra {
+	if err != nil || extra || (!hasGuide && !shared) {
 		return false, err
 	}
 	return current || isLegacyBundle(fmt.Sprintf("%x", manifest.Sum(nil))), nil
