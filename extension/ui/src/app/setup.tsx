@@ -234,7 +234,9 @@ function PairV1Flow({
         timer = setTimeout(() => void poll(), 700);
       } else if (res.state === "paired") {
         finishPairing();
-      } else if (res.state === "retryable") {
+      } else if (res.state === "retryable" || (res.state === "offline" && retry)) {
+        // A lost response leaves the original approval uncertain. Only offer
+        // another manual retry if the same session is still advertised.
         setRetry(proposal);
         setProposal(undefined);
       } else {
@@ -248,7 +250,7 @@ function PairV1Flow({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [proposal, manual, setRetry]);
+  }, [proposal, manual, retry, setRetry]);
 
   if (proposal && !manual) {
     if (retry) {

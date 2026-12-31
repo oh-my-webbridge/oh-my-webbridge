@@ -80,19 +80,39 @@ test(
         } finally {
           await rename(unavailable, home);
         }
-        await context.setOffline(true);
-        try {
-          await page.getByText(format(language, "waitingDaemon")).waitFor({ timeout: 10000 });
-          await button("pairRetrySave").waitFor({ state: "detached", timeout: 5000 });
-        } finally {
-          await context.setOffline(false);
+        let extraProposals = 0;
+        const countProposals = (request) => {
+          if (request.url().endsWith("/pair/v1/propose")) extraProposals++;
+        };
+        page.on("request", countProposals);
+        for (const duringRetry of [false, true]) {
+          // Start just after a successful ping so the claim runs before the next poll.
+          if (duringRetry) await page.waitForResponse("**/ping", { timeout: 5000 });
+          await context.setOffline(true);
+          try {
+            if (duringRetry) {
+              await Promise.all([
+                page.waitForEvent("requestfailed", {
+                  predicate: (request) => request.url().endsWith("/pair/v1/claim"),
+                  timeout: 5000,
+                }),
+                button("pairRetrySave").click({ timeout: 5000 }),
+              ]);
+            }
+            await page.getByText(format(language, "waitingDaemon")).waitFor({ timeout: 10000 });
+            await button("pairRetrySave").waitFor({ state: "detached", timeout: 5000 });
+          } finally {
+            await context.setOffline(false);
+          }
+          await button("pairRetrySave").waitFor({ timeout: 10000 });
+          const resumed = await state();
+          assert.equal(resumed.state, "approved");
+          assert.equal(resumed.sid, sid);
+          assert.equal(resumed.proposals.length, 1);
+          assert.equal(resumed.proposals[0].id, candidate.id);
+          assert.equal(extraProposals, 0);
         }
-        await button("pairRetrySave").waitFor({ timeout: 10000 });
-        const resumed = await state();
-        assert.equal(resumed.state, "approved");
-        assert.equal(resumed.sid, sid);
-        assert.equal(resumed.proposals.length, 1);
-        assert.equal(resumed.proposals[0].id, candidate.id);
+        page.off("request", countProposals);
         await button("pairRetrySave").click({ timeout: 5000 });
       } else {
         await post("/pairing/approve", decision);
@@ -124,9 +144,9 @@ test(
       () => context.pages().find((p) => p.url().endsWith("#setup?sid=" + chromePair.sid)),
       "Chrome launch link opens extension setup",
     );
-    await verify("chrome", chromePair.sid, (expr) => page.evaluate(expr));
     const language = matchLanguage(await worker.evaluate(() => chrome.i18n.getUILanguage()));
     const button = (key) => page.getByRole("button", { name: format(language, key), exact: true });
+    await verify("chrome", chromePair.sid, (expr) => page.evaluate(expr), true);
     await page.getByText(format(language, "setupDone")).waitFor();
     await page.goto(new URL("app.html#settings", worker.url()).href);
     await button("rePairAction").click();
