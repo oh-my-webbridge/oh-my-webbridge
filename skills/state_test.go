@@ -3,9 +3,57 @@ package skills
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestInvalidSkillRegistrySurvivesRefresh(t *testing.T) {
+	for name, contents := range map[string]string{
+		"incomplete":      "{",
+		"trailing data":   "[] extra",
+		"second list":     "[]\n[]",
+		"null list":       "null",
+		"null entry":      "[null]",
+		"missing folder":  "[{}]",
+		"relative folder": `[{"dir":"client"}]`,
+		"too large":       "[]" + strings.Repeat(" ", 256<<10),
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, StateFile)
+			if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := List(dir); err == nil {
+				t.Error("read invalid registry")
+			}
+			if _, err := RefreshInstalled(dir, "0.7.1", time.Now()); err == nil {
+				t.Error("refreshed invalid registry")
+			}
+			if err := Record(dir, t.TempDir(), "0.7.1", time.Now()); err == nil {
+				t.Error("updated invalid registry")
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != contents {
+				t.Fatalf("original registry changed, read error: %v", err)
+			}
+		})
+	}
+}
+
+func TestOversizedSkillRegistryWrite(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, StateFile)
+	if err := os.WriteFile(path, []byte("[]"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Record(dir, t.TempDir(), strings.Repeat("1", maxStateBytes), time.Now()); err == nil {
+		t.Fatal("oversized registry written")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "[]" {
+		t.Fatalf("original registry changed, read error: %v", err)
+	}
+}
 
 func TestRecordAndRefreshInstalledSkills(t *testing.T) {
 	configDir := t.TempDir()

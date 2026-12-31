@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -20,6 +21,8 @@ import (
 // StateFile in the daemon configuration directory records installed skill
 // directories and the release version last written to each.
 const StateFile = "skills.json"
+
+const maxStateBytes = 256 << 10
 
 // Entry tracks one installed skill parent directory and its installed version.
 type Entry struct {
@@ -184,9 +187,24 @@ func readEntries(path string) ([]Entry, error) {
 		return nil, err
 	}
 	defer f.Close()
-	var entries []Entry
-	if err := json.NewDecoder(io.LimitReader(f, 256<<10)).Decode(&entries); err != nil {
+	data, err := io.ReadAll(io.LimitReader(f, maxStateBytes+1))
+	if err != nil {
 		return nil, err
+	}
+	if len(data) > maxStateBytes {
+		return nil, fmt.Errorf("%s exceeds %d bytes", path, maxStateBytes)
+	}
+	var entries []Entry
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	if entries == nil {
+		return nil, fmt.Errorf("%s must contain a list of skill directories", path)
+	}
+	for i, entry := range entries {
+		if !filepath.IsAbs(entry.Dir) {
+			return nil, fmt.Errorf("%s: entry %d requires an absolute skill directory", path, i+1)
+		}
 	}
 	return entries, nil
 }
@@ -198,6 +216,9 @@ func writeEntries(dir, path string, entries []Entry) error {
 	data, err := json.MarshalIndent(entries, "", "  ")
 	if err != nil {
 		return err
+	}
+	if len(data)+1 > maxStateBytes {
+		return fmt.Errorf("%s exceeds %d bytes", path, maxStateBytes)
 	}
 	f, err := os.CreateTemp(dir, ".skills-state-*")
 	if err != nil {
