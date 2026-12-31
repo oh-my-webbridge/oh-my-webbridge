@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gofrs/flock"
+	docs "github.com/oh-my-webbridge/oh-my-webbridge/docs/content/docs"
 )
 
 // StateFile in the daemon configuration directory records installed skill
@@ -387,6 +388,14 @@ func cleanupLegacyCodexSkill(codexSkills, canonicalTarget string) (bool, error) 
 		return false, err
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
+		// The canonical installation may itself depend on the legacy link.
+		canonical, err := os.Lstat(canonicalTarget)
+		if err != nil {
+			return false, err
+		}
+		if !canonical.IsDir() || !sameSkillPath(codexTarget, canonicalTarget) {
+			return false, nil
+		}
 		if err := os.Remove(codexTarget); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return false, err
 		}
@@ -440,19 +449,17 @@ func isManagedSkillCopy(dir string) (bool, error) {
 			clean = false
 			return fs.SkipAll
 		}
-		if entry.IsDir() {
-			if relSlash == "references" || strings.HasPrefix(relSlash, "references/") {
+		name := entry.Name()
+		if entry.Type().IsRegular() && (relSlash == "SKILL.md" || name == ".DS_Store" || name == "Thumbs.db") {
+			return nil
+		}
+		if relSlash == "references" && entry.IsDir() {
+			return nil
+		}
+		if path, ok := strings.CutPrefix(relSlash, "references/"); ok {
+			if shipped, err := fs.Stat(docs.References, path); err == nil && shipped.Mode().Type() == entry.Type() {
 				return nil
 			}
-			clean = false
-			return fs.SkipAll
-		}
-		name := entry.Name()
-		if relSlash == "SKILL.md" || name == ".DS_Store" || name == "Thumbs.db" {
-			return nil
-		}
-		if strings.HasPrefix(relSlash, "references/") && strings.HasSuffix(relSlash, ".mdx") {
-			return nil
 		}
 		clean = false
 		return fs.SkipAll

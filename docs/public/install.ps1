@@ -229,12 +229,15 @@ Options:
       return [IO.Path]::GetFullPath($item.FullName).TrimEnd('\', '/')
     }
 
-    function Remove-LegacyCodexSkill([string]$CodexSkills) {
+    function Remove-LegacyCodexSkill([string]$CodexSkills, [string]$CanonicalSkill) {
       $codexSkill = Join-Path $CodexSkills "oh-my-webbridge"
       $item = Get-Item -LiteralPath $codexSkill -Force -ErrorAction SilentlyContinue
       if ($null -eq $item) { return $false }
+      $canonical = Get-Item -LiteralPath $CanonicalSkill -Force
+      if (-not $canonical.PSIsContainer -or ($canonical.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
       $lockFile = Join-Path $CodexSkills ".oh-my-webbridge.lock"
       if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        if ((Resolve-SkillTarget $codexSkill) -ne $canonical.FullName) { return $false }
         if ($item.PSIsContainer) { [IO.Directory]::Delete($codexSkill) } else { [IO.File]::Delete($codexSkill) }
         Remove-Item -LiteralPath $lockFile -Force -ErrorAction SilentlyContinue
         Ok "removed duplicate agent skill link in $codexSkill (Codex reads $HOME\.agents\skills)"
@@ -244,11 +247,13 @@ Options:
       $guidePath = Join-Path $codexSkill "SKILL.md"
       $hasGuide = (Test-Path -LiteralPath $guidePath -PathType Leaf) -and (Select-String -LiteralPath $guidePath -SimpleMatch -Pattern "oh-my-webbridge" -Quiet)
       $prefixLen = $codexSkill.TrimEnd('\', '/').Length + 1
-      $extra = @(Get-ChildItem -LiteralPath $codexSkill -Recurse -Force -ErrorAction SilentlyContinue | Where-Object {
+      $extra = @(Get-ChildItem -LiteralPath $codexSkill -Recurse -Force -ErrorAction Stop | Where-Object {
           $rel = $_.FullName.Substring($prefixLen) -replace '\\', '/'
           if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $true }
-          if ($_.PSIsContainer) { return ($rel -ne "references" -and $rel -notmatch '^references/') }
-          $rel -ne "SKILL.md" -and $rel -notmatch '^references/.*\.mdx$' -and $_.Name -notin @(".DS_Store", "Thumbs.db")
+          $shipped = Join-Path $CanonicalSkill $rel
+          if ($_.PSIsContainer) { return -not (Test-Path -LiteralPath $shipped -PathType Container) }
+          if ($rel -match '^references/.*\.mdx$') { return -not (Test-Path -LiteralPath $shipped -PathType Leaf) }
+          $rel -ne "SKILL.md" -and $_.Name -notin @(".DS_Store", "Thumbs.db")
         })
       if ($hasGuide -and $extra.Count -eq 0) {
         Remove-Item -LiteralPath $codexSkill -Recurse -Force
@@ -306,7 +311,7 @@ Options:
             $resolvedSkills = Resolve-SkillTarget $codexSkills
             $resolvedCanonical = Resolve-SkillTarget $canonicalDir
             if (-not ($resolvedSkills -and $resolvedCanonical -and $resolvedSkills.Equals($resolvedCanonical, [StringComparison]::OrdinalIgnoreCase))) {
-              if (Remove-LegacyCodexSkill $codexSkills) { $pruned = $true }
+              if (Remove-LegacyCodexSkill $codexSkills (Join-Path $canonicalDir "oh-my-webbridge")) { $pruned = $true }
             }
           }
         }
