@@ -439,15 +439,34 @@ if [ "$SKILL" = 1 ]; then
     done
     [ "$pruned" = 1 ] && { "$DEST" install-skill --refresh >/dev/null 2>&1 || true; }
   fi
+
+  claude_skills_dir="$(claude_config_dir)/skills"
+  # Sync any additional detected agent clients (Cursor, Windsurf, Antigravity, OpenCode, Pi).
+  auto_out="$("$DEST" install-skill --auto 2>/dev/null || true)"
+  if [ -n "$auto_out" ]; then
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      client_path="${line#*: }"
+      client_path="${client_path%% (v*}"
+      case "$client_path" in
+        "$canonical_dir"|"$claude_skills_dir") ;;
+        *) [ -n "$client_path" ] && ok "agent skill in $client_path/oh-my-webbridge" ;;
+      esac
+    done <<EOF
+$auto_out
+EOF
+  fi
 fi
 
 # ---- next steps ------------------------------------------------------------
 
+setup_cmd="omw setup"
 case ":$PATH:" in
   *":$INSTALL_DIR:"*) ;;
   *)
     if [ "$TARGET" != windows ]; then
-      warn "$INSTALL_DIR is not on PATH; add it in your shell profile:"
+      setup_cmd="$DEST setup"
+      warn "$INSTALL_DIR is not on PATH; add it to your shell profile (~/.zshrc or ~/.bashrc):"
       # shellcheck disable=SC2016 # $PATH is for the user's profile.
       printf '    export PATH="%s:$PATH"\n' "$INSTALL_DIR" >&2
     fi
@@ -460,8 +479,8 @@ ${GREEN}oh-my-webbridge $VERSION is installed.${RESET}
 Next:
   1. Add the extension: https://chromewebstore.google.com/detail/gfhmonnkmdapbocacedanaplhgkofebi
      or https://addons.mozilla.org/firefox/addon/oh-my-webbridge/
-  2. Run "omw pair" and type the code into the extension's setup page.
-  3. Check with "omw doctor".
+  2. Pair your browser with "$setup_cmd" (or "omw pair") — opens the setup page automatically.
+  3. Verify anytime with "omw doctor".
 EOF
 if [ "$TARGET" = windows ]; then
   cat <<'EOF'
@@ -471,4 +490,10 @@ script with the JSON arguments on stdin ("omw call SESSION ACTION -").
 Do not pass JSON through PowerShell arguments. Guide:
 https://oh-my-webbridge.github.io/en/windows/
 EOF
+fi
+if [ "$START" = 1 ] && [ "${OMW_NON_INTERACTIVE:-0}" != 1 ] && [ -t 0 ] && [ -r /dev/tty ]; then
+  printf '\nRun "%s" now to pair your browser? [y/N] ' "$setup_cmd" >/dev/tty
+  if IFS= read -r reply </dev/tty && [ "${reply:-}" = "y" ] || [ "${reply:-}" = "Y" ]; then
+    "$DEST" setup
+  fi
 fi

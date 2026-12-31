@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -12,9 +13,11 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -50,7 +53,9 @@ omw serve [--cdp ws://127.0.0.1:9222/devtools/browser/...] [--home DIR]
 omw start                       start a background daemon (idempotent)
 omw stop                        stop this daemon gracefully; leaves tabs open
 omw status | doctor             authenticated diagnostics, one line per browser on stderr
-omw pair                        show a one-time code that pairs a browser extension
+omw setup [--non-interactive] [--skills] [--no-open]
+                                start the daemon, sync skills across agent clients, and pair
+omw pair [--no-open] [--code]   pair an extension via launch link, auto-discovery, or 6-digit code
 omw connection                  print the private token, the key fingerprints and
                                 the encryption of each extension connection
 omw profiles list               list paired browser profiles
@@ -74,7 +79,7 @@ omw update [--check | --daemon]
 omw filters [status | update [--file PATH]]
                                 inspect or hot-reload adblock filters.bin
 omw skill                       print the bundled agent guide
-omw install-skill [--refresh] [DIRECTORY]
+omw install-skill [--auto [--quiet] | --refresh] [DIRECTORY]
                                 install or refresh the guide and offline references
 
 Use OMW_HOME for a separate configuration directory. The browser endpoint is
@@ -86,36 +91,7 @@ instead, or OMW_UPDATE=off to stop checking.`)
 		return nil
 	}
 	if args[0] == "install-skill" {
-		flags := flag.NewFlagSet("install-skill", flag.ContinueOnError)
-		refresh := flags.Bool("refresh", false, "replace bundled files in an existing installation")
-		if err := flags.Parse(args[1:]); err != nil {
-			return err
-		}
-		if *refresh && flags.NArg() == 0 {
-			dir, err := config.Dir()
-			if err != nil {
-				return err
-			}
-			refreshed, err := skills.RefreshInstalled(dir, bridge.Version, time.Now())
-			if err != nil {
-				return err
-			}
-			fmt.Printf("refreshed %d skill installation(s)\n", len(refreshed))
-			return nil
-		}
-		if flags.NArg() != 1 {
-			return errors.New("usage: omw install-skill [--refresh] [DIRECTORY]")
-		}
-		parent := flags.Arg(0)
-		if err := skills.Install(parent, *refresh); err != nil {
-			return err
-		}
-		if dir, err := config.Dir(); err == nil {
-			if err := skills.Record(dir, parent, bridge.Version, time.Now()); err != nil {
-				slog.Warn("record installed skill", "dir", parent, "error", err)
-			}
-		}
-		return nil
+		return installSkillCommand(args[1:], os.Stdout)
 	}
 	switch args[0] {
 	case "contributor", "stats", "report-issue":
@@ -152,8 +128,10 @@ instead, or OMW_UPDATE=off to stop checking.`)
 			c.CDP = options.cdp
 		}
 		return serve(c)
+	case "setup":
+		return setupCommand(c, args[1:], os.Stdout)
 	case "pair":
-		return pair(c)
+		return pairCommand(c, args[1:], os.Stdout, os.Stdin)
 	case "connection":
 		return connection(c, os.Stdout, os.Stderr)
 	case "status", "doctor":
@@ -444,16 +422,25 @@ func decode(res *http.Response, out any) error {
 	return json.Unmarshal(body, out)
 }
 
-// pair shows a one-time code for the extension and waits until the extension
-// uses it or the code stops working.
-func pair(c config.Config) error {
+// pairCommand starts a Pair v1 + 6-digit pairing session, optionally opens the
+// local launch URL, and handles interactive SAS confirmation.
+func pairCommand(c config.Config, args []string, out io.Writer, in io.Reader) error {
+	flags := flag.NewFlagSet("pair", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	noOpen := flags.Bool("no-open", false, "do not launch the default browser")
+	codeOnly := flags.Bool("code", false, "print the 6-digit fallback code without opening a browser")
+	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
+		return errors.New("usage: omw pair [--no-open] [--code]")
+	}
 	res, err := clientRequest(c, "POST", "/pairing", nil)
 	if err != nil {
 		return fmt.Errorf("the daemon is not running; start it with omw start: %w", err)
 	}
 	var started struct {
-		Code    string `json:"code"`
-		Expires int    `json:"expires_in_seconds"`
+		Code      string `json:"code"`
+		SID       string `json:"sid"`
+		LaunchURL string `json:"launch_url"`
+		Expires   int    `json:"expires_in_seconds"`
 	}
 	if err = decode(res, &started); err != nil {
 		return fmt.Errorf("start pairing: %w", err)
@@ -461,11 +448,34 @@ func pair(c config.Config) error {
 	if len(started.Code) != 6 {
 		return fmt.Errorf("start pairing: unexpected code %q", started.Code)
 	}
-	fmt.Printf("Enter this code in the oh-my-webbridge extension:\n\n    %s %s\n\nIt works once and expires in %d minutes.\n", started.Code[:3], started.Code[3:], started.Expires/60)
-	expired := errors.New("the code is no longer valid; run omw pair again")
+	if !*codeOnly && started.LaunchURL != "" {
+		fmt.Fprintf(out, "Pair URL: %s\n", started.LaunchURL)
+		if !*noOpen {
+			if err := openBrowserURL(started.LaunchURL); err != nil {
+				fmt.Fprintf(out, "Open the link above in your browser, or use the manual code below.\n")
+			} else {
+				fmt.Fprintf(out, "Opening browser setup. Confirm matching SAS code here once the extension connects.\n")
+			}
+		}
+	}
+	fmt.Fprintf(out, "Manual 6-digit fallback code (expires in %d min): %s %s\n", started.Expires/60, started.Code[:3], started.Code[3:])
+
+	inputLines := make(chan string, 4)
+	if isInteractiveInput(in) {
+		go func() {
+			scanner := bufio.NewScanner(in)
+			for scanner.Scan() {
+				inputLines <- strings.TrimSpace(scanner.Text())
+			}
+			close(inputLines)
+		}()
+	}
+
+	expired := errors.New("the pairing session expired; run omw pair again")
 	deadline := time.Now().Add(time.Duration(started.Expires)*time.Second + time.Second)
+	var lastPromptKey string
+
 	for time.Now().Before(deadline) {
-		time.Sleep(500 * time.Millisecond)
 		res, err = clientRequest(c, "GET", "/pairing", nil)
 		if err != nil {
 			return fmt.Errorf("check pairing: %w", err)
@@ -477,13 +487,247 @@ func pair(c config.Config) error {
 		switch state.State {
 		case "paired":
 			name := map[string]string{bridge.Chrome: "Chrome", bridge.Firefox: "Firefox"}[state.Browser]
-			fmt.Printf("Paired with %s.\n", name)
+			if name == "" {
+				name = state.Browser
+			}
+			fmt.Fprintf(out, "Paired with %s.\n", name)
 			return nil
 		case "expired":
 			return expired
+		case "proposed":
+			key := proposalPromptKey(state.Proposals)
+			if key != lastPromptKey && len(state.Proposals) > 0 {
+				lastPromptKey = key
+				printProposals(out, state.Proposals)
+			}
+			select {
+			case line, ok := <-inputLines:
+				if !ok {
+					inputLines = nil
+					continue
+				}
+				if err := handleProposalDecision(c, state.SID, state.Proposals, line, out); err != nil {
+					fmt.Fprintf(out, "%v\n", err)
+					lastPromptKey = ""
+				}
+			case <-time.After(400 * time.Millisecond):
+			}
+		default:
+			time.Sleep(500 * time.Millisecond)
 		}
 	}
 	return expired
+}
+
+func proposalPromptKey(candidates []bridge.PairCandidate) string {
+	var b strings.Builder
+	for _, cand := range candidates {
+		b.WriteString(cand.ID)
+		b.WriteByte(':')
+	}
+	return b.String()
+}
+
+func printProposals(out io.Writer, candidates []bridge.PairCandidate) {
+	fmt.Fprintln(out)
+	if len(candidates) > 1 {
+		fmt.Fprintf(out, "WARNING: %d extensions requested this pairing session.\n", len(candidates))
+	} else {
+		fmt.Fprintln(out, "Incoming Pair v1 request:")
+	}
+	for i, cand := range candidates {
+		source := cand.Browser
+		if cand.Browser == bridge.Chrome {
+			if cand.Official {
+				source = "Chrome (Chrome Web Store)"
+			} else {
+				source = "Chrome (unpacked / other extension)"
+			}
+		}
+		fmt.Fprintf(out, "  [%d] %s  SAS: %s  Origin: %s  Key: %s\n", i+1, source, cand.SAS, cand.Origin, cand.KeyFingerprint)
+	}
+	if len(candidates) > 1 {
+		fmt.Fprintf(out, "Enter candidate number [1-%d] matching browser SAS (or n to reject): ", len(candidates))
+	} else {
+		fmt.Fprintf(out, "Confirm SAS %s matches browser [Y/n]: ", candidates[0].SAS)
+	}
+}
+
+func handleProposalDecision(c config.Config, sid string, candidates []bridge.PairCandidate, line string, out io.Writer) error {
+	if len(candidates) == 0 {
+		return nil
+	}
+	low := strings.ToLower(strings.TrimSpace(line))
+	if low == "n" || low == "no" {
+		for _, cand := range candidates {
+			body, _ := json.Marshal(map[string]any{"sid": sid, "proposal_id": cand.ID, "reject": true})
+			res, err := clientRequest(c, "POST", "/pairing/approve", body)
+			if err == nil {
+				res.Body.Close()
+			}
+		}
+		fmt.Fprintln(out, "Rejected candidate(s).")
+		return nil
+	}
+	var chosen bridge.PairCandidate
+	if len(candidates) == 1 {
+		if low != "" && low != "y" && low != "yes" && low != "1" {
+			return errors.New("enter Y/Enter to approve, or n to reject")
+		}
+		chosen = candidates[0]
+	} else {
+		idx, err := strconv.Atoi(low)
+		if err != nil || idx < 1 || idx > len(candidates) {
+			return fmt.Errorf("multiple candidates present; enter a number between 1 and %d, or n to reject", len(candidates))
+		}
+		chosen = candidates[idx-1]
+	}
+	body, err := json.Marshal(map[string]any{"sid": sid, "proposal_id": chosen.ID})
+	if err != nil {
+		return err
+	}
+	res, err := clientRequest(c, "POST", "/pairing/approve", body)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 400 {
+		return fmt.Errorf("approve pairing: HTTP %d", res.StatusCode)
+	}
+	fmt.Fprintf(out, "Approved candidate (%s). Finalizing encrypted channel...\n", chosen.Origin)
+	return nil
+}
+
+func isInteractiveInput(in io.Reader) bool {
+	f, ok := in.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := f.Stat()
+	return err == nil && (info.Mode()&os.ModeCharDevice) != 0
+}
+
+func openBrowserURL(rawURL string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", rawURL)
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", rawURL)
+	default:
+		cmd = exec.Command("xdg-open", rawURL)
+	}
+	return cmd.Start()
+}
+
+func installSkillCommand(args []string, out io.Writer) error {
+	flags := flag.NewFlagSet("install-skill", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	refresh := flags.Bool("refresh", false, "replace bundled files in an existing installation")
+	auto := flags.Bool("auto", false, "detect agent client directories and sync bundled skills")
+	quiet := flags.Bool("quiet", false, "suppress per-client output lines")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	dir, err := config.Dir()
+	if err != nil {
+		return err
+	}
+	if *auto {
+		installed, err := skills.InstallDetected(dir, bridge.Version, time.Now(), skills.DetectOptions{})
+		if err != nil {
+			return err
+		}
+		if !*quiet {
+			for _, item := range installed {
+				fmt.Fprintf(out, "%s: %s (v%s)\n", item.Client, item.Dir, item.Version)
+			}
+		}
+		return nil
+	}
+	if *refresh && flags.NArg() == 0 {
+		refreshed, err := skills.RefreshInstalled(dir, bridge.Version, time.Now())
+		if err != nil {
+			return err
+		}
+		if !*quiet {
+			fmt.Fprintf(out, "refreshed %d skill installation(s)\n", len(refreshed))
+		}
+		return nil
+	}
+	if flags.NArg() != 1 {
+		return errors.New("usage: omw install-skill [--auto [--quiet] | --refresh] [DIRECTORY]")
+	}
+	parent := flags.Arg(0)
+	if err := skills.Install(parent, *refresh); err != nil {
+		return err
+	}
+	if err := skills.Record(dir, parent, bridge.Version, time.Now()); err != nil {
+		slog.Warn("record installed skill", "dir", parent, "error", err)
+	}
+	return nil
+}
+
+func setupCommand(c config.Config, args []string, out io.Writer) error {
+	flags := flag.NewFlagSet("setup", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	nonInteractive := flags.Bool("non-interactive", false, "skip waiting for browser pairing")
+	skillsOnly := flags.Bool("skills", false, "only sync agent skills")
+	noOpen := flags.Bool("no-open", false, "do not launch the browser automatically during pairing")
+	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
+		return errors.New("usage: omw setup [--non-interactive] [--skills] [--no-open]")
+	}
+
+	if !*skillsOnly {
+		if err := start(c); err != nil {
+			return err
+		}
+	}
+
+	installed, err := skills.InstallDetected(c.Dir, bridge.Version, time.Now(), skills.DetectOptions{})
+	if err != nil {
+		return fmt.Errorf("sync agent skills: %w", err)
+	}
+	fmt.Fprintf(out, "Synced skills for %d client(s):\n", len(installed))
+	for _, item := range installed {
+		fmt.Fprintf(out, "  - %s: %s (v%s)\n", item.Client, item.Dir, item.Version)
+	}
+	if *skillsOnly {
+		return nil
+	}
+
+	var connectedCount int
+	if res, err := clientRequest(c, "GET", "/status", nil); err == nil {
+		var rep struct {
+			Browsers []bridge.BrowserStatus `json:"browsers"`
+		}
+		if decode(res, &rep) == nil {
+			for _, b := range rep.Browsers {
+				if b.Connected {
+					connectedCount++
+				}
+			}
+		}
+	}
+	if connectedCount == 0 {
+		if *nonInteractive {
+			fmt.Fprintln(out, "No browser paired yet. Run `omw pair` to connect Chrome or Firefox.")
+		} else {
+			var pArgs []string
+			if *noOpen {
+				pArgs = append(pArgs, "--no-open")
+			}
+			if err := pairCommand(c, pArgs, out, os.Stdin); err != nil {
+				return err
+			}
+		}
+	} else {
+		fmt.Fprintf(out, "%d browser profile(s) already connected.\n", connectedCount)
+	}
+
+	fmt.Fprintln(out, "\nNext: try asking your agent:")
+	fmt.Fprintln(out, `  "Use oh-my-webbridge to summarize the current browser tab."`)
+	return nil
 }
 
 // status prints the daemon's /status JSON and one line per browser on stderr.
@@ -672,10 +916,22 @@ func serve(c config.Config) error {
 		if err != nil {
 			return map[string]any{"error": err.Error()}
 		}
-		if entries == nil {
-			entries = []skills.Entry{}
+		type skillInfo struct {
+			Client  string    `json:"client"`
+			Dir     string    `json:"dir"`
+			Version string    `json:"version"`
+			Updated time.Time `json:"updated"`
 		}
-		return map[string]any{"version": bridge.Version, "entries": entries}
+		out := make([]skillInfo, 0, len(entries))
+		for _, entry := range entries {
+			out = append(out, skillInfo{
+				Client:  skills.ClientName(entry.Dir),
+				Dir:     entry.Dir,
+				Version: entry.Version,
+				Updated: entry.Updated,
+			})
+		}
+		return map[string]any{"version": bridge.Version, "entries": out}
 	}
 	api.RefreshSkills = func() (any, error) {
 		refreshed, err := skills.RefreshInstalled(c.Dir, bridge.Version, time.Now())

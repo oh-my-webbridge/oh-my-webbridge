@@ -1,4 +1,4 @@
-# Installs the oh-my-webbridge daemon (omw.exe) on Windows using release metadata from GitHub Pages.
+﻿# Installs the oh-my-webbridge daemon (omw.exe) on Windows using release metadata from GitHub Pages.
 #
 #   irm https://oh-my-webbridge.github.io/install.ps1 | iex
 #   & ([scriptblock]::Create((irm https://oh-my-webbridge.github.io/install.ps1))) -Service
@@ -307,6 +307,16 @@ Options:
         }
         if ($pruned) { Invoke-Quiet $exe @("install-skill", "--refresh") | Out-Null }
       }
+
+      $autoOut = & $exe install-skill --auto 2>$null
+      foreach ($line in $autoOut) {
+        if ($line -match ':\s+(.+?)\s+\(v') {
+          $extraDir = $Matches[1]
+          if ($extraDir -and $extraDir -ne $canonicalDir -and $extraDir -ne (Join-Path $claudeDir "skills")) {
+            Ok "agent skill in $(Join-Path $extraDir 'oh-my-webbridge')"
+          }
+        }
+      }
     }
   } finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
@@ -319,8 +329,8 @@ oh-my-webbridge $resolved is installed.
 Next:
   1. Add the extension: https://chromewebstore.google.com/detail/gfhmonnkmdapbocacedanaplhgkofebi
      or https://addons.mozilla.org/firefox/addon/oh-my-webbridge/
-  2. Run "omw pair" and type the code into the extension's setup page.
-  3. Check with "omw doctor".
+  2. Pair your browser with "omw setup" (or "omw pair") — opens the setup page automatically.
+  3. Verify anytime with "omw doctor".
 
 Agents on Windows: run omw from WSL2 or Git Bash, or call it from a Python
 script with the JSON arguments on stdin ("omw call SESSION ACTION -").

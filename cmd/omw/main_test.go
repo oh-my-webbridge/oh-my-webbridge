@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/oh-my-webbridge/oh-my-webbridge/internal/bridge"
 	"github.com/oh-my-webbridge/oh-my-webbridge/internal/config"
 )
 
@@ -139,5 +143,60 @@ func TestServeRejectsAnInvalidCDPEndpoint(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("serve started with an invalid cdp endpoint")
+	}
+}
+
+func TestHandleProposalDecisionEnforcesCollisionSelection(t *testing.T) {
+	var approvedID string
+	var rejectedCount int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := strings.Split(r.Host, ":")[0]
+		if host != "127.0.0.1" {
+			http.Error(w, "bad host", 403)
+			return
+		}
+		var body struct {
+			SID        string `json:"sid"`
+			ProposalID string `json:"proposal_id"`
+			Reject     bool   `json:"reject"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Reject {
+			rejectedCount++
+		} else {
+			approvedID = body.ProposalID
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	addr := strings.TrimPrefix(srv.URL, "http://")
+	cfg := config.Config{Address: addr, Token: strings.Repeat("a", 64)}
+	candidates := []bridge.PairCandidate{
+		{ID: "p-rogue", Origin: "chrome-extension://" + strings.Repeat("b", 32), Browser: bridge.Chrome, Official: false, SAS: "719 044"},
+		{ID: "p-official", Origin: "chrome-extension://gfhmonnkmdapbocacedanaplhgkofebi", Browser: bridge.Chrome, Official: true, SAS: "482 913"},
+	}
+
+	var out bytes.Buffer
+	// Multiple candidates must reject empty Enter confirmation.
+	if err := handleProposalDecision(cfg, "sid-1", candidates, "", &out); err == nil {
+		t.Fatal("expected empty input with multiple candidates to return an error")
+	}
+	if err := handleProposalDecision(cfg, "sid-1", candidates, "2", &out); err != nil {
+		t.Fatalf("explicit index 2 selection: %v", err)
+	}
+	if approvedID != "p-official" {
+		t.Fatalf("approved proposal = %q, want p-official", approvedID)
+	}
+
+	if err := handleProposalDecision(cfg, "sid-1", candidates, "n", &out); err != nil || rejectedCount != 2 {
+		t.Fatalf("reject all: err=%v rejected=%d", err, rejectedCount)
+	}
+
+	// Single candidate permits bare Enter confirmation.
+	approvedID = ""
+	if err := handleProposalDecision(cfg, "sid-1", candidates[1:], "", &out); err != nil || approvedID != "p-official" {
+		t.Fatalf("single candidate Enter: err=%v approved=%q", err, approvedID)
 	}
 }

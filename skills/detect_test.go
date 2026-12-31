@@ -1,0 +1,106 @@
+package skills
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestDetectTargetsAndInstallDetected(t *testing.T) {
+	work := t.TempDir()
+	home := filepath.Join(work, "home")
+	configDir := filepath.Join(work, "omw-home")
+
+	// Empty stray .claude without binary or .claude.json must not trigger Claude Code.
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Cursor, Antigravity, OpenCode, and Pi markers exist.
+	for _, rel := range []string{".cursor", ".gemini/config", ".config/opencode", ".pi/agent"} {
+		if err := os.MkdirAll(filepath.Join(home, rel), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Antigravity skills symlinked onto ~/.agents/skills must be deduplicated cleanly.
+	canonical := filepath.Join(home, ".agents", "skills")
+	if err := os.MkdirAll(canonical, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(canonical, filepath.Join(home, ".gemini", "config", "skills")); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := DetectOptions{
+		Home:     home,
+		Getenv:   func(string) string { return "" },
+		LookPath: func(string) (string, error) { return "", os.ErrNotExist },
+	}
+	installed, err := InstallDetected(configDir, "0.7.0", time.Unix(1_700_000_000, 0), opts)
+	if err != nil {
+		t.Fatalf("InstallDetected: %v", err)
+	}
+
+	gotClients := map[string]bool{}
+	for _, entry := range installed {
+		gotClients[entry.Client] = true
+	}
+	for _, want := range []string{"Agent Skills / Codex", "Cursor", "OpenCode", "Pi Agent"} {
+		if !gotClients[want] {
+			t.Errorf("missing expected installed client %q in %+v", want, installed)
+		}
+	}
+	if gotClients["Claude Code"] {
+		t.Errorf("unexpected Claude Code installation for stray ~/.claude")
+	}
+	if gotClients["Antigravity"] {
+		t.Errorf("expected symlinked Antigravity target to deduplicate onto canonical ~/.agents/skills")
+	}
+
+	recorded, err := List(configDir)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(recorded) != 4 {
+		t.Fatalf("got %d recorded entries, want 4: %+v", len(recorded), recorded)
+	}
+}
+
+func TestInstallDetectedClaudeCodeCustomConfigDir(t *testing.T) {
+	work := t.TempDir()
+	home := filepath.Join(work, "home")
+	customClaude := filepath.Join(work, "custom-claude")
+	configDir := filepath.Join(work, "omw-home")
+
+	if err := os.MkdirAll(filepath.Join(home, ".local", "bin"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	claudeBin := filepath.Join(home, ".local", "bin", "claude")
+	if err := os.WriteFile(claudeBin, []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := DetectOptions{
+		Home: home,
+		Getenv: func(k string) string {
+			if k == "CLAUDE_CONFIG_DIR" {
+				return customClaude
+			}
+			return ""
+		},
+		LookPath: func(string) (string, error) { return "", os.ErrNotExist },
+	}
+	installed, err := InstallDetected(configDir, "0.7.0", time.Unix(1_700_000_000, 0), opts)
+	if err != nil {
+		t.Fatalf("InstallDetected: %v", err)
+	}
+	var foundClaude bool
+	for _, entry := range installed {
+		if entry.Client == "Claude Code" && entry.Dir == filepath.Join(customClaude, "skills") {
+			foundClaude = true
+		}
+	}
+	if !foundClaude {
+		t.Fatalf("Claude Code not installed into %s: %+v", customClaude, installed)
+	}
+}
