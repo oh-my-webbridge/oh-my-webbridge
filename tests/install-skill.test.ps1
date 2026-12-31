@@ -2,6 +2,8 @@ param([Parameter(Mandatory = $true)][string]$Root)
 
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = "Stop"
+# Link targets must be absolute even when the test root is relative.
+if (-not [IO.Path]::IsPathRooted($Root)) { $Root = Join-Path (Get-Location).Path $Root }
 New-Item -ItemType Directory -Path $Root | Out-Null
 
 # Current releases use install-skill --auto. Exercise the older installer
@@ -20,7 +22,7 @@ foreach ($name in @("Ok", "Warn", "Resolve-SkillTarget", "Remove-LegacyCodexSkil
 }
 
 $linkType = if ($env:OS -eq "Windows_NT") { "Junction" } else { "SymbolicLink" }
-foreach ($case in @("copy", "independent", "chain", "profile", "notes", "folder")) {
+foreach ($case in @("copy", "dot-segment", "independent", "chain", "profile", "notes", "folder")) {
   $homeDir = Join-Path $Root $case
   $skills = Join-Path $homeDir ".codex/skills"
   $legacy = Join-Path $skills "oh-my-webbridge"
@@ -51,8 +53,9 @@ foreach ($case in @("copy", "independent", "chain", "profile", "notes", "folder"
       New-Item -ItemType Directory -Path (Join-Path $path "personal") | Out-Null
     }
   }
+  if ($case -eq "dot-segment") { $skills = "$skills/." }
   $removed = Remove-LegacyCodexSkill $skills $canonical @($agents, $client)
-  $expected = $case -in @("copy", "independent")
+  $expected = $case -in @("copy", "dot-segment", "independent")
   if ($removed -ne $expected -or (Test-Path -LiteralPath $legacy) -eq $expected) {
     throw "Unexpected legacy skill cleanup for $case"
   }

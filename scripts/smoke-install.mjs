@@ -83,7 +83,7 @@ try {
           "-Root",
           join(dir, `skills-${shell}`),
         ],
-        { env, timeout: 30000 },
+        { env, timeout: 120000 },
       );
       console.log(`install.ps1 preserved shared skills in ${shell}`);
     }

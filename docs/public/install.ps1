@@ -277,8 +277,10 @@ Options:
       if (-not $item.PSIsContainer) { return $false }
       $guidePath = Join-Path $codexSkill "SKILL.md"
       $hasGuide = (Test-Path -LiteralPath $guidePath -PathType Leaf) -and (Select-String -LiteralPath $guidePath -SimpleMatch -Pattern "oh-my-webbridge" -Quiet)
-      $prefixLen = $codexSkill.TrimEnd('\', '/').Length + 1
-      $extra = @(Get-ChildItem -LiteralPath $codexSkill -Recurse -Force -ErrorAction Stop | Where-Object {
+      # The caller can supply an 8.3 path or a dot segment. Measure the
+      # prefix in the same form as the children's FullName property.
+      $prefixLen = $item.FullName.TrimEnd('\', '/').Length + 1
+      $extra = @(Get-ChildItem -LiteralPath $item.FullName -Recurse -Force -ErrorAction Stop | Where-Object {
           $rel = $_.FullName.Substring($prefixLen) -replace '\\', '/'
           if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $true }
           $shipped = Join-Path $CanonicalSkill $rel
