@@ -28,11 +28,12 @@ const viewOf = (hash: string): View => {
 
 export function App(): React.ReactElement {
   const { t } = useI18n();
-  const [view, setView] = useState<View>(() => viewOf(location.hash));
+  const [hash, setHash] = useState(location.hash);
+  const view = viewOf(hash);
   const pending = usePendingQueues();
 
   useEffect(() => {
-    const changed = (): void => setView(viewOf(location.hash));
+    const changed = (): void => setHash(location.hash);
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, []);
@@ -44,14 +45,14 @@ export function App(): React.ReactElement {
 
   const selectTab = (tab: SettingsTab): void => {
     location.hash = `#${tab}`;
-    setView(tab);
+    setHash(location.hash);
   };
 
   return (
     <ToastProvider>
       <RailPage onSelectTab={selectTab} pendingCount={pending.length} view={view}>
         {view === "setup" ? (
-          <Setup />
+          <Setup key={hash} />
         ) : (
           <Settings activeTab={view} onSelectTab={selectTab} pending={pending} />
         )}

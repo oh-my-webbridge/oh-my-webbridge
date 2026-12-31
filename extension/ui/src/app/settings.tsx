@@ -2,7 +2,6 @@ import { access, labels, setAccess, sources, type Grant } from "@ext/access.ts";
 import {
   daemonOrigin,
   peerMessage,
-  refreshSkillsStatus,
   saveToken as storeToken,
   validToken,
   type ChannelStatus,
@@ -37,6 +36,7 @@ import {
   isFirefox,
   setPreference,
   useConnection,
+  useDaemon,
   usePreferences,
   useReleaseCheck,
   useSkills,
@@ -47,19 +47,6 @@ import {
 } from "@/lib/extension";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-
-const ALL_GRANTS: Grant[] = [
-  ...sources,
-  "suggestions",
-  "editBookmarks",
-  "syncBookmarks",
-  "workspaces",
-  "taskTabs",
-  "pageWatch",
-  "localFiles",
-  "migration",
-  "downloadRecords",
-];
 
 const READ_GRANTS: Grant[] = [
   ...sources.filter((g) => !isFirefox || g !== "reading_list"),
@@ -77,7 +64,8 @@ const WRITE_GRANTS: Grant[] = [
   "downloadRecords",
 ];
 
-// Flush section band header anchoring edge-to-edge hairline rows beneath (zero floating card boxes).
+const ALL_GRANTS = [...READ_GRANTS, ...WRITE_GRANTS];
+
 function SectionBand({
   title,
   meta,
@@ -92,12 +80,12 @@ function SectionBand({
   return (
     <div
       className={cn(
-        "flex items-center justify-between gap-3 border-b border-border px-5 py-2",
+        "flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border px-5 py-2",
         mutedBand ? "bg-(--omw-rail)" : "bg-background",
       )}
     >
       <h2 className="type-caption text-muted-foreground">{title}</h2>
-      <div className="flex items-center gap-2.5">
+      <div className="flex max-w-full flex-wrap items-center gap-2.5">
         {meta && (
           <span className="font-mono text-[11px] text-muted-foreground tabular-nums">{meta}</span>
         )}
@@ -125,24 +113,33 @@ function Row({
   label,
   description,
   htmlFor,
+  className,
   children,
 }: {
   label: string;
   description?: string;
   htmlFor?: string;
+  className?: string;
   children: React.ReactNode;
 }): React.ReactElement {
   return (
-    <div className="omw-row-hover flex min-h-10 items-center justify-between gap-4 px-5 py-2.5">
-      <div className="min-w-0 flex-1">
+    <div
+      className={cn(
+        "omw-row-hover flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-2.5",
+        className,
+      )}
+    >
+      <div className="min-w-[min(100%,8rem)] flex-1">
         <label className="cursor-pointer font-medium text-[13px] leading-4.5" htmlFor={htmlFor}>
           {label}
         </label>
         {description && (
-          <p className="mt-0.5 text-muted-foreground text-xs leading-4.5">{description}</p>
+          <p className="mt-0.5 wrap-anywhere text-muted-foreground text-xs leading-4.5">
+            {description}
+          </p>
         )}
       </div>
-      <div className="shrink-0">{children}</div>
+      <div className="max-w-full shrink-0">{children}</div>
     </div>
   );
 }
@@ -164,8 +161,12 @@ function ChannelRow({ channel }: { channel: ChannelStatus }): React.ReactElement
     );
   }
   return (
-    <Row description={t("channelEncrypted")} label={t("channelLabel")}>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-2.5 gap-y-0.5 text-end font-mono text-[11px] tabular-nums">
+    <Row
+      className="max-sm:flex-col max-sm:items-stretch max-sm:gap-2"
+      description={t("channelEncrypted")}
+      label={t("channelLabel")}
+    >
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-0.5 wrap-anywhere text-end font-mono text-[11px] tabular-nums max-sm:[&_dt]:text-start">
         <dt className="text-muted-foreground">{t("channelExtensionKey")}</dt>
         <dd>{channel.extensionKey}</dd>
         <dt className="text-muted-foreground">{t("channelDaemonKey")}</dt>
@@ -189,7 +190,7 @@ function TokenRow(): React.ReactElement {
   };
   return (
     <div className="px-5 py-3">
-      <div className="flex items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
         <label className="font-medium text-[13px]" htmlFor="token">
           {t("tokenLabel")}
         </label>
@@ -277,10 +278,9 @@ function useGrantedCount(): number {
   const [count, setCount] = useState(0);
   useEffect(() => {
     let epoch = 0;
-    const relevant = ALL_GRANTS.filter((g) => !isFirefox || g !== "reading_list");
     const refresh = () => {
       const v = ++epoch;
-      void Promise.all(relevant.map((g) => access(g))).then((vals) => {
+      void Promise.all(ALL_GRANTS.map((g) => access(g))).then((vals) => {
         if (v === epoch) setCount(vals.filter((x) => x === "available").length);
       });
     };
@@ -318,12 +318,20 @@ export function Settings({
   const cache = releaseCheck?.releaseCache;
   const checksEnabled = releaseCheck !== undefined && releaseCheck.checkForReleases !== false;
   const token = useToken();
-  const [skills, reloadSkills] = useSkills(token);
+  const { entries: skills, error: skillError, loading: skillsLoading, refresh } = useSkills(token);
+  const skillStatus = !token
+    ? "state_unpaired"
+    : (skillError ?? (skillsLoading ? "skillsLoading" : "skillsEmpty"));
+  const running = useDaemon(activeTab === "doctor")?.running;
+  const channel = connection?.state === "connected" ? connection.channel : undefined;
   const [scripts, requestScripts] = useUserScripts();
   const grantedCount = useGrantedCount();
   const [permQuery, setPermQuery] = useState("");
   const [pagesOpen, setPagesOpen] = useState(false);
-  const [selectedQueueId, setSelectedQueueId] = useState<string>("all");
+  const [selectedQueueId, setSelectedQueueId] = useState<string>();
+  const selectedQueue = pending.find((item) => item.id === selectedQueueId);
+  const panelClass = (kind: PendingQueueItem["kind"]): string =>
+    !selectedQueue || selectedQueue.kind === kind ? "contents" : "hidden";
 
   const paused = connection?.state === "paused";
   const tabHeadingKey = {
@@ -343,15 +351,16 @@ export function Settings({
     list.filter((g) => !normalizedQuery || t(labels[g]).toLowerCase().includes(normalizedQuery));
   const filteredRead = filterGrants(READ_GRANTS);
   const filteredWrite = filterGrants(WRITE_GRANTS);
-  const relevantTotal = READ_GRANTS.length + WRITE_GRANTS.length;
 
   return (
     <div className="flex flex-col">
-      <PageTitle meta={`127.0.0.1:17373 / v${version}`} title={t(tabHeadingKey[activeTab])} />
+      <PageTitle
+        meta={`${daemonOrigin.replace("http://", "")} / v${version}`}
+        title={t(tabHeadingKey[activeTab])}
+      />
 
-      {/* Architectural 3-cell Vercel telemetry strip uniting status and pause action */}
-      <div className="grid grid-cols-1 divide-y divide-border border-b border-border bg-(--omw-rail) sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-        <div className="flex items-center justify-between gap-2 px-5 py-3">
+      <div className="grid grid-cols-1 divide-y divide-border border-b border-border bg-(--omw-rail) md:grid-cols-3 md:divide-x md:divide-y-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
           <div>
             <div className="font-mono text-[10.5px] text-muted-foreground">
               {t("telemetryConnection")}
@@ -390,7 +399,7 @@ export function Settings({
             {t("telemetryCapabilities")}
           </div>
           <div className="mt-1 font-mono text-xs font-medium tabular-nums">
-            {t("capSummary", { enabled: grantedCount, skills: skills?.length ?? 0 })}
+            {t("capSummary", { enabled: grantedCount, skills: skills?.length ?? "—" })}
           </div>
         </div>
       </div>
@@ -409,7 +418,7 @@ export function Settings({
                 </span>
               </Row>
             )}
-            {connection?.channel && <ChannelRow channel={connection.channel} />}
+            {channel && <ChannelRow channel={channel} />}
           </HairlineList>
 
           <SectionBand title={t("releaseGroup")} />
@@ -486,18 +495,17 @@ export function Settings({
           <SectionBand
             action={
               <Button
-                disabled={!token}
+                className="max-w-full whitespace-normal max-sm:h-auto max-sm:min-h-7 max-sm:px-1 max-sm:text-xs"
+                disabled={!token || skillsLoading}
                 onClick={() => {
-                  if (!token) return;
-                  void refreshSkillsStatus(token).then(() => {
-                    reloadSkills();
-                    toastManager.add({ title: t("skillsRefreshed"), type: "success" });
+                  void refresh().then((ok) => {
+                    if (ok) toastManager.add({ title: t("skillsRefreshed"), type: "success" });
                   });
                 }}
                 size="xs"
                 variant="ghost"
               >
-                <RefreshCwIcon aria-hidden />
+                <RefreshCwIcon aria-hidden className="size-[14px]" />
                 {t("skillsRefresh")}
               </Button>
             }
@@ -512,7 +520,12 @@ export function Settings({
                 </Row>
               ))
             ) : (
-              <div className="px-5 py-3 text-muted-foreground text-xs">{t("skillsEmpty")}</div>
+              <p
+                className="px-5 py-3 text-muted-foreground text-xs"
+                role={skillError ? "alert" : "status"}
+              >
+                {t(skillStatus)}
+              </p>
             )}
           </HairlineList>
         </div>
@@ -520,7 +533,7 @@ export function Settings({
 
       {activeTab === "approvals" && (
         <div className="grid min-h-[420px] divide-y divide-border md:grid-cols-[236px_minmax(0,1fr)] md:divide-x md:divide-y-0">
-          <aside className="flex flex-col divide-y divide-border bg-(--omw-rail)">
+          <aside className="flex min-w-0 flex-col divide-y divide-border bg-(--omw-rail)">
             <div>
               <div className="flex items-center justify-between px-4 py-2 type-caption text-muted-foreground">
                 <span>{t("triageQueueHeading")}</span>
@@ -534,10 +547,12 @@ export function Settings({
                     const selected = selectedQueueId === item.id;
                     return (
                       <button
+                        aria-pressed={selected}
                         className={cn(
-                          "relative flex w-full flex-col gap-0.5 px-4 py-2.5 text-start transition-colors",
+                          "relative flex w-full flex-col gap-0.5 px-4 py-2.5 text-start transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                           selected ? "bg-background" : "hover:bg-(--omw-fill)",
                         )}
+                        data-queue-kind={item.kind}
                         key={item.id}
                         onClick={() => setSelectedQueueId(item.id)}
                         type="button"
@@ -548,12 +563,15 @@ export function Settings({
                             className="absolute start-0 top-0 bottom-0 w-[2px] bg-live"
                           />
                         )}
-                        <span className="truncate font-medium text-xs text-foreground">
-                          {item.title}
-                        </span>
-                        <span className="font-mono text-[11px] text-muted-foreground">
-                          {item.subtitle}
-                        </span>
+                        <span className="font-medium text-xs text-foreground">{t(item.title)}</span>
+                        {item.subtitle && (
+                          <bdi
+                            className="truncate font-mono text-[11px] text-muted-foreground"
+                            title={item.subtitle}
+                          >
+                            {item.subtitle}
+                          </bdi>
+                        )}
                       </button>
                     );
                   })
@@ -563,16 +581,17 @@ export function Settings({
 
             <div>
               <button
+                aria-pressed={!selectedQueue}
                 className={cn(
-                  "relative flex w-full items-center justify-between px-4 py-2.5 text-start text-xs font-medium transition-colors",
-                  selectedQueueId === "all"
+                  "relative flex w-full items-center justify-between px-4 py-2.5 text-start text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                  !selectedQueue
                     ? "bg-background text-foreground"
                     : "text-muted-foreground hover:bg-(--omw-fill) hover:text-foreground",
                 )}
-                onClick={() => setSelectedQueueId("all")}
+                onClick={() => setSelectedQueueId(undefined)}
                 type="button"
               >
-                {selectedQueueId === "all" && (
+                {!selectedQueue && (
                   <span
                     aria-hidden
                     className="absolute start-0 top-0 bottom-0 w-[2px] bg-primary"
@@ -584,14 +603,30 @@ export function Settings({
           </aside>
 
           <div className="flex min-w-0 flex-col gap-5 bg-background p-5">
-            <Approval />
-            <MigrationPanel />
-            <FileReview />
-            <TabApproval />
-            <WatchApproval />
-            <WorkspacePanel />
-            <Inbox />
-            <RecoveryList />
+            <div className={panelClass("bookmark")}>
+              <Approval />
+            </div>
+            <div className={panelClass("migration")}>
+              <MigrationPanel />
+            </div>
+            <div className={panelClass("file")}>
+              <FileReview />
+            </div>
+            <div className={panelClass("tabs")}>
+              <TabApproval />
+            </div>
+            <div className={panelClass("watch")}>
+              <WatchApproval />
+            </div>
+            <div className={panelClass("workspace")}>
+              <WorkspacePanel />
+            </div>
+            <div className={panelClass("inbox")}>
+              <Inbox />
+            </div>
+            <div className={selectedQueue ? "hidden" : "contents"}>
+              <RecoveryList />
+            </div>
           </div>
         </div>
       )}
@@ -615,7 +650,7 @@ export function Settings({
             </div>
             <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground tabular-nums">
               <ShieldCheckIcon aria-hidden className="size-3.5 text-success" />
-              {t("permCountSummary", { enabled: grantedCount, total: relevantTotal })}
+              {t("permCountSummary", { enabled: grantedCount, total: ALL_GRANTS.length })}
             </div>
           </div>
 
@@ -694,37 +729,56 @@ export function Settings({
           <SectionBand title={t("doctorTitle")} />
           <HairlineList className="border-b-0">
             <Row description={t("doctorLoopbackDetail")} label={t("doctorLoopback")}>
-              <StatusLabel
-                tone={
-                  connection?.state === "connected" || connection?.state === "paused"
-                    ? "success"
-                    : "danger"
-                }
-              >
-                {daemonOrigin.replace("http://", "")}
-              </StatusLabel>
-            </Row>
-            <Row description={t("doctorChannelDetail")} label={t("doctorChannel")}>
-              <StatusLabel tone={connection?.channel?.encrypted ? "success" : "muted"}>
-                {t(connection?.channel?.encrypted ? "doctorEncrypted" : "doctorPlain")}
+              <StatusLabel tone={running === undefined ? "muted" : running ? "success" : "danger"}>
+                {t(
+                  running === undefined
+                    ? "state_connecting"
+                    : running
+                      ? "daemonRunning"
+                      : "state_offline",
+                )}
               </StatusLabel>
             </Row>
             <Row
-              description={versions ? t(peerMessage(versions)) : t("peerUnknown")}
+              description={channel?.encrypted ? t("doctorChannelDetail") : undefined}
+              label={t("doctorChannel")}
+            >
+              <StatusLabel tone={channel?.encrypted ? "success" : "muted"}>
+                {t(
+                  !channel
+                    ? "doctorUnknown"
+                    : channel.encrypted
+                      ? "doctorEncrypted"
+                      : "doctorPlain",
+                )}
+              </StatusLabel>
+            </Row>
+            <Row
+              description={versions ? t(peerMessage(versions)) : undefined}
               label={t("doctorVersions")}
             >
               <StatusLabel
-                tone={versions?.compatibility === "incompatible-protocol" ? "danger" : "success"}
+                tone={
+                  !versions || versions.compatibility === "unknown-release"
+                    ? "muted"
+                    : versions.compatibility === "incompatible-protocol"
+                      ? "danger"
+                      : "success"
+                }
               >
-                {versions ? `${versions.extension} / ${versions.daemon ?? "?"}` : t("doctorMatch")}
+                {versions
+                  ? `${versions.extension} / ${versions.daemon ?? "?"}`
+                  : t("doctorUnknown")}
               </StatusLabel>
             </Row>
             <Row
-              description={t("doctorSkillsDetail", { count: skills?.length ?? 0 })}
+              description={
+                skills ? t("doctorSkillsDetail", { count: skills.length }) : t(skillStatus)
+              }
               label={t("doctorSkills")}
             >
               <StatusLabel tone={skills && skills.length > 0 ? "success" : "muted"}>
-                {skills ? `${skills.length}` : "0"}
+                {skills ? `${skills.length}` : "—"}
               </StatusLabel>
             </Row>
             <Row description={t("doctorQueueDetail")} label={t("doctorQueue")}>
@@ -741,7 +795,11 @@ export function Settings({
           <SectionBand title={t("groupAdvanced")} />
           <HairlineList>
             <Row description={t("pairDiscoverBody")} label={t("rePairAction")}>
-              <Button onClick={() => (location.hash = "#setup")} size="sm" variant="outline">
+              <Button
+                onClick={() => (location.hash = "#setup?repair=1")}
+                size="sm"
+                variant="outline"
+              >
                 <KeyRoundIcon aria-hidden />
                 {t("openSetup")}
               </Button>

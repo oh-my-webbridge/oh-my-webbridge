@@ -73,7 +73,7 @@ export type Settings = {
   token?: string;
   paused?: boolean;
   preferences?: Partial<Preferences>;
-  channel?: ChannelKeys;
+  channel?: ChannelKeys | null;
 };
 
 export async function readConnection(): Promise<Connection> {
@@ -159,7 +159,7 @@ export async function readDaemonRelease(
   return undefined;
 }
 
-export type PairResult = { ok: true } | { ok: false; reason: "invalid" | "offline" };
+export type PairResult = { ok: true } | { ok: false; reason: "invalid" | "offline" | "failed" };
 
 // Redeems a code from `omw pair` with a new channel key and saves the token
 // and the daemon's key it returns. A daemon without encryption returns only
@@ -177,7 +177,7 @@ export async function pair(code: string): Promise<PairResult> {
   } catch {
     return { ok: false, reason: "offline" };
   }
-  if (!response.ok) return { ok: false, reason: "invalid" };
+  if (!response.ok) return { ok: false, reason: response.status >= 500 ? "failed" : "invalid" };
   const { token, key: daemonKey } = (await response.json()) as { token?: string; key?: unknown };
   if (!validToken(token)) throw new Error("the daemon returned a malformed token");
   if (daemonKey !== undefined && !validKey(daemonKey))
@@ -189,30 +189,36 @@ export async function pair(code: string): Promise<PairResult> {
 // Saves a token and the channel keys of its pairing. A token entered by hand
 // has no keys; the extension enrolls one after it connects.
 export async function saveToken(token: string, channel?: ChannelKeys): Promise<void> {
-  // The keys change first: the token change reconnects and reads them.
-  if (channel) await chrome.storage.local.set({ channel });
-  else await chrome.storage.local.remove("channel");
-  await chrome.storage.local.set({ token, paused: false });
+  // The worker must see the new keys and token in the same storage change.
+  await chrome.storage.local.set({ token, paused: false, channel: channel ?? null });
 }
 
-export async function readPingDiscovery(signal?: AbortSignal): Promise<PairDiscovery | undefined> {
+export type DaemonStatus = { running: boolean; pairing?: PairDiscovery };
+
+export async function readDaemonStatus(signal: AbortSignal): Promise<DaemonStatus> {
   try {
     const response = await fetch(`${daemonOrigin}/ping`, {
       cache: "no-store",
       credentials: "omit",
       redirect: "error",
-      signal: signal ?? AbortSignal.timeout(2000),
+      signal,
     });
-    if (!response.ok) return undefined;
+    if (!response.ok) return { running: false };
     const status = (await response.json()) as { pairing?: PairDiscovery } | null;
     const p = status?.pairing;
-    if (p?.protocol === "pair.v1" && p.sid && validKey(p.daemon_eph) && validKey(p.daemon_static)) {
-      return p;
+    if (
+      p?.protocol === "pair.v1" &&
+      p.sid &&
+      p.expires_in_seconds > 0 &&
+      validKey(p.daemon_eph) &&
+      validKey(p.daemon_static)
+    ) {
+      return { running: true, pairing: p };
     }
+    return { running: true };
   } catch {
-    // Daemon offline or older daemon without Pair v1 discovery.
+    return { running: false };
   }
-  return undefined;
 }
 
 export async function proposePairV1(
@@ -250,16 +256,18 @@ export async function claimPairV1(
   sid: string,
   proposalId: string,
   client: PairV1Client,
-): Promise<{ state: "paired" | "pending" | "failed" }> {
+  signal: AbortSignal,
+): Promise<{ state: "paired" | "pending" | "rejected" | "failed" }> {
   try {
     const proof = await client.proveClaim();
     const response = await fetch(`${daemonOrigin}/pair/v1/claim`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ sid, proposal_id: proposalId, proof }),
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]),
     });
     if (response.status === 202) return { state: "pending" };
+    if (response.status === 403 || response.status === 404) return { state: "rejected" };
     if (!response.ok) return { state: "failed" };
     const { nonce, ciphertext } = (await response.json()) as {
       nonce?: string;
@@ -267,6 +275,7 @@ export async function claimPairV1(
     };
     if (!nonce || !ciphertext) return { state: "failed" };
     const { token, key } = await client.openBundle(nonce, ciphertext);
+    signal.throwIfAborted();
     if (!validToken(token) || !validKey(key)) return { state: "failed" };
     await saveToken(token, { ...client.staticKeys, daemonKey: key });
     return { state: "paired" };
@@ -277,27 +286,34 @@ export async function claimPairV1(
 
 export type InstalledSkill = { client: string; dir: string; version: string; updated?: string };
 
-export async function readSkillsStatus(token: string): Promise<InstalledSkill[] | undefined> {
+export async function readSkillsStatus(
+  token: string,
+  signal: AbortSignal,
+  refresh = false,
+): Promise<InstalledSkill[] | undefined> {
   if (!validToken(token)) return undefined;
+  const url = `${daemonOrigin}/skills`;
+  const headers = { Authorization: `Bearer ${token}` };
   try {
-    const response = await fetch(`${daemonOrigin}/skills`, {
+    if (refresh) {
+      const update = await fetch(url, {
+        method: "POST",
+        headers,
+        redirect: "error",
+        signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+      });
+      if (!update.ok) return undefined;
+    }
+    const response = await fetch(url, {
       cache: "no-store",
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(2500),
+      headers,
+      redirect: "error",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(2500)]),
     });
     if (!response.ok) return undefined;
     const data = (await response.json()) as { entries?: InstalledSkill[] } | null;
-    return Array.isArray(data?.entries) ? data.entries : [];
+    return Array.isArray(data?.entries) ? data.entries : undefined;
   } catch {
     return undefined;
   }
-}
-
-export async function refreshSkillsStatus(token: string): Promise<void> {
-  if (!validToken(token)) return;
-  await fetch(`${daemonOrigin}/skills`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(5000),
-  }).catch(() => {});
 }

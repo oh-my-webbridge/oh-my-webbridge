@@ -6,7 +6,7 @@ import { useI18n } from "@/lib/i18n";
 export function CommandRow({ command }: { command: string }): React.ReactElement {
   const { t } = useI18n();
   return (
-    <div className="flex items-center gap-2.5 border border-white/10 bg-well py-1.5 ps-3 pe-1.5 text-well-foreground">
+    <div className="flex items-center gap-[10px] border border-white/10 bg-well py-1.5 ps-[12px] pe-[6px] text-well-foreground">
       <span aria-hidden className="select-none font-mono text-xs opacity-50">
         $
       </span>

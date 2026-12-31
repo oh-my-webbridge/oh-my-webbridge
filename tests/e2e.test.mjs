@@ -246,6 +246,26 @@ test(
     const language = matchLanguage(await worker.evaluate(() => chrome.i18n.getUILanguage()));
     const message = async (key, values) => format(language, key, values);
     await setup.getByRole("heading", { name: await message("stepPair") }).waitFor();
+    const narrow = { width: 320, height: 800 };
+    await setup.setViewportSize(narrow);
+    const fitsStep = async (controls, count) => {
+      await controls.last().waitFor();
+      assert.equal(await controls.count(), count);
+      assert.ok(
+        await controls.evaluateAll((items) =>
+          items.every((item) => {
+            const box = item.getBoundingClientRect();
+            const step = item.closest("li").getBoundingClientRect();
+            return box.left >= step.left && box.right <= step.right && box.width > 0;
+          }),
+        ),
+      );
+    };
+    const digits = setup.locator('[data-slot="otp-field-input"]');
+    await fitsStep(digits, 6);
+    await setup.evaluate(() => (document.documentElement.style.fontSize = "200%"));
+    await fitsStep(digits, 6);
+    await setup.evaluate(() => (document.documentElement.style.fontSize = ""));
     const pairing = await (
       await fetch("http://127.0.0.1:17373/pairing", { method: "POST", headers })
     ).json();
@@ -255,6 +275,10 @@ test(
       .getByRole("textbox", { name: await message("pairCodeLabel"), exact: true })
       .pressSequentially(pairing.code);
     await setup.getByText(await message("setupDone")).waitFor({ timeout: 35000 });
+    await fitsStep(setup.getByRole("tab"), 4);
+    await setup.evaluate(() => (document.documentElement.style.fontSize = "200%"));
+    await fitsStep(setup.getByRole("tab"), 4);
+    await fitsStep(setup.getByRole("button", { name: await message("skillsRefresh") }), 1);
     assert.equal(
       await worker.evaluate(async () => (await chrome.storage.local.get("token")).token),
       config.token,
@@ -1094,6 +1118,34 @@ test(
       const release = await worker.evaluate(() => chrome.runtime.getManifest().version);
       assert.equal(await page.getByText(`${release} / ${release}`, { exact: true }).count(), 1);
       await page.screenshot({ path: "dist/qa/connection-versions.png" });
+      const viewport = page.viewportSize();
+      await page.setViewportSize(narrow);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.evaluate(() => (document.documentElement.style.fontSize = ""));
+      await page.setViewportSize({ ...narrow, width: 768 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.setViewportSize(viewport);
+      const refresh = page.getByRole("button", { name: await message("skillsRefresh") });
+      const registry = join(home, "skills.json");
+      const skillDir = join(dir, "agent", "skills");
+      await promisify(execFile)(resolve("dist/omw"), ["install-skill", skillDir], {
+        env: { ...process.env, OMW_HOME: home },
+      });
+      const installed = await readFile(registry);
+      await writeFile(registry, "{");
+      await refresh.click();
+      await page.getByText(await message("skillsRefreshFailed")).waitFor({ timeout: 5000 });
+      assert.equal(await page.getByText(await message("skillsRefreshed")).count(), 0);
+      assert.equal((await fetch("http://127.0.0.1:17373/skills", { headers })).ok, false);
+      await writeFile(registry, installed);
+      await refresh.click();
+      await page.getByText(skillDir, { exact: true }).waitFor({ timeout: 5000 });
+      await page
+        .getByText(await message("skillsRefreshed"))
+        .first()
+        .waitFor({ timeout: 5000 });
       const updateSwitch = page.getByRole("switch", { name: await message("releaseCheckLabel") });
       await until(() => updateSwitch.isChecked(), "automatic release checks are enabled");
       await updateSwitch.click();
