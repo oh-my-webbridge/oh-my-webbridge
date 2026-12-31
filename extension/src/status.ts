@@ -257,7 +257,7 @@ export async function claimPairV1(
   proposalId: string,
   client: PairV1Client,
   signal: AbortSignal,
-): Promise<{ state: "paired" | "pending" | "rejected" | "failed" }> {
+): Promise<{ state: "paired" | "pending" | "rejected" | "retryable" | "failed" }> {
   try {
     const proof = await client.proveClaim();
     const response = await fetch(`${daemonOrigin}/pair/v1/claim`, {
@@ -268,6 +268,8 @@ export async function claimPairV1(
     });
     if (response.status === 202) return { state: "pending" };
     if (response.status === 403 || response.status === 404) return { state: "rejected" };
+    // A failed enrollment leaves the approved request available for another claim.
+    if (response.status === 500) return { state: "retryable" };
     if (!response.ok) return { state: "failed" };
     const { nonce, ciphertext } = (await response.json()) as {
       nonce?: string;

@@ -52,7 +52,7 @@ test(
       return res.json();
     };
     const state = async () => (await daemon.get("/pairing")).json();
-    const verify = async (browser, sid, evaluate) => {
+    const verify = async (browser, sid, evaluate, retrySave = false) => {
       const candidate = await until(async () => {
         const current = await state();
         if (current.sid !== sid || current.state !== "proposed") return false;
@@ -66,7 +66,24 @@ test(
         () => evaluate(`document.body.innerText.includes(${JSON.stringify(candidate.sas)})`),
         browser + " matching verification code",
       );
-      await post("/pairing/approve", { sid, proposal_id: candidate.id });
+      const decision = { sid, proposal_id: candidate.id };
+      if (retrySave) {
+        const unavailable = join(dir, "unavailable");
+        await rename(home, unavailable);
+        try {
+          await post("/pairing/approve", decision);
+          await page.getByText(format(language, "pairSaveFailed")).waitFor({ timeout: 5000 });
+          assert.equal(await page.getByText(format(language, "pairDiscoverBody")).count(), 0);
+          const pending = await state();
+          assert.equal(pending.state, "approved");
+          assert.equal(pending.proposals[0].id, candidate.id);
+        } finally {
+          await rename(unavailable, home);
+        }
+        await button("pairRetrySave").click({ timeout: 5000 });
+      } else {
+        await post("/pairing/approve", decision);
+      }
       await until(async () => (await state()).state === "paired", browser + " signed claim");
       await until(
         async () =>
@@ -113,7 +130,7 @@ test(
     const retry = await state();
     assert.equal(retry.proposals.length, 1);
     await button("pairV1UseAuto").click();
-    await verify("chrome", again.sid, (expr) => page.evaluate(expr));
+    await verify("chrome", again.sid, (expr) => page.evaluate(expr), true);
     await page.getByText(format(language, "setupDone")).waitFor();
 
     const firefox = await startFirefox({ dir });
