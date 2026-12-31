@@ -45,6 +45,7 @@ async function zipDirectory(source, target, entries = ["."]) {
   await writeFile(target, zipSync(sorted));
 }
 const nativeEntries = ["bin", "licenses", "README.md", "LICENSE", "NOTICE", "THIRD_PARTY.md"];
+const nativeZstdLevel = 19;
 // macOS and Linux archives hold bin/omw, as .tar.zst and as .tar.gz for the
 // install script; Windows archives are zip files, which Windows extracts
 // without extra tools, and hold bin/omw.exe.
@@ -70,7 +71,7 @@ for (const GOOS of ["darwin", "linux", "windows"])
     if (GOOS === "windows")
       await zipDirectory(staging, join(directory, `${name}.zip`), nativeEntries);
     else {
-      await packTarZst(join(directory, `${name}.tar.zst`), staging, nativeEntries);
+      await packTarZst(join(directory, `${name}.tar.zst`), staging, nativeEntries, nativeZstdLevel);
       await packTarGz(join(directory, `${name}.tar.gz`), staging, nativeEntries);
     }
   }
@@ -106,6 +107,7 @@ await writeFile(
       archive: {
         format: "tar.zst",
         level: 3,
+        nativeLevel: nativeZstdLevel,
         threads: 1,
         zstd: (await exec("zstd", ["--version"])).stdout.trim(),
       },

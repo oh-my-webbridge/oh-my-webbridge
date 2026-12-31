@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 
 const exec = promisify(execFile);
 
-export async function packTarZst(archive, directory, entries) {
+export async function packTarZst(archive, directory, entries, level = 3) {
   const destination = resolve(archive);
   // Use ordinary tar on both GNU and BSD systems; zstd owns compression.
   // Staging on the destination filesystem keeps the final rename atomic.
@@ -15,7 +15,7 @@ export async function packTarZst(archive, directory, entries) {
     const tar = join(work, "archive.tar");
     const compressed = join(work, "archive.tar.zst");
     await exec("tar", ["-cf", tar, "-C", resolve(directory), "--", ...entries]);
-    await exec("zstd", ["-3", "-T1", "--quiet", "--force", "-o", compressed, "--", tar]);
+    await exec("zstd", [`-${level}`, "-T1", "--quiet", "--force", "-o", compressed, "--", tar]);
     await rename(compressed, destination);
   } finally {
     await rm(work, { recursive: true, force: true });
