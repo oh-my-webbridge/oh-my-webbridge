@@ -394,33 +394,40 @@ func legacySkillInUse(codexSkills string, legacy fs.FileInfo, opts DetectOptions
 	legacyPath := filepath.Join(codexSkills, "oh-my-webbridge")
 	for _, client := range clients {
 		path := filepath.Join(client.Dir, "oh-my-webbridge")
-		if !sameSkillPath(path, legacyPath) {
-			continue
-		}
-		// Independent links to the canonical directory share an endpoint.
-		// Check the link itself before removing a step in another client's path.
-		if legacy.IsDir() || sameSkillPath(client.Dir, codexSkills) {
+		if sameSkillPath(path, legacyPath) && (legacy.IsDir() || usesSkillLink(path, legacy)) {
 			return true
 		}
-		if info, err := os.Lstat(path); err == nil && info.IsDir() {
-			continue
+	}
+	return false
+}
+
+// Two clients can reach the same guide through independent chains. Compare
+// each link itself and keep the legacy path if the chain cannot be resolved.
+func usesSkillLink(path string, legacy fs.FileInfo) bool {
+	for range 64 {
+		info, err := os.Lstat(path)
+		if err != nil || os.SameFile(info, legacy) {
+			return true
+		}
+		if info.Mode()&os.ModeSymlink == 0 {
+			return false
 		}
 		link, err := os.Readlink(path)
 		if err != nil {
 			return true
 		}
+		// Let the filesystem resolve ".." after any linked ancestor. Joining
+		// or cleaning first can redirect the lookup to a different profile.
 		if !filepath.IsAbs(link) {
-			dir, err := filepath.EvalSymlinks(client.Dir)
-			if err != nil {
-				return true
-			}
-			link = filepath.Join(dir, link)
+			dir, _ := filepath.Split(path)
+			link = dir + link
 		}
-		if next, err := os.Lstat(link); err != nil || next.Mode()&os.ModeSymlink != 0 {
+		path = strings.TrimRight(filepath.FromSlash(link), string(filepath.Separator))
+		if base := filepath.Base(path); base == "." || base == ".." {
 			return true
 		}
 	}
-	return false
+	return true
 }
 
 func cleanupLegacyCodexSkill(codexSkills, canonicalTarget string, opts DetectOptions) (bool, error) {

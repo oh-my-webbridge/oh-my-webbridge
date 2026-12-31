@@ -61,6 +61,11 @@ func clientTargets(opts DetectOptions, includeInactive bool) []ClientTarget {
 		claudeDir := strings.TrimSpace(opts.Getenv("CLAUDE_CONFIG_DIR"))
 		if claudeDir == "" {
 			claudeDir = filepath.Join(opts.Home, ".claude")
+		} else if includeInactive {
+			targets = append(targets, ClientTarget{
+				Client: "Claude Code",
+				Dir:    filepath.Join(opts.Home, ".claude", "skills"),
+			})
 		}
 		targets = append(targets, ClientTarget{
 			Client: "Claude Code",

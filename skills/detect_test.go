@@ -201,7 +201,10 @@ func TestInstallDetectedPreservesCustomCodexLinks(t *testing.T) {
 }
 
 func TestLegacySkillUsedByAnotherClient(t *testing.T) {
-	for _, kind := range []string{"skill", "parent", "chain", "independent", "custom codex", "inactive client"} {
+	for _, kind := range []string{
+		"skill", "parent", "chain", "independent", "independent chain", "dependent chain",
+		"custom codex", "inactive client", "inactive default profile", "trailing separator", "linked ancestor",
+	} {
 		t.Run(kind, func(t *testing.T) {
 			home, config := t.TempDir(), t.TempDir()
 			t.Setenv("HOME", home)
@@ -228,7 +231,10 @@ func TestLegacySkillUsedByAnotherClient(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if kind == "chain" || kind == "independent" {
+			independent := kind == "independent" || kind == "independent chain"
+			linked := independent || kind == "chain" || kind == "dependent chain" ||
+				kind == "trailing separator" || kind == "linked ancestor"
+			if linked {
 				if err := Install(filepath.Dir(canonical), false); err != nil {
 					t.Fatal(err)
 				}
@@ -241,11 +247,35 @@ func TestLegacySkillUsedByAnotherClient(t *testing.T) {
 				link(filepath.Dir(legacy), filepath.Dir(client))
 			case "independent":
 				link(canonical, client)
+			case "trailing separator", "linked ancestor":
+				if err := os.MkdirAll(filepath.Dir(client), 0700); err != nil {
+					t.Fatal(err)
+				}
+				target := legacy + string(filepath.Separator)
+				if kind == "linked ancestor" {
+					alias := filepath.Join(home, ".agents", "alias")
+					link(filepath.Dir(legacy), alias)
+					target = alias + filepath.FromSlash("/../skills/oh-my-webbridge")
+				}
+				if err := os.Symlink(target, client); err != nil {
+					t.Fatal(err)
+				}
+			case "independent chain", "dependent chain":
+				via := filepath.Join(home, "shared", "guide")
+				if independent {
+					link(canonical, via)
+				} else {
+					link(legacy, via)
+				}
+				link(via, client)
 			case "custom codex":
 				t.Setenv("CODEX_HOME", filepath.Join(home, "custom"))
 				client = filepath.Join(os.Getenv("CODEX_HOME"), "skills", "oh-my-webbridge")
 				link(legacy, client)
-			case "inactive client":
+			case "inactive client", "inactive default profile":
+				if kind == "inactive default profile" {
+					t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "work-profile"))
+				}
 				client = filepath.Join(home, ".claude", "skills", "oh-my-webbridge")
 				link(legacy, client)
 			default:
@@ -261,7 +291,7 @@ func TestLegacySkillUsedByAnotherClient(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if kind == "independent" {
+				if independent {
 					if _, err := os.Lstat(legacy); !os.IsNotExist(err) {
 						t.Errorf("expected unused legacy link to be removed, got %v", err)
 					}
