@@ -136,6 +136,70 @@ func TestInstallDetectedTracksOnlyLiveTargets(t *testing.T) {
 	}
 }
 
+func TestInstallDetectedPreservesCustomCodexReferences(t *testing.T) {
+	home := t.TempDir()
+	legacy := filepath.Join(home, ".codex", "skills")
+	if err := Install(legacy, false); err != nil {
+		t.Fatal(err)
+	}
+	notes := filepath.Join(legacy, "oh-my-webbridge", "references", "reference", "notes.mdx")
+	if err := os.WriteFile(notes, []byte("local notes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	opts := DetectOptions{
+		Home:     home,
+		Getenv:   func(string) string { return "" },
+		LookPath: func(string) (string, error) { return "", os.ErrNotExist },
+	}
+	if _, err := InstallDetected(t.TempDir(), "0.7.0", time.Now(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(notes); err != nil || string(got) != "local notes" {
+		t.Fatalf("custom reference: %q, %v", got, err)
+	}
+}
+
+func TestInstallDetectedPreservesCustomCodexLinks(t *testing.T) {
+	for _, linked := range []bool{false, true} {
+		home := t.TempDir()
+		legacy := filepath.Join(home, ".codex", "skills", "oh-my-webbridge")
+		canonical := filepath.Join(home, ".agents", "skills", "oh-my-webbridge")
+		for _, path := range []string{legacy, canonical} {
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		target := filepath.Join(home, "managed", "oh-my-webbridge")
+		if err := Install(filepath.Dir(target), false); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, legacy); err != nil {
+			if os.IsPermission(err) {
+				t.Skip(err)
+			}
+			t.Fatal(err)
+		}
+		if linked {
+			if err := os.Symlink(legacy, canonical); err != nil {
+				t.Fatal(err)
+			}
+		}
+		opts := DetectOptions{
+			Home:     home,
+			Getenv:   func(string) string { return "" },
+			LookPath: func(string) (string, error) { return "", os.ErrNotExist },
+		}
+		if _, err := InstallDetected(t.TempDir(), "0.7.0", time.Now(), opts); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{legacy, canonical} {
+			if _, err := os.Stat(filepath.Join(path, "SKILL.md")); err != nil {
+				t.Errorf("linked=%v: %v", linked, err)
+			}
+		}
+	}
+}
+
 func TestInstallDetectedKeepsRenamedSymlinkTargetRefreshable(t *testing.T) {
 	home := t.TempDir()
 	configDir := t.TempDir()

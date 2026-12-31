@@ -367,25 +367,40 @@ same_dir() {
   [ "$(cd "$1" 2>/dev/null && pwd -P)" = "$(cd "$2" 2>/dev/null && pwd -P)" ]
 }
 
+has_only_bundled_paths() {
+  local legacy="$1" canonical="$2" path rel
+  find "$legacy" -mindepth 1 -print0 | while IFS= read -r -d '' path; do
+    [ ! -L "$path" ] || return 1
+    rel="${path#"$legacy"/}"
+    if [ -d "$path" ]; then
+      [ -d "$canonical/$rel" ] || return 1
+    elif [ -f "$path" ]; then
+      case "$rel" in
+        SKILL.md|.DS_Store|*/.DS_Store|Thumbs.db|*/Thumbs.db) ;;
+        references/*.mdx) [ -f "$canonical/$rel" ] || return 1 ;;
+        *) return 1 ;;
+      esac
+    else
+      return 1
+    fi
+  done
+}
+
 cleanup_legacy_codex_skill() {
   local codex_skills="$1"
   local codex_skill="$codex_skills/oh-my-webbridge"
+  local canonical_skill="$canonical_dir/oh-my-webbridge"
+  [ ! -L "$canonical_skill" ] || return 1
   if [ -L "$codex_skill" ]; then
+    same_dir "$codex_skill" "$canonical_skill" || return 1
     rm -f "$codex_skill"
     rm -f "$codex_skills/.oh-my-webbridge.lock"
     ok "removed duplicate agent skill link in $codex_skill (Codex reads $HOME/.agents/skills)"
     return 0
   fi
   [ -d "$codex_skill" ] || return 0
-  local extra extra_dirs
-  extra="$(find "$codex_skill" \( -type f -o -type l \) \
-    ! -path "$codex_skill/SKILL.md" \
-    ! -path "$codex_skill/references/*.mdx" \
-    ! -name '.DS_Store' ! -name 'Thumbs.db' 2>/dev/null | head -n 1)"
-  extra_dirs="$(find "$codex_skill" -mindepth 1 -type d \
-    ! -path "$codex_skill/references" \
-    ! -path "$codex_skill/references/*" 2>/dev/null | head -n 1)"
-  if [ -f "$codex_skill/SKILL.md" ] && grep -q 'oh-my-webbridge' "$codex_skill/SKILL.md" 2>/dev/null && [ -z "$extra" ] && [ -z "$extra_dirs" ]; then
+  if [ -f "$codex_skill/SKILL.md" ] && grep -q 'oh-my-webbridge' "$codex_skill/SKILL.md" &&
+     has_only_bundled_paths "$codex_skill" "$canonical_skill"; then
     rm -rf "$codex_skill"
     rm -f "$codex_skills/.oh-my-webbridge.lock"
     ok "removed duplicate agent skill in $codex_skill (Codex reads $HOME/.agents/skills)"
