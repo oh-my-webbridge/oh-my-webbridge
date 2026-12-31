@@ -85,15 +85,20 @@ test("native omw drives Chrome on this platform", { skip: !chrome, timeout: 1800
   const language = matchLanguage(await worker.evaluate(() => chrome.i18n.getUILanguage()));
   const message = (key) => format(language, key);
   // omw pair prints the code and waits until the extension redeems it.
-  const pairing = spawn(omw, ["pair"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const pairing = spawn(omw, ["pair", "--code"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const paired = once(pairing, "exit");
+  t.after(() => {
+    if (pairing.exitCode === null) pairing.kill();
+  });
   let printed = "";
   pairing.stdout.on("data", (chunk) => (printed += chunk));
   const code = await until(() => /(\d{3}) (\d{3})/u.exec(printed), "pairing code");
   await setup
     .getByRole("textbox", { name: message("pairCodeLabel"), exact: true })
     .pressSequentially(code[1] + code[2]);
-  const [exitCode] = await once(pairing, "exit");
+  const [exitCode] = await paired;
   assert.equal(exitCode, 0, printed);
+  assert.doesNotMatch(printed, /Pair URL/u);
   assert.match(printed, /Paired with Chrome/u);
   await until(
     async () => JSON.parse((await run(env, ["status"])).stdout).extension_connected,

@@ -16,6 +16,12 @@ const (
 	createBreakawayFromJob = 0x01000000
 )
 
+// Both a console and NUL are character devices on Windows.
+func terminalInput(f *os.File) bool {
+	var mode uint32
+	return syscall.GetConsoleMode(syscall.Handle(f.Fd()), &mode) == nil
+}
+
 // detach starts a background process without a console window. It leaves the
 // job object of the calling terminal, so closing that terminal or the SSH
 // session that ran omw start does not end the daemon. A job that forbids

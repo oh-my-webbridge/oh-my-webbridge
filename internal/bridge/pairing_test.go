@@ -130,7 +130,11 @@ func TestPairingEndpointsRequireTheirCallers(t *testing.T) {
 func TestPairingCodeStopsAfterRepeatedGuessesOrExpiry(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	p := pairing{now: func() time.Time { return now }}
-	code, _, _, err := p.start(nil)
+	channel, err := LoadChannel(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, _, err := p.start(channel.private)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,10 +174,50 @@ func TestPairingManualCompletionKeepsSessionIdentity(t *testing.T) {
 	}
 }
 
+func TestCodeOnlyPairingSkipsDiscoveryAndWaitsForStorage(t *testing.T) {
+	s, server := pairingServer(t)
+	channel, err := LoadChannel(s.Config.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Channel = channel
+	var started struct {
+		Code      string `json:"code"`
+		LaunchURL string `json:"launch_url"`
+	}
+	if code := pairingCall(t, server, "POST", "/pairing?mode=code", "", s.Config.Token, "", &started); code != 200 {
+		t.Fatalf("start: HTTP %d", code)
+	}
+	if len(started.Code) != 6 || started.LaunchURL != "" || s.pairing.discovery() != nil {
+		t.Fatal("expected only a manual code")
+	}
+	client, err := LoadChannel(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"code":"` + started.Code + `","key":"` + client.Public() + `"}`
+	path := channel.path
+	channel.path = filepath.Join(s.Config.Dir, "missing", channelFile)
+	if code := pairingCall(t, server, "POST", "/pair", body, "", extensionOrigin, nil); code != 500 {
+		t.Fatalf("save failed: HTTP %d", code)
+	}
+	if channel.enrolled(Chrome, client.Public()) || s.pairing.state().State != "pending" {
+		t.Fatal("failed enrollment marked the browser paired")
+	}
+	channel.path = path
+	if code := pairingCall(t, server, "POST", "/pair", body, "", extensionOrigin, nil); code != 200 {
+		t.Fatalf("retry: HTTP %d", code)
+	}
+}
+
 func TestPairV1ReplacesChangedProposalsAndReleasesSlots(t *testing.T) {
 	now := time.Now()
 	p := pairing{now: func() time.Time { return now }}
-	_, sid, _, err := p.start(nil)
+	channel, err := LoadChannel(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sid, _, err := p.start(channel.private)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +282,7 @@ func TestPairV1HandshakeCollisionAndOneTimeClaim(t *testing.T) {
 	if code := pairingCall(t, server, "POST", "/pairing", "", s.Config.Token, "", &started); code != 200 {
 		t.Fatalf("POST /pairing: HTTP %d", code)
 	}
-	if started.SID == "" || !strings.Contains(started.LaunchURL, "/pair/launch?sid="+started.SID) {
+	if started.SID == "" || started.LaunchURL != server.URL+"/pair/launch?sid="+started.SID {
 		t.Fatalf("unexpected start response: %+v", started)
 	}
 
@@ -288,6 +332,9 @@ func TestPairV1HandshakeCollisionAndOneTimeClaim(t *testing.T) {
 	}
 	if state.State != "proposed" || len(state.Proposals) != 2 {
 		t.Fatalf("expected 2 candidates in proposed state, got %+v", state)
+	}
+	if state.Proposals[0].KeyFingerprint != Fingerprint(staticA64) {
+		t.Fatal("terminal fingerprint differs from connection details")
 	}
 	if state.Proposals[0].ID == state.Proposals[1].ID || state.Proposals[0].Origin == state.Proposals[1].Origin {
 		t.Fatalf("expected distinct requests: %+v", state.Proposals)

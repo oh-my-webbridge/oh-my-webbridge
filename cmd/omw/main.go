@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -309,6 +310,9 @@ func callCommand(args []string, stdin io.Reader) (bridge.Command, error) {
 	return bridge.Command{Session: rest[0], Action: rest[1], Browser: *browser, Profile: *profile, Args: raw, TimeoutMS: *timeout}, nil
 }
 
+// Pairing can poll for five minutes. Reuse the loopback connection between reads.
+var daemonTransport = &http.Transport{IdleConnTimeout: 30 * time.Second}
+
 func clientRequest(c config.Config, method, path string, body []byte) (*http.Response, error) {
 	req, err := http.NewRequest(method, "http://"+c.Address+path, bytes.NewReader(body))
 	if err != nil {
@@ -323,7 +327,7 @@ func clientRequest(c config.Config, method, path string, body []byte) (*http.Res
 	case "/update", "/filters":
 		timeout = 65 * time.Second
 	}
-	return (&http.Client{Timeout: timeout, Transport: &http.Transport{Proxy: nil}}).Do(req)
+	return (&http.Client{Timeout: timeout, Transport: daemonTransport}).Do(req)
 }
 func request(c config.Config, method, path string, body []byte) error {
 	res, err := clientRequest(c, method, path, body)
@@ -434,7 +438,12 @@ func pairCommand(c config.Config, args []string, out io.Writer, in io.Reader) er
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return errors.New("usage: omw pair [--no-open] [--code]")
 	}
-	res, err := clientRequest(c, "POST", "/pairing", nil)
+	interactive := !*codeOnly && isInteractiveInput(in)
+	path := "/pairing"
+	if !interactive {
+		path += "?mode=code"
+	}
+	res, err := clientRequest(c, "POST", path, nil)
 	if err != nil {
 		return fmt.Errorf("the daemon is not running; start it with omw start: %w", err)
 	}
@@ -450,7 +459,7 @@ func pairCommand(c config.Config, args []string, out io.Writer, in io.Reader) er
 	if len(started.Code) != 6 {
 		return fmt.Errorf("start pairing: unexpected code %q", started.Code)
 	}
-	if !*codeOnly && started.LaunchURL != "" {
+	if interactive && started.LaunchURL != "" {
 		fmt.Fprintf(out, "Pair URL: %s\n", started.LaunchURL)
 		if !*noOpen {
 			if err := openBrowserURL(started.LaunchURL); err != nil {
@@ -462,20 +471,10 @@ func pairCommand(c config.Config, args []string, out io.Writer, in io.Reader) er
 	}
 	fmt.Fprintf(out, "Manual 6-digit fallback code (expires in %d min): %s %s\n", started.Expires/60, started.Code[:3], started.Code[3:])
 
-	inputLines := make(chan string, 4)
-	if isInteractiveInput(in) {
-		go func() {
-			scanner := bufio.NewScanner(in)
-			for scanner.Scan() {
-				inputLines <- strings.TrimSpace(scanner.Text())
-			}
-			close(inputLines)
-		}()
-	}
-
+	var prompt pairingPrompt
+	scanner := bufio.NewScanner(in)
 	expired := errors.New("the pairing session expired; run omw pair again")
 	deadline := time.Now().Add(time.Duration(started.Expires)*time.Second + time.Second)
-	var lastPromptKey string
 
 	for time.Now().Before(deadline) {
 		res, err = clientRequest(c, "GET", "/pairing", nil)
@@ -485,6 +484,19 @@ func pairCommand(c config.Config, args []string, out io.Writer, in io.Reader) er
 		var state bridge.PairingState
 		if err = decode(res, &state); err != nil {
 			return fmt.Errorf("check pairing: %w", err)
+		}
+		if started.SID != "" && state.SID != "" && started.SID != state.SID {
+			return errors.New("another pairing session replaced this one")
+		}
+		// Re-read the list after Enter before interpreting a candidate number.
+		if prompt.answered {
+			prompt.answered = false
+			if state.State == "proposed" && slices.Equal(prompt.shown, state.Proposals) {
+				if err := handleProposalDecision(c, state.SID, prompt.shown, scanner.Text(), out); err != nil {
+					fmt.Fprintf(out, "%v\n", err)
+				}
+				continue
+			}
 		}
 		switch state.State {
 		case "paired":
@@ -497,21 +509,23 @@ func pairCommand(c config.Config, args []string, out io.Writer, in io.Reader) er
 		case "expired":
 			return expired
 		case "proposed":
-			key := proposalPromptKey(state.Proposals)
-			if key != lastPromptKey && len(state.Proposals) > 0 {
-				lastPromptKey = key
-				printProposals(out, state.Proposals)
+			if !interactive || len(state.Proposals) == 0 {
+				time.Sleep(500 * time.Millisecond)
+				continue
 			}
+			prompt.show(state.Proposals, scanner, out)
 			select {
-			case line, ok := <-inputLines:
-				if !ok {
-					inputLines = nil
+			case scanned := <-prompt.input:
+				prompt.input = nil
+				if !scanned {
+					if err := scanner.Err(); err != nil {
+						return fmt.Errorf("read pairing decision: %w", err)
+					}
+					interactive = false
+					fmt.Fprintln(out, "Input closed. Use the manual code to finish pairing.")
 					continue
 				}
-				if err := handleProposalDecision(c, state.SID, state.Proposals, line, out); err != nil {
-					fmt.Fprintf(out, "%v\n", err)
-					lastPromptKey = ""
-				}
+				prompt.answered = prompt.shown != nil
 			case <-time.After(400 * time.Millisecond):
 			}
 		default:
@@ -521,13 +535,26 @@ func pairCommand(c config.Config, args []string, out io.Writer, in io.Reader) er
 	return expired
 }
 
-func proposalPromptKey(candidates []bridge.PairCandidate) string {
-	var b strings.Builder
-	for _, cand := range candidates {
-		b.WriteString(cand.ID)
-		b.WriteByte(':')
+type pairingPrompt struct {
+	shown    []bridge.PairCandidate
+	input    <-chan bool
+	answered bool
+}
+
+func (p *pairingPrompt) show(candidates []bridge.PairCandidate, scanner *bufio.Scanner, out io.Writer) {
+	if p.input != nil {
+		// A partially typed line belongs to the list that started the read.
+		if p.shown != nil && !slices.Equal(p.shown, candidates) {
+			p.shown = nil
+			fmt.Fprintln(out, "\nPairing requests changed. Press Enter to review the current codes.")
+		}
+		return
 	}
-	return b.String()
+	p.shown = candidates
+	printProposals(out, candidates)
+	ready := make(chan bool, 1)
+	p.input = ready
+	go func() { ready <- scanner.Scan() }()
 }
 
 func printProposals(out io.Writer, candidates []bridge.PairCandidate) {
@@ -562,10 +589,8 @@ func handleProposalDecision(c config.Config, sid string, candidates []bridge.Pai
 	low := strings.ToLower(strings.TrimSpace(line))
 	if low == "n" || low == "no" {
 		for _, cand := range candidates {
-			body, _ := json.Marshal(map[string]any{"sid": sid, "proposal_id": cand.ID, "reject": true})
-			res, err := clientRequest(c, "POST", "/pairing/approve", body)
-			if err == nil {
-				res.Body.Close()
+			if err := sendPairDecision(c, sid, cand.ID, true); err != nil {
+				return fmt.Errorf("reject pairing: %w", err)
 			}
 		}
 		fmt.Fprintln(out, "Rejected candidate(s).")
@@ -584,7 +609,15 @@ func handleProposalDecision(c config.Config, sid string, candidates []bridge.Pai
 		}
 		chosen = candidates[idx-1]
 	}
-	body, err := json.Marshal(map[string]any{"sid": sid, "proposal_id": chosen.ID})
+	if err := sendPairDecision(c, sid, chosen.ID, false); err != nil {
+		return fmt.Errorf("approve pairing: %w", err)
+	}
+	fmt.Fprintf(out, "Approved candidate (%s). Finalizing encrypted channel...\n", chosen.Origin)
+	return nil
+}
+
+func sendPairDecision(c config.Config, sid, id string, reject bool) error {
+	body, err := json.Marshal(map[string]any{"sid": sid, "proposal_id": id, "reject": reject})
 	if err != nil {
 		return err
 	}
@@ -592,21 +625,12 @@ func handleProposalDecision(c config.Config, sid string, candidates []bridge.Pai
 	if err != nil {
 		return err
 	}
-	defer res.Body.Close()
-	if res.StatusCode >= 400 {
-		return fmt.Errorf("approve pairing: HTTP %d", res.StatusCode)
-	}
-	fmt.Fprintf(out, "Approved candidate (%s). Finalizing encrypted channel...\n", chosen.Origin)
-	return nil
+	return decode(res, &struct{}{})
 }
 
 func isInteractiveInput(in io.Reader) bool {
 	f, ok := in.(*os.File)
-	if !ok {
-		return false
-	}
-	info, err := f.Stat()
-	return err == nil && (info.Mode()&os.ModeCharDevice) != 0
+	return ok && terminalInput(f)
 }
 
 func openBrowserURL(rawURL string) error {
@@ -619,7 +643,11 @@ func openBrowserURL(rawURL string) error {
 	default:
 		cmd = exec.Command("xdg-open", rawURL)
 	}
-	return cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
 }
 
 func installSkillCommand(args []string, out io.Writer) error {
@@ -918,10 +946,10 @@ func serve(c config.Config) error {
 		}
 		return map[string]any{"updated": updated, "state": state}, nil
 	}
-	api.SkillsStatus = func() any {
+	api.SkillsStatus = func() (any, error) {
 		entries, err := skills.List(c.Dir)
 		if err != nil {
-			return map[string]any{"error": err.Error()}
+			return nil, err
 		}
 		if entries == nil {
 			entries = []skills.Entry{}
@@ -931,7 +959,7 @@ func serve(c config.Config) error {
 				entries[i].Client = skills.ClientName(entries[i].Dir)
 			}
 		}
-		return map[string]any{"version": bridge.Version, "entries": entries}
+		return map[string]any{"version": bridge.Version, "entries": entries}, nil
 	}
 	api.RefreshSkills = func() (any, error) {
 		refreshed, err := skills.RefreshInstalled(c.Dir, bridge.Version, time.Now())
