@@ -1805,7 +1805,10 @@ test(
           JSON.stringify(batch),
         );
         await approve();
-        await ui.evaluate(`(()=>{
+        // Register on the Chrome worker that applies the updates. Delivery to
+        // a background settings tab can lag behind the whole batch.
+        const observe = browser === "chrome" ? worker : ui;
+        await observe.evaluate(`(()=>{
  const changed=${api}.tabs.onUpdated;
  const pause=(id,fields)=>{
    if(id!==${group[0]} || !fields.mutedInfo?.muted)return;
