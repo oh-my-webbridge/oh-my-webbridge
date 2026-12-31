@@ -80,6 +80,19 @@ test(
         } finally {
           await rename(unavailable, home);
         }
+        await context.setOffline(true);
+        try {
+          await page.getByText(format(language, "waitingDaemon")).waitFor({ timeout: 10000 });
+          await button("pairRetrySave").waitFor({ state: "detached", timeout: 5000 });
+        } finally {
+          await context.setOffline(false);
+        }
+        await button("pairRetrySave").waitFor({ timeout: 10000 });
+        const resumed = await state();
+        assert.equal(resumed.state, "approved");
+        assert.equal(resumed.sid, sid);
+        assert.equal(resumed.proposals.length, 1);
+        assert.equal(resumed.proposals[0].id, candidate.id);
         await button("pairRetrySave").click({ timeout: 5000 });
       } else {
         await post("/pairing/approve", decision);
