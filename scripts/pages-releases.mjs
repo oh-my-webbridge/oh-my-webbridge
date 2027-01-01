@@ -103,13 +103,14 @@ async function readExistingIndex(outDir) {
   }
 }
 
-async function readExistingSums(outDir, version, expectedDigest) {
+export async function readExistingSums(outDir, version, expectedDigest) {
+  if (!expectedDigest) return null;
   try {
     const bytes = await readFile(join(outDir, `v${version}`, "SHA256SUMS"));
-    if (expectedDigest && `sha256:${sha256Hex(bytes)}` !== expectedDigest) return null;
-    return bytes;
-  } catch {
-    return null;
+    return `sha256:${sha256Hex(bytes)}` === expectedDigest ? bytes : null;
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
   }
 }
 
@@ -143,7 +144,7 @@ async function ghReleaseByTag(repo, tag) {
   }
 }
 
-async function syncFromGitHub({ outDir, repo, pagesOrigin, tag, releaseDir }) {
+async function syncFromGitHub({ outDir, repo, pagesOrigin, tag }) {
   const existing = tag ? await readExistingIndex(outDir) : null;
   let rawReleases;
   if (tag && existing) {
@@ -167,13 +168,9 @@ async function syncFromGitHub({ outDir, repo, pagesOrigin, tag, releaseDir }) {
     const sumsAsset = (raw.assets ?? []).find((asset) => asset?.name === "SHA256SUMS");
     if (!sumsAsset) throw Error(`release ${raw.tag_name} has no SHA256SUMS asset`);
 
-    let sumsBytes = null;
-    if (releaseDir && raw.tag_name === tag) {
-      sumsBytes = await readFile(join(releaseDir, "SHA256SUMS"));
-    } else {
-      sumsBytes = await readExistingSums(outDir, version, sumsAsset.digest);
-      if (!sumsBytes) sumsBytes = await fetchSums(repo, sumsAsset);
-    }
+    const sumsBytes =
+      (await readExistingSums(outDir, version, sumsAsset.digest)) ??
+      (await fetchSums(repo, sumsAsset));
     const sumsSha256 = sha256Hex(sumsBytes);
     if (sumsAsset.digest && sumsAsset.digest !== `sha256:${sumsSha256}`)
       throw Error(`SHA256SUMS digest mismatch for ${raw.tag_name}`);
@@ -196,7 +193,6 @@ function parseArgs(argv) {
     all: false,
     tag: "",
     outDir: "",
-    releaseDir: "",
     repo: defaultRepo,
     pagesOrigin: defaultOrigin,
   };
@@ -205,7 +201,6 @@ function parseArgs(argv) {
     if (arg === "--all") opts.all = true;
     else if (arg === "--tag") opts.tag = argv[++i] ?? "";
     else if (arg === "--out") opts.outDir = argv[++i] ?? "";
-    else if (arg === "--release-dir") opts.releaseDir = argv[++i] ?? "";
     else if (arg === "--repo") opts.repo = argv[++i] ?? "";
     else if (arg === "--origin") opts.pagesOrigin = argv[++i] ?? "";
     else throw Error(`unknown argument: ${arg}`);

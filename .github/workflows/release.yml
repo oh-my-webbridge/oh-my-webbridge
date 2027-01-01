@@ -43,7 +43,7 @@ jobs:
         run: node scripts/publish-release.mjs
   pages:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [package, publish]
+    needs: [publish]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -59,10 +59,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.package.outputs.artifact }}
-          path: dist/release/
+      # A rerun can rebuild different archives while the published release stays immutable.
       - uses: ./.github/actions/publish-pages
         env:
           GH_TOKEN: ${{ github.token }}
@@ -73,7 +70,6 @@ jobs:
           sync: |
             node scripts/pages-releases.mjs \
               --tag "$GITHUB_REF_NAME" \
-              --release-dir dist/release \
               --out "$PAGES_DIR/releases"
   stores:
     needs: [publish]

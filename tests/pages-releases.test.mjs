@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -10,18 +10,33 @@ import {
   mergeReleases,
   normalizeRelease,
   parseSemver,
+  readExistingSums,
   writeReleasesSite,
 } from "../scripts/pages-releases.mjs";
 
-test("Pages downloads the same package as the GitHub release after publication", async () => {
+test("only publication uses the rebuilt package, including on a release rerun", async () => {
   const { jobs } = parse(await readFile(".github/workflows/release.yml", "utf8"));
-  for (const job of [jobs.publish, jobs.pages]) {
-    assert.ok(job.needs.includes("package"));
-    const download = job.steps.find((step) => step.uses?.startsWith("actions/download-artifact@"));
-    assert.equal(download.with.name, "${{ needs.package.outputs.artifact }}");
-    assert.equal(download.with.path, "dist/release/");
-  }
-  assert.ok(jobs.pages.needs.includes("publish"));
+  assert.ok(jobs.publish.needs.includes("package"));
+  const downloads = (step) => step.uses?.startsWith("actions/download-artifact@");
+  const download = jobs.publish.steps.find(downloads);
+  assert.equal(download.with.name, "${{ needs.package.outputs.artifact }}");
+  assert.equal(download.with.path, "dist/release/");
+  assert.deepEqual(jobs.pages.needs, ["publish"]);
+  assert.equal(jobs.pages.if, "startsWith(github.ref, 'refs/tags/v')");
+  assert.equal(jobs.pages.steps.some(downloads), false);
+  const sync = jobs.pages.steps.find((step) => step.with?.sync).with.sync;
+  assert.ok(sync.includes('--tag "$GITHUB_REF_NAME"'));
+  assert.doesNotMatch(sync, /--release-dir|dist\/release/u);
+});
+
+test("manual Pages deployments require the main branch even for a standalone sync", async () => {
+  const { jobs } = parse(await readFile(".github/workflows/pages.yml", "utf8"));
+  assert.match(jobs.deploy.if, /github\.ref == 'refs\/heads\/main' &&/u);
+  assert.match(jobs.deploy.if, /needs\.plan\.result == 'success'/u);
+  assert.match(
+    jobs.deploy.if,
+    /needs\.plan\.outputs\.docs == 'false' && needs\.build\.result == 'skipped'/u,
+  );
 });
 
 test("Pages can deploy a standalone sync when the docs build is skipped", async () => {
@@ -34,6 +49,21 @@ test("Pages can deploy a standalone sync when the docs build is skipped", async 
   for (const lane of ["installer", "media", "releases"]) {
     assert.ok(condition.includes(`needs.plan.outputs.${lane} == 'true'`));
   }
+});
+
+test("a rerun reuses only a checksum file matching the published digest", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "omw-pages-cache-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const published = Buffer.from("published checksums\n");
+  const digest = `sha256:${createHash("sha256").update(published).digest("hex")}`;
+  const path = join(dir, "v0.7.1", "SHA256SUMS");
+  assert.equal(await readExistingSums(dir, "0.7.1", digest), null);
+  await mkdir(join(dir, "v0.7.1"));
+  await writeFile(path, "rebuilt checksums\n");
+  assert.equal(await readExistingSums(dir, "0.7.1", digest), null);
+  await writeFile(path, published);
+  assert.equal(await readExistingSums(dir, "0.7.1", undefined), null);
+  assert.deepEqual(await readExistingSums(dir, "0.7.1", digest), published);
 });
 
 test("parseSemver and compareVersionsDesc order stable tags numerically", () => {
