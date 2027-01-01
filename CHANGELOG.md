@@ -1,5 +1,76 @@
 # Changelog
 
+## [0.7.1](https://github.com/oh-my-webbridge/oh-my-webbridge/compare/v0.7.0...v0.7.1)
+
+<!-- omw-release: {"breaking":false,"security":false} -->
+
+### Improvements and fixes
+
+#### Let benchmark tools finish writing before cleanup
+
+The benchmark runner waits for its child processes to exit before removing their profiles. A relay writing its final state could previously cause a completed run to fail with `ENOTEMPTY`. ([#161](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/161))
+
+#### Host release metadata on GitHub Pages
+
+Publish `latest.json`, `index.json`, and per-version `SHA256SUMS` files on GitHub Pages so `install.sh`, `install.ps1`, the browser extensions, and `omw update` resolve releases without querying `api.github.com` or `raw.githubusercontent.com`. Separate the Pages workflow into independent fast-deploy lanes for install scripts, release metadata, media assets, and documentation builds. ([#155](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/155))
+
+#### Unified setup wizard, Pair v1 discovery, and Vercel extension UI
+
+Added `omw setup` and automatic multi-client skill detection, origin-bound X25519 `Pair v1` browser launch and SAS verification, and redesigned the extension popup, setup, and settings pages into a Vercel architectural grid with split approval triage. ([#158](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/158))
+
+#### Keep an approved pairing through a brief disconnect
+
+If the daemon cannot save an approved pairing, the setup page keeps **Retry saving** available when the same session reconnects, even if the connection drops during a retry. A new session needs a separate request and approval. ([#161](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/161))
+
+#### Confirm the current browser request
+
+`omw pair` asks you to check the codes again if the list of browser requests changes while you type. Use `omw pair --code` to pair manually. All six digits fit on narrow screens, and the extension reconnects after you pair the same browser again.
+
+Setup keeps extra reference files and links that other skill installations use. The extension reports skill refresh errors and counts only requests that still need a decision. ([#159](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/159))
+
+#### Release a session's queue when a stuck command reaches its deadline
+
+In Chrome, a command whose browser call never settles, such as `evaluate` on a page that called `window.print()`, held its session until the tab closed, so every later command in that session, `list_tabs` included, timed out with `outcome_unknown`. The next command now starts once the stuck one's deadline or cancellation has passed; the stuck command keeps its slot until the browser ends it, and order between commands within their deadlines is unchanged. ([#142](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/142))
+
+#### Retry an approved pairing after a save error
+
+If the daemon cannot save a pairing, choose **Retry saving** to use the approved request before it expires. Pausing or pairing again cancels pending commands when the connection settings change. A browser action already in progress can still finish.
+
+Settings counts a local bookmark repair only when it needs your input. Skill updates keep older installations that other clients still use and report a damaged `skills.json` without overwriting it. ([#160](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/160))
+
+#### Keep shared skills available across profiles
+
+Setup and skill refresh keep the old Codex path when another client needs it, even through a linked parent directory or an inactive Claude Code profile. They remove unused duplicate links and preserve local edits to a shared copy of the guide or its references. Adding personal notes in separate files still lets the shared copy receive updates. ([#161](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/161))
+
+#### Smaller Linux and macOS downloads
+
+The native `.tar.zst` archives for Linux and macOS now use Zstandard level 19 to reduce download size. ([#157](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/157))
+
+#### Document the upload switch reload, evaluate scope and idle limits
+
+The action reference and skill now note that changing Chrome's "Allow access to file URLs" switch reloads the extension and releases every session's tabs, that top-level declarations in `evaluate` stay in the page's global scope between calls, and that `wait {"idle":true}` never settles while a request stays open, such as a long poll. ([#140](https://github.com/oh-my-webbridge/oh-my-webbridge/pull/140))
+
+### Downloads
+
+Choose the archive for your operating system and CPU. Check its digest against `SHA256SUMS`, or use the installer to download and verify it.
+
+- **macOS, Linux, WSL or Git Bash** · `curl -fsSL https://oh-my-webbridge.github.io/install.sh | bash`
+- **Windows PowerShell** · `irm https://oh-my-webbridge.github.io/install.ps1 | iex`
+
+Windows archives include `bin/omw.exe`. macOS and Linux builds come as `.tar.gz` and `.tar.zst`. The agent kit contains the SDK and guide.
+
+### Browser extensions
+
+The Chrome Web Store and Firefox Add-ons publish updates after review.
+
+**Chrome** · Unzip `omw-0.7.1-chrome-mv3.zip`. Load the extracted Chrome MV3 directory in Chrome.
+
+**Firefox** · Firefox release builds install `omw-0.7.1-firefox-mv3-unsigned.xpi` permanently only after it is signed. For development, load the extracted Firefox MV3 directory as a temporary add-on in `about:debugging`. See [Firefox installation](https://oh-my-webbridge.github.io/en/firefox/#install).
+
+### Benchmarks
+
+The benchmark files report interface costs on a fixed test site. Real sites may behave differently.
+
 ## [0.7.0](https://github.com/oh-my-webbridge/oh-my-webbridge/compare/v0.6.2...v0.7.0)
 
 <!-- omw-release: {"breaking":true,"security":false} -->
