@@ -129,6 +129,7 @@ jobs:
     # An explicit status check lets installer, media and release syncs skip the docs build.
     if: >-
       !cancelled() &&
+      github.ref == 'refs/heads/main' &&
       github.event_name != 'pull_request' &&
       needs.plan.result == 'success' &&
       (needs.build.result == 'success' || (needs.plan.outputs.docs == 'false' && needs.build.result == 'skipped')) &&
