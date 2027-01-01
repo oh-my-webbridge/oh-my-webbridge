@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { parse } from "yaml";
 import {
   compareVersionsDesc,
   mergeReleases,
@@ -11,6 +12,29 @@ import {
   parseSemver,
   writeReleasesSite,
 } from "../scripts/pages-releases.mjs";
+
+test("Pages downloads the same package as the GitHub release after publication", async () => {
+  const { jobs } = parse(await readFile(".github/workflows/release.yml", "utf8"));
+  for (const job of [jobs.publish, jobs.pages]) {
+    assert.ok(job.needs.includes("package"));
+    const download = job.steps.find((step) => step.uses?.startsWith("actions/download-artifact@"));
+    assert.equal(download.with.name, "${{ needs.package.outputs.artifact }}");
+    assert.equal(download.with.path, "dist/release/");
+  }
+  assert.ok(jobs.pages.needs.includes("publish"));
+});
+
+test("Pages can deploy a standalone sync when the docs build is skipped", async () => {
+  const { jobs } = parse(await readFile(".github/workflows/pages.yml", "utf8"));
+  const condition = jobs.deploy.if;
+  // Without a status function Actions implicitly requires success() from every dependency.
+  assert.match(condition, /!cancelled\(\)/u);
+  assert.match(condition, /needs\.build\.result == 'skipped'/u);
+  assert.match(condition, /github\.event_name != 'pull_request'/u);
+  for (const lane of ["installer", "media", "releases"]) {
+    assert.ok(condition.includes(`needs.plan.outputs.${lane} == 'true'`));
+  }
+});
 
 test("parseSemver and compareVersionsDesc order stable tags numerically", () => {
   assert.deepEqual(parseSemver("v0.10.2"), [0, 10, 2]);

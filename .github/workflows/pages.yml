@@ -90,10 +90,12 @@ jobs:
               fi
             fi
           fi
-          echo "docs=$docs" >> "$GITHUB_OUTPUT"
-          echo "installer=$installer" >> "$GITHUB_OUTPUT"
-          echo "media=$media" >> "$GITHUB_OUTPUT"
-          echo "releases=$releases" >> "$GITHUB_OUTPUT"
+          {
+            echo "docs=$docs"
+            echo "installer=$installer"
+            echo "media=$media"
+            echo "releases=$releases"
+          } >> "$GITHUB_OUTPUT"
   build:
     needs: plan
     if: needs.plan.outputs.docs == 'true'
@@ -124,10 +126,12 @@ jobs:
   # The site is the organization page oh-my-webbridge.github.io, served from
   # its own repository; this job updates only the changed lanes with a deploy key.
   deploy:
+    # An explicit status check lets installer, media and release syncs skip the docs build.
     if: >-
+      !cancelled() &&
       github.event_name != 'pull_request' &&
       needs.plan.result == 'success' &&
-      (needs.build.result == 'success' || needs.build.result == 'skipped') &&
+      (needs.build.result == 'success' || (needs.plan.outputs.docs == 'false' && needs.build.result == 'skipped')) &&
       (needs.plan.outputs.docs == 'true' || needs.plan.outputs.installer == 'true' || needs.plan.outputs.media == 'true' || needs.plan.outputs.releases == 'true')
     needs: [plan, build]
     runs-on: ubuntu-latest
