@@ -157,21 +157,10 @@ test("install.sh removes unmodified legacy ~/.codex/skills duplicate and preserv
   const binDir = join(caseDir, "bin");
   const customCodex = join(caseDir, "custom-codex");
 
-  // Unmodified legacy ~/.codex/skills/oh-my-webbridge + symlinked CODEX_HOME copy.
-  await mkdir(join(home, ".agents/skills"), { recursive: true });
-  await mkdir(join(home, ".codex/skills/oh-my-webbridge/references"), { recursive: true });
-  await writeFile(
-    join(home, ".codex/skills/oh-my-webbridge/SKILL.md"),
-    "---\nname: oh-my-webbridge\n---\nlegacy guide\n",
-  );
-  await writeFile(
-    join(home, ".codex/skills/oh-my-webbridge/references/windows.mdx"),
-    "legacy ref\n",
-  );
-  await writeFile(join(home, ".codex/skills/.oh-my-webbridge.lock"), "");
   await exec(release.binPath, ["install-skill", join(home, ".codex/skills")], {
     env: cleanEnv(home, configHome),
-  }).catch(() => {});
+  });
+  await writeFile(join(home, ".codex/skills/.oh-my-webbridge.lock"), "");
 
   await mkdir(join(customCodex, "skills"), { recursive: true });
   await symlink(
@@ -196,8 +185,9 @@ test("install.sh removes unmodified legacy ~/.codex/skills duplicate and preserv
   assert.match(tracked[0].dir, /\.agents\/skills$/);
 
   // If custom files exist in ~/.codex/skills/oh-my-webbridge, keep them and warn.
-  await mkdir(join(home, ".codex/skills/oh-my-webbridge"), { recursive: true });
-  await writeFile(join(home, ".codex/skills/oh-my-webbridge/SKILL.md"), "oh-my-webbridge legacy\n");
+  await exec(release.binPath, ["install-skill", join(home, ".codex/skills")], {
+    env: cleanEnv(home, configHome),
+  });
   await writeFile(join(home, ".codex/skills/oh-my-webbridge/notes.md"), "user notes\n");
 
   const second = await exec(

@@ -1,5 +1,6 @@
 import { directCDP } from "./adapters.mjs";
 import { createChallengeState, handleChallengeRoute } from "./challenges.mjs";
+import { cleanupBenchmark } from "./cleanup.mjs";
 import {
   analyzePayloadEconomics,
   analyzeSnapshotQuality,
@@ -8,7 +9,7 @@ import {
 } from "./metrics.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -201,12 +202,7 @@ async function withHarness(extensionDir, omwBin, runFn) {
     return await runFn({ context, sw, wsUrl, daemonPid: daemon.pid, callOmw });
   } finally {
     await context?.close().catch(() => undefined);
-    if (daemon && daemon.exitCode === null) {
-      daemon.kill("SIGTERM");
-      await Promise.race([once(daemon, "exit"), delay(2000)]);
-      if (daemon.exitCode === null) daemon.kill("SIGKILL");
-    }
-    await rm(dir, { recursive: true, force: true });
+    await cleanupBenchmark(dir, daemon ? [daemon] : []);
   }
 }
 

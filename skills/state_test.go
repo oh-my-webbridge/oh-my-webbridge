@@ -152,6 +152,79 @@ func TestRecordAndRefreshDeduplicatesSymlinkedSkills(t *testing.T) {
 	}
 }
 
+func TestRefreshPreservesEditsInLegacyCodexCopies(t *testing.T) {
+	for _, tc := range []struct {
+		file, client string
+		refreshOnly  bool
+	}{
+		{"SKILL.md", "", false},
+		{"references/reference/cli.mdx", "", false},
+		{"SKILL.md", ".cursor", false},
+		{"references/reference/cli.mdx", ".claude", true},
+	} {
+		t.Run(filepath.Join(tc.client, tc.file), func(t *testing.T) {
+			home, config := t.TempDir(), t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+			t.Setenv("CLAUDE_CONFIG_DIR", "")
+			t.Setenv("PATH", "")
+			legacy := filepath.Join(home, ".codex", "skills")
+			if err := Install(legacy, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := Record(config, legacy, "0.7.0", time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(legacy, "oh-my-webbridge")
+			if tc.client != "" {
+				parent := filepath.Join(home, tc.client, "skills")
+				if err := os.MkdirAll(parent, 0700); err != nil {
+					t.Fatal(err)
+				}
+				link := filepath.Join(parent, "oh-my-webbridge")
+				if err := os.Symlink(dir, link); err != nil {
+					if os.IsPermission(err) {
+						t.Skip(err)
+					}
+					t.Fatal(err)
+				}
+				dir = link
+			}
+			path := filepath.Join(dir, tc.file)
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			edited := string(data) + "\nLocal changes\n"
+			if err := os.WriteFile(path, []byte(edited), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.refreshOnly {
+				_, err = RefreshInstalled(config, "0.7.1", time.Now())
+			} else {
+				_, err = InstallDetected(config, "0.7.1", time.Now(), DetectOptions{})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries, err := List(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 1 || !sameSkillPath(entries[0].Dir, filepath.Join(home, ".agents", "skills")) {
+				t.Fatalf("still tracking the edited copy: %+v", entries)
+			}
+			if _, err := RefreshInstalled(config, "0.7.2", time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != edited {
+				t.Fatalf("lost edits in %s after migration and refresh: %v", path, err)
+			}
+		})
+	}
+}
+
 func TestRefreshMigratesAndCleansLegacyCodexSkills(t *testing.T) {
 	t.Run("removes unmodified duplicate and symlink while keeping canonical", func(t *testing.T) {
 		home := t.TempDir()
@@ -312,11 +385,15 @@ func TestRefreshMigratesAndCleansLegacyCodexSkills(t *testing.T) {
 			t.Fatal(err)
 		}
 
+		path := filepath.Join(codexSkills, "oh-my-webbridge", "SKILL.md")
+		if err := os.WriteFile(path, []byte("local changes"), 0600); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := RefreshInstalled(configDir, "0.6.1", time.Now()); err == nil {
 			t.Fatal("expected error when ~/.agents is blocked")
 		}
-		if _, err := os.Stat(filepath.Join(codexSkills, "oh-my-webbridge", "SKILL.md")); err != nil {
-			t.Fatalf("legacy ~/.codex skill should remain intact on canonical failure: %v", err)
+		if got, err := os.ReadFile(path); err != nil || string(got) != "local changes" {
+			t.Fatalf("legacy guide changed on canonical failure: %v", err)
 		}
 	})
 

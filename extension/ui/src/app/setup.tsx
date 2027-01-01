@@ -159,21 +159,27 @@ function ManualPairForm({
   );
 }
 
+type PairProposal = {
+  sid: string;
+  proposalId: string;
+  client: PairV1Client;
+};
+
 function PairV1Flow({
   discovery,
   targetSid,
   rejectedReason,
+  retry,
+  setRetry,
 }: {
   discovery?: PairDiscovery;
   targetSid: string | null;
   rejectedReason?: string;
+  retry?: PairProposal;
+  setRetry: (value: PairProposal | undefined) => void;
 }): React.ReactElement {
   const { t } = useI18n();
-  const [proposal, setProposal] = useState<{
-    sid: string;
-    proposalId: string;
-    client: PairV1Client;
-  }>();
+  const [proposal, setProposal] = useState<PairProposal>();
   const [busy, setBusy] = useState(false);
   const [manual, setManual] = useState(false);
   const [error, setError] = useState<MessageKey>();
@@ -203,7 +209,7 @@ function PairV1Flow({
   }, []);
 
   // Auto-initiate when launched via /pair/launch?sid=<sid> matching discovery.
-  const auto = !!targetSid && targetSid === discovery?.sid && !proposal && !error && !manual;
+  const auto = !!targetSid && targetSid === discovery?.sid && !proposal && !retry && !error;
   useEffect(() => {
     if (auto && discovery && !busy && autoProposedSid.current !== discovery.sid) {
       autoProposedSid.current = discovery.sid;
@@ -228,10 +234,13 @@ function PairV1Flow({
         timer = setTimeout(() => void poll(), 700);
       } else if (res.state === "paired") {
         finishPairing();
-      } else if (res.state === "retryable") {
-        setError("pairSaveFailed");
-        setManual(true);
+      } else if (res.state === "retryable" || (res.state === "offline" && retry)) {
+        // A lost response leaves the original approval uncertain. Only offer
+        // another manual retry if the same session is still advertised.
+        setRetry(proposal);
+        setProposal(undefined);
       } else {
+        setRetry(undefined);
         setError(res.state === "rejected" ? "pairEnded" : "pairFailed");
         setProposal(undefined);
       }
@@ -241,10 +250,10 @@ function PairV1Flow({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [proposal, manual]);
+  }, [proposal, manual, retry, setRetry]);
 
   if (proposal && !manual) {
-    if (error === "pairSaveFailed") {
+    if (retry) {
       return (
         <p className="flex items-center gap-2 text-sm" role="status">
           <Spinner className="size-4 text-muted-foreground" />
@@ -288,8 +297,9 @@ function PairV1Flow({
     );
   }
 
-  const canResume = !!proposal && proposal.sid === discovery?.sid;
-  const message = error === "pairSaveFailed" && !canResume ? "pairEnded" : error;
+  const request = retry ?? proposal;
+  const canResume = !!request && request.sid === discovery?.sid;
+  const message = retry ? (canResume ? "pairSaveFailed" : "pairEnded") : error;
   const retrySave = message === "pairSaveFailed";
   return (
     <div className="space-y-3">
@@ -313,7 +323,8 @@ function PairV1Flow({
               disabled={busy || auto}
               onClick={() => {
                 setManual(false);
-                if (canResume) return;
+                if (canResume) return setProposal(request);
+                setRetry(undefined);
                 setError(undefined);
                 setProposal(undefined);
                 setBusy(true);
@@ -362,7 +373,10 @@ export function Setup(): React.ReactElement {
     !params.has("repair") &&
     (connection?.state === "connected" || connection?.state === "paused");
   const daemon = useDaemon(!connected);
+  // A missed daemon poll unmounts the step. Keep only the approved retry here.
+  const [retry, setRetry] = useState<PairProposal>();
   const [scripts, requestScripts] = useUserScripts();
+  if (connected && retry) setRetry(undefined);
   const done = [
     connected || daemon?.running === true,
     connected,
@@ -424,6 +438,8 @@ export function Setup(): React.ReactElement {
         <Step index={2} state={states[1]!} summary={t("paired")} title={t("stepPair")}>
           <PairV1Flow
             discovery={daemon?.pairing}
+            retry={retry}
+            setRetry={setRetry}
             targetSid={targetSid}
             rejectedReason={rejectedReason}
           />

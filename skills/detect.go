@@ -61,6 +61,11 @@ func clientTargets(opts DetectOptions, includeInactive bool) []ClientTarget {
 		claudeDir := strings.TrimSpace(opts.Getenv("CLAUDE_CONFIG_DIR"))
 		if claudeDir == "" {
 			claudeDir = filepath.Join(opts.Home, ".claude")
+		} else if includeInactive {
+			targets = append(targets, ClientTarget{
+				Client: "Claude Code",
+				Dir:    filepath.Join(opts.Home, ".claude", "skills"),
+			})
 		}
 		targets = append(targets, ClientTarget{
 			Client: "Claude Code",
@@ -112,14 +117,11 @@ func InstallDetected(configDir, version string, now time.Time, opts DetectOption
 	var results []TargetStatus
 	var errs []error
 	seenKeys := make(map[string]bool)
-	canonicalDir := filepath.Join(opts.Home, ".agents", "skills")
-	canonicalOK := false
-
-	for _, target := range targets {
+	installTarget := func(target ClientTarget) {
 		absDir, err := filepath.Abs(target.Dir)
 		if err != nil {
 			errs = append(errs, err)
-			continue
+			return
 		}
 		skillPath := filepath.Join(absDir, "oh-my-webbridge")
 		// Drop broken symlinks left behind by moved profiles before checking target state.
@@ -127,42 +129,54 @@ func InstallDetected(configDir, version string, now time.Time, opts DetectOption
 			if _, statErr := os.Stat(skillPath); errors.Is(statErr, os.ErrNotExist) {
 				if err := os.Remove(skillPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 					errs = append(errs, err)
-					continue
+					return
 				}
 			}
 		}
 
-		resolvedKey := canonicalSkillKey(absDir)
-		if seenKeys[resolvedKey] {
-			continue
+		if seenKeys[canonicalSkillKey(absDir)] {
+			return
 		}
 
 		_, existErr := os.Stat(skillPath)
 		refresh := existErr == nil
 		if err := Install(absDir, refresh); err != nil {
 			errs = append(errs, err)
-			continue
+			return
 		}
 		seenKeys[canonicalSkillKey(absDir)] = true
 		results = append(results, TargetStatus{Client: target.Client, Dir: absDir, Version: version})
-		if sameSkillPath(absDir, canonicalDir) {
-			canonicalOK = true
-		}
 	}
 
-	if canonicalOK {
-		canonicalTarget := filepath.Join(canonicalDir, "oh-my-webbridge")
-		for _, codexSkills := range codexSkillDirs(opts) {
-			if sameSkillPath(codexSkills, canonicalDir) {
-				continue
-			}
-			if _, err := cleanupLegacyCodexSkill(codexSkills, canonicalTarget, opts); err != nil {
-				errs = append(errs, err)
-			}
+	// Inspect legacy copies before another client can refresh one through a
+	// link. If the canonical install failed, leave those copies untouched.
+	canonicalDir := targets[0].Dir
+	installTarget(targets[0])
+	var retired []string
+	canonicalTarget := filepath.Join(canonicalDir, "oh-my-webbridge")
+	for _, codexSkills := range codexSkillDirs(opts) {
+		if sameSkillPath(codexSkills, canonicalDir) {
+			continue
+		}
+		if len(results) == 0 {
+			seenKeys[canonicalSkillKey(codexSkills)] = true
+			continue
+		}
+		retire, err := cleanupLegacyCodexSkill(codexSkills, canonicalTarget, opts)
+		if err != nil {
+			errs = append(errs, err)
+		} else if retire {
+			retired = append(retired, codexSkills)
+		}
+		if retire || err != nil {
+			seenKeys[canonicalSkillKey(codexSkills)] = true
 		}
 	}
+	for _, target := range targets[1:] {
+		installTarget(target)
+	}
 
-	if err := recordTargets(configDir, results, now); err != nil {
+	if err := recordTargets(configDir, results, retired, now); err != nil {
 		errs = append(errs, err)
 	}
 	return results, errors.Join(errs...)

@@ -363,8 +363,7 @@ has_claude_code() {
 }
 
 same_dir() {
-  [ -d "$1" ] && [ -d "$2" ] || return 1
-  [ "$(cd "$1" 2>/dev/null && pwd -P)" = "$(cd "$2" 2>/dev/null && pwd -P)" ]
+  [[ -d "$1" && -d "$2" && "$1" -ef "$2" ]]
 }
 
 has_only_bundled_paths() {
@@ -389,23 +388,43 @@ has_only_bundled_paths() {
   done
 }
 
+# Resolve the outermost link first. A later ".." can leave the old skill
+# directory, but the client still needs the link to traverse that path.
+independent_skill_path() (
+  local path="$1" codex_skills="$2" part parent link target hop
+  shopt -s nocasematch
+  [[ "$path" = /* ]] || path="$PWD/$path"
+  for ((hop = 0; hop < 64; hop++)); do
+    part="$path"
+    link=""
+    while [[ "$part" = */* ]]; do
+      parent="${part%/*}"
+      if [[ "${part##*/}" = oh-my-webbridge ]] && same_dir "$parent" "$codex_skills"; then
+        return 1
+      fi
+      if [ -L "$part" ]; then link="$part"; fi
+      part="$parent"
+    done
+    [ -n "$link" ] || return 0
+    target="$(readlink "$link")" || return 1
+    [[ "$target" = /* ]] || target="${link%/*}/$target"
+    path="$target${path#"$link"}"
+  done
+  return 1
+)
+
 cleanup_legacy_codex_skill() {
-  local codex_skills="$1" client link
+  local codex_skills="$1" client
   local codex_skill="$codex_skills/oh-my-webbridge"
   local canonical_skill="$canonical_dir/oh-my-webbridge"
   [ ! -L "$canonical_skill" ] || return 1
-  local -a others=("${client_dirs[@]}")
+  local -a others=("$canonical_dir" "${client_dirs[@]}")
   for client in "${codex_dirs[@]}"; do
-    [ "$client" = "$codex_skills" ] || others+=("$client")
+    same_dir "$client" "$codex_skills" || others+=("$client")
   done
   for client in "${others[@]}"; do
-    same_dir "$client/oh-my-webbridge" "$codex_skill" || continue
-    if [ -L "$codex_skill" ] && ! same_dir "$client" "$codex_skills"; then
-      link="$(readlink "$client/oh-my-webbridge")" || return 1
-      [[ "$link" = /* ]] || link="$client/$link"
-      [ ! -L "$link" ] && same_dir "$link" "$canonical_skill" && continue
-    fi
-    return 1
+    [ -e "$client/oh-my-webbridge" ] || continue
+    independent_skill_path "$client/oh-my-webbridge" "$codex_skills" || return 1
   done
   if [ -L "$codex_skill" ]; then
     same_dir "$codex_skill" "$canonical_skill" || return 1
@@ -415,7 +434,7 @@ cleanup_legacy_codex_skill() {
     return 0
   fi
   [ -d "$codex_skill" ] || return 1
-  if [ -f "$codex_skill/SKILL.md" ] && grep -q 'oh-my-webbridge' "$codex_skill/SKILL.md" &&
+  if [ -f "$codex_skill/SKILL.md" ] && cmp -s "$codex_skill/SKILL.md" "$canonical_skill/SKILL.md" &&
      has_only_bundled_paths "$codex_skill" "$canonical_skill"; then
     rm -rf "$codex_skill" || return 1
     rm -f "$codex_skills/.oh-my-webbridge.lock" || return 1
@@ -433,14 +452,28 @@ if [ "$SKILL" = 1 ] && [ "$WSL" = 0 ] && [[ "$("$DEST" help)" == *"omw install-s
   next_command=setup
 elif [ "$SKILL" = 1 ]; then
   canonical_dir="$HOME/.agents/skills"
+  codex_dirs=("$HOME/.codex/skills")
+  if [ -n "${CODEX_HOME:-}" ]; then
+    codex_home="$CODEX_HOME"
+    if [ "$TARGET" = windows ] && [ "$WSL" = 0 ]; then
+      codex_home="$(unix_path "$CODEX_HOME")"
+    fi
+    codex_dirs+=("$codex_home/skills")
+  fi
   dirs=("$canonical_dir")
   if has_claude_code; then
     dirs+=("$(claude_config_dir)/skills")
   fi
   canonical_ok=0
   for dir in "${dirs[@]}"; do
-    if [ "$dir" != "$canonical_dir" ] && same_dir "$dir/oh-my-webbridge" "$canonical_dir/oh-my-webbridge"; then
-      continue
+    if [ "$dir" != "$canonical_dir" ]; then
+      same_dir "$dir/oh-my-webbridge" "$canonical_dir/oh-my-webbridge" && continue
+      # An explicit refresh through Claude's link would overwrite a legacy copy.
+      for codex_skills in "${codex_dirs[@]}"; do
+        if [ ! -L "$codex_skills/oh-my-webbridge" ] && same_dir "$dir/oh-my-webbridge" "$codex_skills/oh-my-webbridge"; then
+          continue 2
+        fi
+      done
     fi
     if [ -L "$dir/oh-my-webbridge" ] && [ ! -e "$dir/oh-my-webbridge" ]; then
       rm -f "$dir/oh-my-webbridge"
@@ -460,13 +493,8 @@ elif [ "$SKILL" = 1 ]; then
   if [ "$canonical_ok" = 1 ]; then
     client_dirs=("$(claude_config_dir)/skills" "$HOME/.cursor/skills" "$HOME/.codeium/windsurf/skills"
       "$HOME/.gemini/config/skills" "$HOME/.config/opencode/skills" "$HOME/.pi/agent/skills")
-    codex_dirs=("$HOME/.codex/skills")
-    if [ -n "${CODEX_HOME:-}" ]; then
-      codex_home="$CODEX_HOME"
-      if [ "$TARGET" = windows ] && [ "$WSL" = 0 ]; then
-        codex_home="$(unix_path "$CODEX_HOME")"
-      fi
-      codex_dirs+=("$codex_home/skills")
+    if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
+      client_dirs+=("$HOME/.claude/skills")
     fi
     pruned=0
     kept=0

@@ -257,15 +257,20 @@ export async function claimPairV1(
   proposalId: string,
   client: PairV1Client,
   signal: AbortSignal,
-): Promise<{ state: "paired" | "pending" | "rejected" | "retryable" | "failed" }> {
+): Promise<{ state: "paired" | "pending" | "rejected" | "retryable" | "offline" | "failed" }> {
   try {
     const proof = await client.proveClaim();
-    const response = await fetch(`${daemonOrigin}/pair/v1/claim`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sid, proposal_id: proposalId, proof }),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]),
-    });
+    let response: Response;
+    try {
+      response = await fetch(`${daemonOrigin}/pair/v1/claim`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sid, proposal_id: proposalId, proof }),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]),
+      });
+    } catch {
+      return { state: "offline" };
+    }
     if (response.status === 202) return { state: "pending" };
     if (response.status === 403 || response.status === 404) return { state: "rejected" };
     // A failed enrollment leaves the approved request available for another claim.
