@@ -7,12 +7,82 @@ import { test } from "node:test";
 import { parse } from "yaml";
 import {
   compareVersionsDesc,
+  githubRetryDelay,
   mergeReleases,
   normalizeRelease,
   parseSemver,
   readExistingSums,
+  syncPublishedReleases,
   writeReleasesSite,
 } from "../scripts/pages-releases.mjs";
+
+test("a tagged sync requires a fresh stable target before writing any files", async (t) => {
+  const outDir = await mkdtemp(join(tmpdir(), "omw-pages-target-"));
+  t.after(() => rm(outDir, { recursive: true, force: true }));
+  const tag = "v0.7.2";
+  const stale = { tag_name: tag };
+  const older = { tag_name: "v0.7.1" };
+  const index = join(outDir, "index.json");
+  for (const existing of [null, [stale]]) {
+    if (existing) await writeFile(index, JSON.stringify(existing));
+    for (const rawReleases of [
+      [older],
+      [{ ...stale, draft: true }],
+      [{ ...stale, prerelease: true }],
+    ]) {
+      await assert.rejects(
+        syncPublishedReleases({ outDir, tag, existing, rawReleases }),
+        /no published stable release for v0\.7\.2/u,
+      );
+    }
+    await assert.rejects(
+      syncPublishedReleases({ outDir, tag, existing, rawReleases: [stale] }),
+      /has no SHA256SUMS asset/u,
+    );
+    if (existing) assert.equal(await readFile(index, "utf8"), JSON.stringify(existing));
+    else await assert.rejects(readFile(index), { code: "ENOENT" });
+    await assert.rejects(readFile(join(outDir, "latest.json")), { code: "ENOENT" });
+  }
+});
+
+test("GitHub retries stop on permanent errors and after the fifth attempt", () => {
+  for (const message of [
+    "gh: Not Found (HTTP 404)",
+    "HTTP 408",
+    "HTTP 429",
+    "HTTP 502",
+    "TLS handshake timeout",
+    "connection reset by peer",
+    "unexpected EOF",
+  ]) {
+    const error = { stderr: Buffer.from(message) };
+    assert.deepEqual(
+      [1, 2, 3, 4, 5].map((attempt) => githubRetryDelay(error, attempt)),
+      [1000, 2000, 4000, 8000, 0],
+    );
+  }
+  assert.equal(githubRetryDelay({ killed: true, signal: "SIGTERM" }, 1), 1000);
+  for (const stderr of [
+    "HTTP 401",
+    "HTTP 403",
+    "assets/404123",
+    "HTTP 422",
+    "gh: timeout (HTTP 403)",
+    "",
+  ]) {
+    assert.equal(githubRetryDelay({ stderr }, 1), 0);
+  }
+});
+
+test("a downloaded checksum file cannot override a different published digest", () => {
+  const digest = createHash("sha256").update("published").digest("hex");
+  const sumsSha256 = createHash("sha256").update("different").digest("hex");
+  const raw = { tag_name: "v0.7.2", assets: [{ name: "SHA256SUMS", digest: `sha256:${digest}` }] };
+  assert.throws(
+    () => normalizeRelease(raw, { sumsSha256 }),
+    /SHA256SUMS digest mismatch for v0\.7\.2/u,
+  );
+});
 
 test("only publication uses the rebuilt package, including on a release rerun", async () => {
   const { jobs } = parse(await readFile(".github/workflows/release.yml", "utf8"));

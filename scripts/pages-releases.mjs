@@ -41,6 +41,8 @@ export function normalizeRelease(raw, { pagesOrigin = defaultOrigin, sumsSha256 
 
   const assets = rawAssets.map((asset) => {
     if (asset.name === "SHA256SUMS") {
+      if (sumsSha256 && asset.digest && asset.digest !== `sha256:${sumsSha256}`)
+        throw Error(`SHA256SUMS digest mismatch for ${raw.tag_name}`);
       return {
         name: "SHA256SUMS",
         browser_download_url: `${origin}/releases/v${version}/SHA256SUMS`,
@@ -114,42 +116,48 @@ export async function readExistingSums(outDir, version, expectedDigest) {
   }
 }
 
-async function ghJson(...args) {
-  const { stdout } = await exec("gh", args, { maxBuffer: 64 << 20 });
-  return JSON.parse(stdout);
+export function githubRetryDelay(error, attempt) {
+  if (attempt >= 5) return 0;
+  const message = String(error.stderr ?? "");
+  const status = /\bHTTP (\d{3})\b/u.exec(message);
+  const transient = status
+    ? /^(?:404|408|429|5\d\d)$/u.test(status[1])
+    : (error.killed && error.signal === "SIGTERM") ||
+      /timeout|timed out|deadline exceeded|connection reset by peer|\bEOF\b|temporary failure in name resolution/iu.test(
+        message,
+      );
+  return transient ? 1000 * 2 ** (attempt - 1) : 0;
 }
 
-async function fetchSums(repo, sumsAsset) {
-  const { stdout } = await exec(
-    "gh",
-    [
-      "api",
-      `repos/${repo}/releases/assets/${sumsAsset.id}`,
-      "-H",
-      "Accept: application/octet-stream",
-    ],
-    { maxBuffer: 16 << 20, encoding: "buffer" },
-  );
-  return stdout;
-}
-
-async function ghReleaseByTag(repo, tag) {
+async function ghReleaseBytes(path, ...args) {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await ghJson("api", `repos/${repo}/releases/tags/${tag}`);
+      const { stdout } = await exec("gh", ["api", path, ...args], {
+        timeout: 20000,
+        maxBuffer: 16 << 20,
+        encoding: "buffer",
+      });
+      return stdout;
     } catch (error) {
-      if (attempt >= 5 || !String(error.stderr).includes("404")) throw error;
-      await delay(2000);
+      const wait = githubRetryDelay(error, attempt);
+      if (!wait) throw error;
+      await delay(wait);
     }
   }
 }
 
+async function fetchSums(repo, sumsAsset) {
+  return ghReleaseBytes(
+    `repos/${repo}/releases/assets/${sumsAsset.id}`,
+    "-H",
+    "Accept: application/octet-stream",
+  );
+}
+
 async function syncFromGitHub({ outDir, repo, pagesOrigin, tag }) {
   const existing = tag ? await readExistingIndex(outDir) : null;
-  let rawReleases;
-  if (tag && existing) {
-    rawReleases = [await ghReleaseByTag(repo, tag)];
-  } else {
+  const rawReleases = [];
+  if (!existing) {
     const lines = (
       await exec("gh", ["api", `repos/${repo}/releases`, "--paginate", "--jq", ".[]"], {
         maxBuffer: 64 << 20,
@@ -157,13 +165,31 @@ async function syncFromGitHub({ outDir, repo, pagesOrigin, tag }) {
     ).stdout
       .split("\n")
       .filter(Boolean);
-    rawReleases = lines.map((line) => JSON.parse(line));
+    for (const line of lines) rawReleases.push(JSON.parse(line));
   }
+  if (tag && !rawReleases.some((raw) => raw.tag_name === tag)) {
+    const bytes = await ghReleaseBytes(`repos/${repo}/releases/tags/${tag}`);
+    rawReleases.push(JSON.parse(bytes.toString("utf8")));
+  }
+  await syncPublishedReleases({ outDir, repo, pagesOrigin, tag, existing, rawReleases });
+}
 
+export async function syncPublishedReleases({
+  outDir,
+  repo,
+  pagesOrigin,
+  tag,
+  existing,
+  rawReleases,
+}) {
+  const releases = rawReleases.filter(
+    (raw) => raw && !raw.draft && !raw.prerelease && parseSemver(raw.tag_name),
+  );
+  if (tag && !releases.some((raw) => raw.tag_name === tag))
+    throw Error(`no published stable release for ${tag}`);
   const incoming = [];
   const sumsByVersion = {};
-  for (const raw of rawReleases) {
-    if (!raw || raw.draft || raw.prerelease || !parseSemver(raw.tag_name)) continue;
+  for (const raw of releases) {
     const version = raw.tag_name.slice(1);
     const sumsAsset = (raw.assets ?? []).find((asset) => asset?.name === "SHA256SUMS");
     if (!sumsAsset) throw Error(`release ${raw.tag_name} has no SHA256SUMS asset`);
@@ -172,9 +198,6 @@ async function syncFromGitHub({ outDir, repo, pagesOrigin, tag }) {
       (await readExistingSums(outDir, version, sumsAsset.digest)) ??
       (await fetchSums(repo, sumsAsset));
     const sumsSha256 = sha256Hex(sumsBytes);
-    if (sumsAsset.digest && sumsAsset.digest !== `sha256:${sumsSha256}`)
-      throw Error(`SHA256SUMS digest mismatch for ${raw.tag_name}`);
-
     const entry = normalizeRelease(raw, { pagesOrigin, sumsSha256 });
     if (!entry) continue;
     incoming.push(entry);
