@@ -280,8 +280,8 @@ importers:
         specifier: 2.1.10
         version: 2.1.10
       '@fontsource-variable/noto-sans-sc':
-        specifier: ^5.3.2
-        version: 5.3.2
+        specifier: ^6.0.1
+        version: 6.0.1
       '@fontsource-variable/noto-sans-tc':
         specifier: ^5.3.2
         version: 5.3.2
@@ -724,8 +724,8 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
-  '@fontsource-variable/noto-sans-sc@5.3.2':
-    resolution: {integrity: sha512-mb8U97YKhpQdxfVJMRQr0jVWtP5yXObNSHzKTQ4NzwOd/A20pi0cOl1UFX1ZffqQ+HkBu/WplAZtMN/yjh4P8A==}
+  '@fontsource-variable/noto-sans-sc@6.0.1':
+    resolution: {integrity: sha512-r0MRzKz3oF4+Owc1/Pc5mI6H/gMBL/TW8qWmdqhiSPuXmS1F+t4lAz5VpuXD9y/F7BOvqAglnDIK8JY+KOrJlA==}
 
   '@fontsource-variable/noto-sans-tc@5.3.2':
     resolution: {integrity: sha512-aNag5M9caPp/WveA3mzC3fjGBDDPoQmV20lDEk9QuXqEb9q7iEyVM095J2RZ8tyagcJVPfShAyKeOHbeljQVBw==}
@@ -3407,7 +3407,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@fontsource-variable/noto-sans-sc@5.3.2': {}
+  '@fontsource-variable/noto-sans-sc@6.0.1': {}
 
   '@fontsource-variable/noto-sans-tc@5.3.2': {}
 
