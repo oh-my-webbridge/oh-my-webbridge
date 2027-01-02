@@ -6,13 +6,14 @@ description: 本机 daemon 加上浏览器扩展程序，让 Agent 或脚本在�
 
 {/* Generated from index.zh-tw.mdx by scripts/i18n.mjs. Edit the zh-TW page instead. */}
 
-Agent 或脚本发送的命令，会在你日常使用的 Chrome 或 Firefox 个人资料中运行，因此页面保有该个人资料的登录状态、cookie 与扩展程序。daemon 与浏览器在同一台电脑上运行，只监听 `127.0.0.1:17373`。
+<StoreLinks>
 
-1. Agent 或脚本通过 `omw call` 或 SDK 发送命令。
-2. `omw` daemon 检查 token，再通过 WebSocket 把命令转送给某个浏览器中的扩展程序。
-3. 扩展程序在标签页中运行命令，并返回 JSON。
+[安装 Chrome 扩展程序](https://chromewebstore.google.com/detail/gfhmonnkmdapbocacedanaplhgkofebi)
+[安装 Firefox 扩展程序](https://addons.mozilla.org/firefox/addon/oh-my-webbridge/)
 
-一个 daemon 可同时服务 Chrome 与 Firefox。每个浏览器只需配对一次，token 由其扩展程序保存。
+</StoreLinks>
+
+[安装 daemon 并配对浏览器](./getting-started.mdx#install-the-daemon)。标签页沿用目前的登录状态、Cookie 和扩展程序。daemon 只监听 `127.0.0.1:17373`。
 
 <Demo
   name="activity-form"

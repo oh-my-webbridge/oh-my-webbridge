@@ -1,12 +1,12 @@
 ---
 title: Windows
-icon: Monitor
-description: 在 Windows 上安装并运行 oh-my-webbridge，并选择能完整传递 JSON 与路径给 omw 的 shell。
+icon: Windows
+description: 在 Windows 安装 omw，通过 PowerShell、Git Bash 或 WSL 运行命令。
 ---
 
 {/* Generated from windows.zh-tw.mdx by scripts/i18n.mjs. Edit the zh-TW page instead. */}
 
-oh-my-webbridge 在 Windows 上使用与 macOS、Linux 相同的 daemon、扩展程序与命令。daemon `omw.exe` 与浏览器都在 Windows 上运行。Agent 可以从 WSL2、Git Bash 或 Python 3 调用 `omw`。Agent 不得在 PowerShell 中以 JSON 参数运行 `omw`，请见[为 Agent 选择 shell](#choose-a-shell-for-agents)。
+在 Windows 上运行 `omw.exe` 和浏览器。传递 JSON 参数时，[请用 WSL2、Git Bash 或 Python 3](#choose-a-shell-for-agents)，避免 PowerShell 改写引号。
 
 <Figure
   src="/media/diagrams/windows-paths-flow.png"

@@ -1,10 +1,10 @@
 ---
 title: Windows
-icon: Monitor
-description: Install and run oh-my-webbridge on Windows, and choose a shell that passes JSON and paths to omw without damage.
+icon: Windows
+description: Install omw on Windows and run it from PowerShell, Git Bash or WSL.
 ---
 
-oh-my-webbridge runs on Windows with the same daemon, extensions and commands as macOS and Linux. The daemon `omw.exe` and the browser run on Windows. Agents can call `omw` from WSL2, Git Bash or Python 3. Agents must not pass JSON arguments to `omw` from PowerShell; see [Choose a shell for agents](#choose-a-shell-for-agents).
+Run `omw.exe` and the browser on Windows. For JSON arguments, [use WSL2, Git Bash or Python 3](#choose-a-shell-for-agents) to avoid PowerShell quoting issues.
 
 <Figure
   src="/media/diagrams/windows-paths-flow.png"

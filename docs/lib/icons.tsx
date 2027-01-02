@@ -1,3 +1,6 @@
+import FirefoxPlain from "devicons-react/icons/FirefoxPlain";
+import Windows11Original from "devicons-react/icons/Windows11Original";
+import ChromePlain from "devicons-react/icons/ChromePlain";
 import {
   ArrowRightLeft,
   BookOpen,
@@ -19,10 +22,12 @@ import {
 import type { ReactNode } from "react";
 
 /**
- * Icons that frontmatter and meta.json may name with `icon:`. Only the listed lucide icons enter
- * the bundle; an unknown name fails the build.
+ * Icons available to frontmatter and MDX. Unknown names fail the build.
  */
 export const iconComponents = {
+  Firefox: () => <FirefoxPlain aria-hidden="true" color="currentColor" />,
+  Windows: () => <Windows11Original aria-hidden="true" />,
+  Chrome: () => <ChromePlain aria-hidden="true" color="currentColor" />,
   ArrowRightLeft,
   BookOpen,
   Code,

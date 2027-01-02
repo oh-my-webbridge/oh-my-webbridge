@@ -1,3 +1,9 @@
+import Chrome from "devicons-react/icons/ChromeOriginal";
+import Firefox from "devicons-react/icons/FirefoxOriginal";
+import Apple from "devicons-react/icons/AppleOriginal";
+import Linux from "devicons-react/icons/LinuxOriginal";
+import PowerShell from "devicons-react/icons/PowershellOriginal";
+import { ArrowUpRight } from "lucide-react";
 import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
 import { Cards } from "fumadocs-ui/components/card";
 import { CodeBlock, Pre } from "fumadocs-ui/components/codeblock";
@@ -17,6 +23,45 @@ import { routeHref } from "@/lib/shared";
 
 const DefaultLink = defaultMdxComponents.a;
 
+const stores = new Map([
+  [
+    "https://chromewebstore.google.com/detail/gfhmonnkmdapbocacedanaplhgkofebi",
+    <Chrome key="chrome" aria-hidden="true" size="1.875rem" className="shrink-0" />,
+  ],
+  [
+    "https://addons.mozilla.org/firefox/addon/oh-my-webbridge/",
+    <Firefox key="firefox" aria-hidden="true" size="1.875rem" className="shrink-0" />,
+  ],
+]);
+
+function DocsLink({ href, children, ...props }: ComponentProps<"a">) {
+  const logo = href && stores.get(href);
+  if (!logo)
+    return (
+      <DefaultLink {...props} href={href === undefined ? href : routeHref(href)}>
+        {children}
+      </DefaultLink>
+    );
+  return (
+    <a
+      {...props}
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="not-prose flex min-h-16 flex-1 basis-56 items-center gap-3 rounded-(--radius) border border-fd-border bg-fd-card px-4 py-3 font-medium text-fd-foreground no-underline transition-colors hover:border-fd-primary/60 hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-offset-2 active:bg-fd-accent motion-reduce:transition-none"
+    >
+      {logo}
+      <span className="min-w-0 wrap-anywhere">{children}</span>
+      <ArrowUpRight
+        aria-hidden="true"
+        size={16}
+        strokeWidth={1.75}
+        className="ms-auto shrink-0 text-fd-muted-foreground"
+      />
+    </a>
+  );
+}
+
 type PreProps = ComponentProps<"pre"> & { "data-label"?: string };
 
 /** A code block whose scroll region `rehypeCodeLabels` has named. */
@@ -33,9 +78,17 @@ export function getMDXComponents(components?: MDXComponents) {
   return {
     ...defaultMdxComponents,
     ...iconComponents,
-    a: ({ href, ...props }: ComponentProps<"a">) => (
-      <DefaultLink {...props} href={href === undefined ? href : routeHref(href)} />
+    a: DocsLink,
+    StoreLinks: ({ children }: ComponentProps<"div">) => (
+      <div className="not-prose my-5 [&>p]:flex [&>p]:flex-wrap [&>p]:gap-3">{children}</div>
     ),
+    UnixShell: () => (
+      <span aria-hidden="true" className="me-2 inline-flex gap-1.5 align-middle">
+        <Apple className="dark:invert" />
+        <Linux />
+      </span>
+    ),
+    PowerShell: () => <PowerShell aria-hidden="true" className="me-2 inline-block align-middle" />,
     pre: LabelledPre,
     Accordion,
     Accordions,

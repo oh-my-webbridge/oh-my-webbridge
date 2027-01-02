@@ -103,6 +103,12 @@ html > body[data-scroll-locked] {
   margin-top: 2rem;
   margin-bottom: 0.75rem;
 }
+#nd-page :is(h2, h3, h4, h5, h6) > a[data-card] {
+  @apply inline-flex min-h-7 items-center pointer-coarse:min-h-11;
+}
+#nd-page a > div > :is(.lucide-chevron-left, .lucide-chevron-right) {
+  @apply mx-0;
+}
 .prose:not(a) :where(table):not(:where(.not-prose, .not-prose *)) {
   @apply text-body;
   width: 100%;

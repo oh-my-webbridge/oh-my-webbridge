@@ -1,8 +1,8 @@
 {
   "byline": "使用手册",
   "previewTitle": "技术预览",
-  "previewBody": "omw 目前是技术预览版，正在快速迭代。",
-  "previewWarning": "之后的版本一定会有破坏兼容性的变更。",
+  "previewBody": "更新前请先阅读发布说明。",
+  "previewWarning": "后续版本将包含不兼容的变更。",
   "description": "本机 daemon 与浏览器扩展程序，让 Agent 或脚本在你平常使用的 Chrome 或 Firefox 里工作。",
   "repository": "GitHub 仓库：oh-my-webbridge/oh-my-webbridge",
   "star": "在 GitHub 上 Star",

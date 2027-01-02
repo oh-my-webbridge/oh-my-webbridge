@@ -16,6 +16,7 @@
     "@fumadocs/language": "^0.2.22",
     "@oh-my-webbridge/brand": "workspace:*",
     "@sankyu/react-circle-flags": "1.6.9",
+    "devicons-react": "1.5.0",
     "fumadocs-core": "17.0.2",
     "fumadocs-extras": "^0.3.0",
     "fumadocs-mdx": "16.1.5",

@@ -6,23 +6,19 @@ description: 安装 daemon 与浏览器扩展程序，配对浏览器，并运�
 
 {/* Generated from getting-started.zh-tw.mdx by scripts/i18n.mjs. Edit the zh-TW page instead. */}
 
-Chrome 与 Firefox 可以并行使用，且各自独立配对。
+## 安装扩展程序 [#install-the-extension]
 
-<Figure
-  src="/media/diagrams/getting-started-steps.png"
-  alt="四步骤快速开始流程：安装 omw daemon、加载并配对扩展程序、打开任务会话、运行操作并清理标签页。"
-  caption="从安装本机 daemon 到运行第一个隔离会话的四步流程总览。"
-  width={1280}
-  height={360}
-/>
+<StoreLinks>
+
+[安装 Chrome 扩展程序](https://chromewebstore.google.com/detail/gfhmonnkmdapbocacedanaplhgkofebi)
+[安装 Firefox 扩展程序](https://addons.mozilla.org/firefox/addon/oh-my-webbridge/)
+
+</StoreLinks>
+
+需要 Chrome 156 或 Firefox 153 以上版本。两者可分别与同一个 daemon 配对。也可以[手动安装](#manual-installation)。
 
 ## 系统需求 [#requirements]
 
-扩展程序和 daemon 使用相同的通信协议即可连接；新动作可能需要更新。`omw doctor` 会分别显示每个浏览器的扩展程序版本和兼容状态。连接设置会列出双方版本。旧组件若未提供版本，会显示为未知。
-
-更新时请安装对应的 daemon 可执行文件与浏览器商店版本。通过服务管理员重新启动用户服务；手动启动的 daemon 可用 `omw stop` 和 `omw start` 重新启动。保留设置和配对，并从同一发布版本的 agent kit 更新 Skill。两个浏览器重新连接后，运行 `omw doctor` 确认。
-
-- Chrome 156 或更新版本，或 Firefox 153 或更新版本。
 - macOS、Linux、Windows 10 22H2 以上版本或 Windows 11（见 [Windows](./windows.mdx)），且与浏览器在同一台电脑上。
 - 安装脚本需要 `curl` 与 `tar`，或 Windows PowerShell 5.1 以上版本。解开 `.tar.zst` 发布版本封存盘需要 `zstd`。
 - 从源代码构建需要 Go 1.27.3、Node 24 与 pnpm 12。
@@ -32,13 +28,13 @@ Chrome 与 Firefox 可以并行使用，且各自独立配对。
 <Tabs items={["安装脚本", "发布版本封存盘", "从源代码构建"]}>
 <Tab value="安装脚本">
 
-在 macOS、Linux、WSL 与 Git Bash 中：
+<UnixShell /> **macOS、Linux、WSL 与 Git Bash**
 
 ```sh
 curl -fsSL https://oh-my-webbridge.github.io/install.sh | bash
 ```
 
-在 Windows PowerShell 中：
+<PowerShell /> **Windows PowerShell**
 
 ```powershell
 irm https://oh-my-webbridge.github.io/install.ps1 | iex
@@ -93,26 +89,14 @@ go build -trimpath -ldflags='-s -w' -o dist/omw ./cmd/omw
 </Tab>
 </Tabs>
 
-## 安装扩展程序 [#install-the-extension]
-
-<Cards>
-  <Card
-    title="Chrome 在线应用程序商店"
-    description="将 oh-my-webbridge 加到 Chrome。"
-    href="https://chromewebstore.google.com/detail/gfhmonnkmdapbocacedanaplhgkofebi"
-    external
-  />
-  <Card
-    title="Firefox 附加组件"
-    description="将 oh-my-webbridge 加到 Firefox。"
-    href="https://addons.mozilla.org/en-US/firefox/addon/oh-my-webbridge/"
-    external
-  />
-</Cards>
-
-从商店安装的扩展程序由浏览器更新。本机的 `omw` daemon 请另外从 [GitHub 发布版本](https://github.com/oh-my-webbridge/oh-my-webbridge/releases)更新。
+## 手动安装 [#manual-installation]
 
 <Accordions>
+<Accordion title="更新现有版本">
+
+浏览器会更新从商店安装的扩展程序。请另行更新 [daemon 和 agent kit](https://github.com/oh-my-webbridge/oh-my-webbridge/releases)，重新启动服务，或依序运行 `omw stop` 和 `omw start`。保留原有配对，运行 `omw doctor` 检查兼容性。
+
+</Accordion>
 <Accordion title="手动加载 Chrome 版本">
 
 <Steps>

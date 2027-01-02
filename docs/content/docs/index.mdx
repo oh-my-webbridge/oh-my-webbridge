@@ -4,13 +4,14 @@ icon: BookOpen
 description: A local daemon and browser extensions that let an agent or script work in the Chrome or Firefox you already use.
 ---
 
-A command from an agent or a script runs in your ordinary Chrome or Firefox profile, so pages keep that profile's logins, cookies and extensions. The daemon runs on the same computer as the browser and listens only on `127.0.0.1:17373`.
+<StoreLinks>
 
-1. An agent or script sends a command through `omw call` or the SDK.
-2. The `omw` daemon checks the token and forwards the command over a WebSocket to an extension in one browser.
-3. The extension runs the command in a tab and returns JSON.
+[Add to Chrome](https://chromewebstore.google.com/detail/gfhmonnkmdapbocacedanaplhgkofebi)
+[Add to Firefox](https://addons.mozilla.org/firefox/addon/oh-my-webbridge/)
 
-One daemon serves Chrome and Firefox at the same time. Each browser is paired once, and its extension stores the token.
+</StoreLinks>
+
+[Install the daemon and pair your browser](./getting-started.mdx#install-the-daemon). Tabs share your current profile’s logins, cookies and extensions. The daemon listens only on `127.0.0.1:17373`.
 
 <Demo
   name="activity-form"

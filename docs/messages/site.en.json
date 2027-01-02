@@ -1,8 +1,8 @@
 {
   "byline": "Docs",
   "previewTitle": "Developer preview",
-  "previewBody": "omw is in developer preview and iterating rapidly.",
-  "previewWarning": "THERE WILL BE COMPATIBILITY-BREAKING CHANGES.",
+  "previewBody": "Check the release notes before upgrading.",
+  "previewWarning": "Future versions will include breaking changes.",
   "description": "A local daemon and browser extensions that let an agent or script work in the Chrome or Firefox you already use.",
   "repository": "GitHub repository: oh-my-webbridge/oh-my-webbridge",
   "star": "Star on GitHub",

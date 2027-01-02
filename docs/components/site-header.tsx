@@ -1,4 +1,5 @@
-import { GitBranch, Star } from "lucide-react";
+import GithubOriginal from "devicons-react/icons/GithubOriginal";
+import { Star } from "lucide-react";
 import Link from "next/link";
 import { iconButton } from "./icon-button";
 import { LanguageMenu } from "./language-menu";
@@ -16,25 +17,27 @@ export function SiteHeader({ locale }: { locale: Locale }) {
   const text = siteText[locale];
   return (
     <header className="sticky top-0 z-40 h-(--omw-header-height) border-b bg-fd-background/75 backdrop-blur-lg backdrop-saturate-150">
-      <div className="mx-auto flex h-full max-w-(--fd-layout-width) items-center justify-between gap-4 px-4 sm:px-6">
-        {/*
-          The wordmark and the byline name the link; the spaces keep the words apart for screen readers.
-          Below 360px the menu buttons leave room for the wordmark only.
-        */}
+      <div className="mx-auto flex h-full max-w-(--fd-layout-width) items-center justify-between gap-2 px-3 sm:px-6">
         <Link
           href={`/${locale}`}
-          className="flex min-w-0 items-center gap-3 rounded-(--radius) max-md:min-h-11"
+          className="@container flex min-w-0 flex-1 items-center gap-3 rounded-(--radius) max-md:min-h-11"
         >
           <Wordmark className="h-[18px]" label={siteName} />{" "}
-          <span aria-hidden="true" className="h-4 w-px shrink-0 bg-fd-border max-[359px]:hidden" />{" "}
-          <span className="shrink-0 text-sm text-fd-muted-foreground max-[359px]:hidden">
+          <span
+            aria-hidden="true"
+            className="hidden h-4 w-px shrink-0 bg-fd-border @min-[11rem]:block"
+          />{" "}
+          <span className="hidden shrink-0 text-sm text-fd-muted-foreground @min-[11rem]:inline">
             {text.byline}
           </span>{" "}
-          <span className="hidden shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium text-fd-muted-foreground sm:inline">
+          <span className="hidden shrink-0 text-xs text-fd-muted-foreground @min-[22rem]:inline">
             {text.previewTitle}
           </span>
         </Link>
-        <nav className="flex items-center gap-1" aria-label={text.byline}>
+        <nav
+          className="flex items-center gap-1 max-sm:gap-0 max-sm:[&>*]:size-[44px] max-sm:[&>*]:min-h-[44px] max-sm:[&>*]:min-w-[44px]"
+          aria-label={text.byline}
+        >
           <a
             href={repositoryUrl}
             className={`${iconButton} sm:w-auto sm:px-2.5`}
@@ -43,12 +46,12 @@ export function SiteHeader({ locale }: { locale: Locale }) {
             target="_blank"
             rel="noreferrer"
           >
-            <GitBranch aria-hidden="true" />
+            <GithubOriginal aria-hidden="true" size={18} className="dark:invert" />
             <span className="hidden text-sm font-medium sm:inline">GitHub</span>
           </a>
           <a
             href={repositoryUrl}
-            className={`${iconButton} hover:text-amber-500 dark:hover:text-amber-400`}
+            className={`${iconButton} hidden! hover:text-amber-500 sm:inline-flex! dark:hover:text-amber-400`}
             aria-label={text.star}
             title={text.star}
             target="_blank"
