@@ -36,7 +36,7 @@ export function remarkMarkdownComponents({ dir, markdownUrl }: ContentLinksOptio
       );
     });
     visit(tree, "mdxJsxTextElement", (node) => {
-      if (node.name === "UnixShell" || node.name === "PowerShell")
+      if (node.name === "UnixShell" || node.name === "PowerShell" || node.name === "BrowserLogo")
         replaceSource(file, node, "", "markdown");
     });
     visit(tree, "mdxFlowExpression", (node) => {

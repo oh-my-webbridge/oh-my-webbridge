@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import chrome from "../../extension/manifest.json" with { type: "json" };
 import { htmlLang, i18n } from "../lib/i18n.ts";
 import { basePath, siteOrigin } from "../site.config.ts";
 
@@ -35,10 +36,19 @@ for (const lang of i18n.languages) {
     assert.ok(full.includes(`${md}reference/actions/content.md#errors`));
     assert.ok(full.includes("https://chromewebstore.google.com/"));
     assert.ok(full.includes("https://addons.mozilla.org/"));
+    const guide = await read(`md/${lang}/getting-started/content.md`);
+    const page = await read(`${lang}/getting-started/index.html`);
+    for (const output of [guide, page]) {
+      assert.ok(output.includes(`Chromium ${chrome.minimum_chrome_version}+`));
+      for (const url of ["edge://version", "brave://version", "vivaldi://about"])
+        assert.ok(output.includes(url), url);
+    }
+    for (const browser of ["edge", "brave", "vivaldi"])
+      assert.ok(page.includes(`${browser}_128x128.`), browser);
     assert.ok(full.includes(`${base}/media/`));
     assert.doesNotMatch(
       full,
-      /<(?:Demo|Figure|Card|Tab|Accordion|StoreLinks|UnixShell|PowerShell)\b/u,
+      /<(?:Demo|Figure|Card|Tab|Accordion|StoreLinks|UnixShell|PowerShell|BrowserLogo|ChromiumRequirement)\b/u,
     );
   });
 }

@@ -60,7 +60,7 @@ Firefox ESR、Developer Edition、Nightly 与未加品牌的构建版本，在 `
 <Accordion title="网站访问与选用的脚本权限">
 
 - 在 `about:addons` 打开**访问所有网站**，才能操作网页、借用标签页、截屏、读取 Cookie、录制网络请求、加入标头及套用预设过滤规则。Firefox 仍会拦截 `about:` 和 addons.mozilla.org 等受保护页面（`restricted_tab`）。
-- 使用 `evaluate` 或带表达式的 `wait` 时，请在配对页面或**设置 → 网页**选择**允许脚本**。未授予 `userScripts` 时，两者会返回 `unsupported`。
+- 使用 `evaluate` 或带表达式的 `wait` 时，请在配对页面选择**允许脚本**，或打开**设置**，在**网页**中授权。未授予 `userScripts` 时，两者会返回 `unsupported`。
 
 未授予网站访问权限时，遇到 204 或 205 响应，`navigate` 可能会等到超时。若网页在操作期间跳转并返回 `outcome_unknown`，请先检查新页面再决定是否重试。
 

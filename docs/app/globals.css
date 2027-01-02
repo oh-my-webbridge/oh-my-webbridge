@@ -229,6 +229,11 @@ html > body[data-scroll-locked] {
   }
 }
 
+/* Keep the shortcut inside the sidebar search button at larger text sizes. */
+[data-search-full] {
+  flex-wrap: wrap;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

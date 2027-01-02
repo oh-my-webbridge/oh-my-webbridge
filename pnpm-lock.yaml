@@ -264,12 +264,21 @@ importers:
       '@base-ui/react':
         specifier: ^1.10.0
         version: 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@browser-logos/brave':
+        specifier: 3.0.13
+        version: 3.0.13
       '@browser-logos/chrome':
         specifier: 2.0.0
         version: 2.0.0
+      '@browser-logos/edge':
+        specifier: 2.0.7
+        version: 2.0.7
       '@browser-logos/firefox':
         specifier: 3.0.10
         version: 3.0.10
+      '@browser-logos/vivaldi':
+        specifier: 2.1.10
+        version: 2.1.10
       '@fontsource-variable/noto-sans-sc':
         specifier: ^5.3.2
         version: 5.3.2
@@ -457,11 +466,20 @@ packages:
       '@types/react':
         optional: true
 
+  '@browser-logos/brave@3.0.13':
+    resolution: {integrity: sha512-Dvd3INXrmtenzdDRl0QFL5UFiK+Rg/225dYzMevczfTdNBzuA5Z6w8OO8btTrQ7BLez6zl9JaicNhVakusKqsg==}
+
   '@browser-logos/chrome@2.0.0':
     resolution: {integrity: sha512-JDr78z/3x4zTtBgZ0bunFq9D4QhjT5gPBy90rpJQ5VlJugK/7xGFUgwUIkVT5vfU7lTi2F0wB/5XeOPrV67ErA==}
 
+  '@browser-logos/edge@2.0.7':
+    resolution: {integrity: sha512-hH7CXLY5kCqSCF5ZJdJ+kkzd/0kj8E+wfBIQyLcX6VHugSBhJiRU5y1njIOSkZxMUgXSO3HjV1i4LnBDFHCkzg==}
+
   '@browser-logos/firefox@3.0.10':
     resolution: {integrity: sha512-Bys3b02btUOvZyt02fFXfqPiNhYX6ukCtdvs4ERCSYnf6BVqCqeBR8niRYgyaECTdZwzqNCaUUKwQ0JX7lV1/A==}
+
+  '@browser-logos/vivaldi@2.1.10':
+    resolution: {integrity: sha512-1UOTvxWR4e172SqF01qGKVgQriQTzQigIdY+MwxKarBvK/jyExkyQFDx146I/0ICPvlB6Z4upFiNJJiA6DpapQ==}
 
   '@changesets/apply-release-plan@8.2.0':
     resolution: {integrity: sha512-ZtItaDXkswepcTn4U8smOs66iRvsIzqhTLAe3YmMA7rgmqr2DYsIFk83PZP8mbjGRtDQS8FQLskYwle17VLA7A==}
@@ -3162,9 +3180,15 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.4
 
+  '@browser-logos/brave@3.0.13': {}
+
   '@browser-logos/chrome@2.0.0': {}
 
+  '@browser-logos/edge@2.0.7': {}
+
   '@browser-logos/firefox@3.0.10': {}
+
+  '@browser-logos/vivaldi@2.1.10': {}
 
   '@changesets/apply-release-plan@8.2.0':
     dependencies:

@@ -1,5 +1,8 @@
+import brave from "@browser-logos/brave/brave_128x128.png";
 import chrome from "@browser-logos/chrome/chrome_128x128.png";
+import edge from "@browser-logos/edge/edge_128x128.png";
 import firefox from "@browser-logos/firefox/firefox_128x128.png";
+import vivaldi from "@browser-logos/vivaldi/vivaldi_128x128.png";
 import Windows11Original from "devicons-react/icons/Windows11Original";
 import {
   ArrowRightLeft,
@@ -21,7 +24,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
-const browserLogos = { chrome, firefox };
+const browserLogos = { brave, chrome, edge, firefox, vivaldi };
 
 export function BrowserLogo({
   browser,

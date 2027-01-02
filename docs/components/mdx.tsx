@@ -16,7 +16,7 @@ import { Callout } from "./callout";
 import { Card } from "./card";
 import { Demo } from "./demo";
 import { Figure } from "./figure";
-import { stores } from "@/lib/browser-stores";
+import { chromiumRequirement, stores } from "@/lib/browser-stores";
 import { BrowserLogo, iconComponents } from "@/lib/icons";
 import { routeHref } from "@/lib/shared";
 
@@ -70,6 +70,12 @@ export function getMDXComponents(components?: MDXComponents) {
     ...defaultMdxComponents,
     ...iconComponents,
     a: DocsLink,
+    BrowserLogo: ({ browser }: ComponentProps<typeof BrowserLogo>) => (
+      <span className="not-prose me-1.5 inline-block align-middle">
+        <BrowserLogo browser={browser} size={20} />
+      </span>
+    ),
+    ChromiumRequirement: () => chromiumRequirement,
     StoreLinks: ({ children }: ComponentProps<"div">) => (
       <div className="not-prose my-5 [&>p]:flex [&>p]:flex-wrap [&>p]:gap-3">{children}</div>
     ),

@@ -5,6 +5,8 @@ import { visit } from "unist-util-visit";
 import chrome from "../../extension/manifest.json" with { type: "json" };
 import firefox from "../../extension/manifest.firefox.json" with { type: "json" };
 
+export const chromiumRequirement = `Chromium ${chrome.minimum_chrome_version}+`;
+
 export const stores = new Map<string, { browser: "chrome" | "firefox"; requirement: string }>([
   [
     "https://chromewebstore.google.com/detail/gfhmonnkmdapbocacedanaplhgkofebi",
@@ -22,6 +24,10 @@ export const stores = new Map<string, { browser: "chrome" | "firefox"; requireme
 /** Keep the minimum browser versions in the exported Markdown links too. */
 export function remarkStoreRequirements() {
   return (tree: Root, file: VFile) => {
+    visit(tree, "mdxJsxTextElement", (node) => {
+      if (node.name === "ChromiumRequirement")
+        replaceSource(file, node, chromiumRequirement, "markdown");
+    });
     visit(tree, "link", (link) => {
       const store = stores.get(link.url);
       if (store)

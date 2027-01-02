@@ -13,7 +13,17 @@ description: 安裝 daemon 與瀏覽器擴充功能，配對瀏覽器，並執�
 
 </StoreLinks>
 
-兩個瀏覽器可分別與同一個 daemon 配對。也可以[手動安裝](#manual-installation)。
+Chrome 和 Firefox 可共用同一個 daemon。也可以[手動安裝](#manual-installation)。
+
+### Edge、Brave 和 Vivaldi [#edge-brave-and-vivaldi]
+
+請在桌面版瀏覽器的版本頁面確認 Chromium 核心版本（<ChromiumRequirement />），再用該瀏覽器開啟上方的 Chrome 商店連結。可用功能依瀏覽器而異。
+
+- [<BrowserLogo browser="edge" />Microsoft Edge](https://support.microsoft.com/en-us/edge/add-turn-off-or-remove-extensions-in-microsoft-edge)（`edge://version`）：按一下安裝按鈕，若出現提示，請允許安裝來自其他商店的擴充功能。
+- [<BrowserLogo browser="brave" />Brave](https://brave.com/learn/using-chrome-extensions-in-brave/)（`brave://version`）：將擴充功能加到 Brave，確認所需權限。
+- [<BrowserLogo browser="vivaldi" />Vivaldi](https://help.vivaldi.com/desktop/appearance-customization/extensions/)（`vivaldi://about`）：將擴充功能加到 Vivaldi。若找不到按鈕，請在隱私權設定的 **Google 擴充功能**中啟用 **Web Store**。
+
+啟動 daemon 後，執行 `omw pair --no-open`，用已安裝擴充功能的瀏覽器設定檔開啟終端機顯示的連結。兩邊的驗證碼相同時才確認配對。
 
 ## 系統需求 [#requirements]
 
