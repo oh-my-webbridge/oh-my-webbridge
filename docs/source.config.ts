@@ -6,6 +6,7 @@ import { i18n } from "./lib/i18n.ts";
 import { markdownPath } from "./lib/markdown-path.ts";
 import { rehypeCodeLabels } from "./lib/rehype-code-labels.ts";
 import { remarkLabelColumns } from "./lib/remark-label-columns.ts";
+import { remarkMarkdownComponents } from "./lib/remark-markdown-components.ts";
 import { basePath, siteOrigin } from "./site.config.ts";
 
 /** The locale and slugs of a linked page; every path has a language segment. */
@@ -42,6 +43,7 @@ export default defineConfig({
       [remarkContentLinks, contentLinks],
       remarkStoreRequirements,
       remarkLabelColumns,
+      [remarkMarkdownComponents, contentLinks],
       ...defaults,
       remarkMdxFiles,
     ],

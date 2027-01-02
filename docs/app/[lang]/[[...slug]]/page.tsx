@@ -10,19 +10,19 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getMDXComponents } from "@/components/mdx";
 import { PreviewNotice } from "@/components/preview-notice";
-import { htmlLang, i18n, isLocale, type Locale } from "@/lib/i18n";
+import { ArticleMetadata } from "@/lib/discovery";
+import { htmlLang, isLocale, type Locale } from "@/lib/i18n";
 import { siteText } from "@/lib/layout.shared";
 import { PAGE_HISTORY_IDS, pageHistoryToc, readPageHistory } from "@/lib/page-history";
 import {
   absoluteUrl,
   pageImagePath,
   pageMarkdownPath,
-  pagePath,
   repository,
   repositoryUrl,
   siteName,
 } from "@/lib/shared";
-import { type DocsPage as Page, source } from "@/lib/source";
+import { type DocsPage as Page, pageAlternates, source } from "@/lib/source";
 
 export const dynamicParams = false;
 
@@ -102,6 +102,7 @@ export default async function DocPage(props: PageProps) {
       <DocsBody>
         <MDX components={getMDXComponents()} />
       </DocsBody>
+      <ArticleMetadata page={page} locale={locale} />
       {commits.length > 0 ? (
         <GitChangelog
           commits={commits}
@@ -118,21 +119,19 @@ export default async function DocPage(props: PageProps) {
   );
 }
 
+function openGraphLocale(tag: string) {
+  return tag === "en" ? "en_US" : tag.replace("-", "_");
+}
+
 export async function generateMetadata(props: PageProps): Promise<Metadata> {
   const { page, locale } = await resolvePage(props);
   const section = siteText[locale].byline;
   const image = absoluteUrl(pageImagePath(page));
-  const url = absoluteUrl(pagePath(page.url));
-  const languages = Object.fromEntries(
-    i18n.languages.map((language) => [
-      htmlLang[language],
-      absoluteUrl(pagePath(source.getPage(page.slugs, language)?.url ?? page.url)),
-    ]),
-  );
+  const { canonical: url, languages } = pageAlternates(page);
   return {
     title:
       page.slugs.length === 0
-        ? `${siteName} ${section}`
+        ? `${siteName} (omw) · ${siteText[locale].homeTitle}`
         : `${page.data.title} · ${siteName} ${section}`,
     description: page.data.description,
     alternates: {
@@ -146,7 +145,11 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
       title: page.data.title,
       description: page.data.description,
       url,
-      locale: htmlLang[locale],
+      locale: openGraphLocale(htmlLang[locale]),
+      modifiedTime: page.data.lastModified?.toISOString(),
+      alternateLocale: Object.keys(languages)
+        .filter((tag) => tag !== "x-default" && tag !== htmlLang[locale])
+        .map(openGraphLocale),
       images: [{ url: image, width: 1200, height: 630 }],
     },
     twitter: { card: "summary_large_image", images: [image] },
