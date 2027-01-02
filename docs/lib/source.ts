@@ -1,17 +1,18 @@
 import { llms, loader } from "fumadocs-core/source";
 import { renderLanguageTips, renderLlmsIndex, renderMarkdownUrl } from "fumadocs-extras/llms";
 import { defineDocs } from "fumadocs-mdx/macro";
-import { i18n, isLocale, languageNames, type Locale } from "./i18n";
+import { htmlLang, i18n, isLocale, languageNames, type Locale } from "./i18n";
 import { resolveIcon } from "./icons";
 import { sentenceGap, siteText } from "./layout.shared";
 import { llmsIndexPath } from "./markdown-path";
-import { absoluteUrl, pageMarkdownPath, pagePath } from "./shared";
+import { absoluteUrl, pageMarkdownPath, pagePath, repositoryUrl } from "./shared";
 
 export const docs = defineDocs({
   dir: "content/docs",
   docs: {
     lastModified: true,
-    postprocess: { includeProcessedMarkdown: true },
+    // Static output preserves remark replacements for MDX media in standalone Markdown.
+    postprocess: { includeProcessedMarkdown: { output: "string" } },
   },
 });
 
@@ -23,6 +24,20 @@ export const source = loader({
 });
 
 export type DocsPage = (typeof source)["$inferPage"];
+
+/** Fumadocs serves the default file at untranslated routes, with the requested locale. */
+export function pageAlternates(page: DocsPage) {
+  const original = source.getPage(page.slugs, i18n.defaultLanguage);
+  const languages: Record<string, string> = {};
+  for (const language of i18n.languages) {
+    const twin = source.getPage(page.slugs, language);
+    if (!twin || (language !== i18n.defaultLanguage && twin.path === original?.path)) continue;
+    languages[htmlLang[language]] = absoluteUrl(pagePath(twin.url));
+  }
+  if (original) languages["x-default"] = absoluteUrl(pagePath(original.url));
+  const canonicalPage = original?.path === page.path ? original : page;
+  return { canonical: absoluteUrl(pagePath(canonicalPage.url)), languages };
+}
 
 /** The same pages with public URLs (origin and `basePath`), for `llms.txt` and Markdown copies read off-site. */
 const publicSource = loader({
@@ -51,22 +66,27 @@ function previewNotice(locale: string): string {
  */
 export const docsLlms = llms(publicSource, {
   renderUrl: renderMarkdownUrl(publicSource, (page) => absoluteUrl(pageMarkdownPath(page))),
-  renderPage: async (page) => `# ${page.data.title} (${page.url})
-
-${previewNotice(page.locale ?? i18n.defaultLanguage)}
-
-${await page.data.getText("processed")}`,
+  renderPage: async (page) =>
+    [
+      `# ${page.data.title} (${page.url})`,
+      page.data.description,
+      previewNotice(page.locale ?? i18n.defaultLanguage),
+      await page.data.getText("processed"),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
 });
 
 /**
- * The `llms.txt` of a language: the title of its page tree, the site description, a `<tips>` block
- * in English that links the index of every language, then the pages.
+ * Each index links its full text, the sitemap, the repository and the other languages.
  */
 export function llmsIndex(lang: Locale): string {
   return renderLlmsIndex(publicSource, docsLlms, {
     lang,
     description: siteText[lang].description,
     sections: [
+      `[Full documentation (${languageNames[lang]})](${absoluteUrl(`/md/${lang}/llms-full.txt`)})`,
+      `[Sitemap](${absoluteUrl("/sitemap.xml")}) · [Source code](${repositoryUrl})`,
       renderLanguageTips({
         language: lang,
         languages: languageNames,
