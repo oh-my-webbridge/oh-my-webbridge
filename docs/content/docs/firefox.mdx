@@ -58,7 +58,7 @@ To [pair manually](./reference/cli.mdx#pair), run `omw pair --code` and enter th
 <Accordion title="Website access and optional script permissions">
 
 - **Access to all websites** in `about:addons` enables page actions, borrowing tabs, screenshots, cookies, network recording, extra headers and preset filtering. Firefox still blocks protected pages such as `about:` and addons.mozilla.org (`restricted_tab`).
-- For `evaluate` or `wait` with an expression, choose **Allow scripts** during setup or under **Settings → Pages**. Without `userScripts`, both return `unsupported`.
+- For `evaluate` or `wait` with an expression, choose **Allow scripts** during setup or open **Settings** and select **Pages** to grant it later. Without `userScripts`, both return `unsupported`.
 
 Without website access, a 204 or 205 response can leave `navigate` waiting until its deadline. If a page navigates during an action, check the new page before retrying an `outcome_unknown` result.
 

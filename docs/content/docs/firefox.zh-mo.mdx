@@ -60,7 +60,7 @@ Firefox ESR、Developer Edition、Nightly 與未加品牌的建置版本，在 `
 <Accordion title="網站存取與選用的指令碼權限">
 
 - 在 `about:addons` 開啓**存取所有網站**，才能操作網頁、借用分頁、截圖、讀取 Cookie、錄製網路請求、加入標頭及套用預設集過濾規則。Firefox 仍會封鎖 `about:` 和 addons.mozilla.org 等受保護頁面（`restricted_tab`）。
-- 使用 `evaluate` 或帶運算式的 `wait` 時，請在配對頁面或**設定 → 網頁**選擇**允許指令碼**。未授予 `userScripts` 時，兩者會回傳 `unsupported`。
+- 使用 `evaluate` 或帶運算式的 `wait` 時，請在配對頁面選擇**允許指令碼**，或開啓**設定**，在**網頁**中授權。未授予 `userScripts` 時，兩者會回傳 `unsupported`。
 
 未授予網站存取權限時，遇到 204 或 205 回應，`navigate` 可能會等到逾時。若網頁在操作期間跳轉並回傳 `outcome_unknown`，請先檢查新頁面再決定是否重試。
 
