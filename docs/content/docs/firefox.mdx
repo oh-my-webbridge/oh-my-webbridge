@@ -1,32 +1,21 @@
 ---
 title: Firefox
-icon: Globe
-description: Install the Firefox extension, pair it with the daemon, and see how its actions differ from Chrome.
+icon: Firefox
+description: Firefox 153 or later. If you already use Chrome, keep the same omw daemon.
 ---
-
-The Firefox build is an MV3 extension for Firefox 153 and later. It pairs with the same daemon and exposes the same actions as the Chrome extension, with the differences listed under [Actions](#actions). Where the Chrome extension uses CDP, the Firefox extension uses WebExtension APIs: page actions run in a content script, presets, network capture and extra request headers use blocking `webRequest` listeners, screenshots use `tabs.captureTab`, and `evaluate` uses `userScripts`.
-
-<Figure
-  src="/media/diagrams/firefox-setup-steps.png"
-  alt="Three-step Firefox extension setup: install from AMO or about:debugging, pair with the omw daemon token, and route sessions with --browser firefox."
-  caption="Install, pair, and route sessions to Firefox standalone or alongside Chrome."
-  width={1280}
-  height={360}
-/>
 
 ## Install
 
-<Card
-  title="Install from Firefox Add-ons"
-  description="Add the signed extension to Firefox."
-  href="https://addons.mozilla.org/en-US/firefox/addon/oh-my-webbridge/"
-  external
-/>
+<StoreLinks>
 
-Once Firefox opens the setup page, [pair it with the local daemon](#pairing-and-permissions).
+[Add to Firefox](https://addons.mozilla.org/firefox/addon/oh-my-webbridge/)
+
+</StoreLinks>
+
+New to omw? [Install the daemon](https://oh-my-webbridge.github.io/en/getting-started/#install-the-daemon) on the same computer.
 
 <Accordions>
-<Accordion title="Manual installation for development or self-distribution" id="manual-installation">
+<Accordion title="Load a local build or sign an XPI" id="manual-installation">
 
 Each release has two Firefox files. Check both against `SHA256SUMS`.
 
@@ -59,31 +48,42 @@ Firefox ESR, Developer Edition, Nightly and unbranded builds install the unsigne
 
 ## Pairing and permissions
 
-Installing the extension opens the setup page (`app.html`), which lists the setup steps:
+1. Run `omw start`, then `omw pair --no-open`.
+2. Open the printed link in Firefox. Confirm in the terminal **only if both codes match**.
+3. Run `omw doctor` to check the Firefox connection.
 
-1. Run `omw start`, or `omw service install` to start at login.
-2. Run `omw pair --no-open` and open the printed link in Firefox. Confirm in the terminal only if the verification codes match. For [manual pairing](./reference/cli.mdx#pair), run `omw pair --code` and type the six digits in Firefox.
-3. Choose **Allow scripts** to grant the optional `userScripts` permission.
-4. Run `omw setup --skills` to refresh skills for detected clients, then ask the agent to summarize the active tab.
+To [pair manually](./reference/cli.mdx#pair), run `omw pair --code` and enter the six digits in Firefox.
 
-- **Access to all websites** is the `<all_urls>` host permission, requested at installation. You can turn it off under Permissions in `about:addons`. Without it, page actions, `screenshot`, `cookies`, `network` with `cmd: "start"` and `emulate` with `data` return `restricted_tab` and presets stop filtering requests. A `navigate` to a URL that answers 204 No Content or 205 Reset Content then waits until the command deadline. Turning the permission back on restores filtering. Pages that Firefox protects from extensions, such as `about:` pages and addons.mozilla.org, return `restricted_tab` with the permission on. A page action that meets a navigation of the tab returns `outcome_unknown`, and `wait` keeps checking on the new page.
-- **User scripts** is the optional `userScripts` permission. Choose **Allow scripts** in step 3, or under **Settings**, then **Pages**, and confirm the Firefox prompt. Firefox accepts the request only from a user action, so these buttons are the only place to grant it. Until it is granted, `evaluate` and `wait` with `expression` return `unsupported`.
+<Accordions>
+<Accordion title="Website access and optional script permissions">
 
-`borrow_tab` requires **Access to all websites**. Firefox checks the target page again when a page action runs. Protected pages such as addons.mozilla.org return `restricted_tab`.
+- **Access to all websites** in `about:addons` enables page actions, borrowing tabs, screenshots, cookies, network recording, extra headers and preset filtering. Firefox still blocks protected pages such as `about:` and addons.mozilla.org (`restricted_tab`).
+- For `evaluate` or `wait` with an expression, choose **Allow scripts** during setup or under **Settings → Pages**. Without `userScripts`, both return `unsupported`.
 
-**Pause** in the popup disconnects the extension from the daemon until you select **Resume**.
+Without website access, a 204 or 205 response can leave `navigate` waiting until its deadline. If a page navigates during an action, check the new page before retrying an `outcome_unknown` result.
+
+</Accordion>
+</Accordions>
 
 ## Chrome and Firefox together
 
-The daemon keeps one Chrome connection and one Firefox connection at the same time. A second connection from the same browser gets HTTP 409.
+With both browsers connected, new sessions default to Chrome. To choose Firefox:
 
-- A command with `browser` goes to that browser: `omw call --browser firefox SESSION ACTION` on the command line, `connect(session, { browser: "firefox" })` in the SDK.
-- A command without `browser` goes to the browser the session is bound to. An unbound session goes to the only connected browser, or to Chrome when both are connected.
-- The first command the daemon sends binds the session to that browser. Bindings are stored in `bindings.json` and survive extension reconnects and daemon restarts.
-- `browser` naming the other browser returns `session_browser` (HTTP 409). A bound browser that is not connected returns `browser_offline`; the daemon does not move the session to the other browser. `close_session` removes the binding.
-- `/json`, `/json/list`, `/json/version` and `/devtools/page/*` use Chrome. With only Firefox connected they return `unsupported` (HTTP 501).
+```sh
+omw call --browser firefox research list_tabs
+```
 
-`omw status` and `omw doctor` print one connection line for each browser.
+In the SDK, use `connect(session, { browser: "firefox" })`. A session stays with its browser across restarts. Use a new session or `close_session` to switch browsers.
+
+<Accordions>
+<Accordion title="Connection errors">
+
+- `session_browser` (409) means the session belongs to the other browser. A second connection of the same browser type also returns 409.
+- `browser_offline` means the paired browser disconnected. Check `omw status` and select **Resume** if paused.
+- CDP endpoints return `unsupported` (501) when only Firefox is connected.
+
+</Accordion>
+</Accordions>
 
 ## Actions
 

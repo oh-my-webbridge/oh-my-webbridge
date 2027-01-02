@@ -1,3 +1,6 @@
+import chrome from "@browser-logos/chrome/chrome_128x128.png";
+import firefox from "@browser-logos/firefox/firefox_128x128.png";
+import Windows11Original from "devicons-react/icons/Windows11Original";
 import {
   ArrowRightLeft,
   BookOpen,
@@ -18,11 +21,27 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
+const browserLogos = { chrome, firefox };
+
+export function BrowserLogo({
+  browser,
+  size = 16,
+}: {
+  browser: keyof typeof browserLogos;
+  size?: number;
+}) {
+  return (
+    <img alt="" className="shrink-0" width={size} height={size} src={browserLogos[browser].src} />
+  );
+}
+
 /**
- * Icons that frontmatter and meta.json may name with `icon:`. Only the listed lucide icons enter
- * the bundle; an unknown name fails the build.
+ * Icons available to frontmatter and MDX. Unknown names fail the build.
  */
 export const iconComponents = {
+  Firefox: () => <BrowserLogo browser="firefox" />,
+  Windows: () => <Windows11Original aria-hidden="true" />,
+  Chrome: () => <BrowserLogo browser="chrome" />,
   ArrowRightLeft,
   BookOpen,
   Code,

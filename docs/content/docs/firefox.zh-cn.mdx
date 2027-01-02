@@ -1,34 +1,23 @@
 ---
 title: Firefox
-icon: Globe
-description: 安装 Firefox 扩展程序，与 daemon 配对，并了解它的动作与 Chrome 有何不同。
+icon: Firefox
+description: 需要 Firefox 153 以上版本。已安装 Chrome 扩展程序的用户可沿用同一个 daemon。
 ---
 
 {/* Generated from firefox.zh-tw.mdx by scripts/i18n.mjs. Edit the zh-TW page instead. */}
 
-Firefox 版本是适用于 Firefox 153 以上的 MV3 扩展程序。它与同一个 daemon 配对，并提供与 Chrome 扩展程序相同的动作，差异列于[动作](#actions)。Chrome 扩展程序使用 CDP 之处，Firefox 扩展程序改用 WebExtension API：页面动作在内容脚本中运行；预设、网络提取与额外的请求标头使用会阻挡的 `webRequest` 监听器；屏幕截图使用 `tabs.captureTab`；`evaluate` 使用 `userScripts`。
-
-<Figure
-  src="/media/diagrams/firefox-setup-steps.png"
-  alt="Firefox 扩展程序三步设置流程：从 AMO 或 about:debugging 安装、输入 omw token 配对，并使用 --browser firefox 指定会话。"
-  caption="三个步骤完成 Firefox 安装、配对与多浏览器路由，可单独使用或与 Chrome 并行。"
-  width={1280}
-  height={360}
-/>
-
 ## 安装 [#install]
 
-<Card
-  title="从 Firefox 附加组件商店安装"
-  description="将已签章的扩展程序加到 Firefox。"
-  href="https://addons.mozilla.org/en-US/firefox/addon/oh-my-webbridge/"
-  external
-/>
+<StoreLinks>
 
-Firefox 打开初始设置页面后，请[与本机 daemon 配对](#pairing-and-permissions)。
+[安装 Firefox 扩展程序](https://addons.mozilla.org/firefox/addon/oh-my-webbridge/)
+
+</StoreLinks>
+
+第一次使用 omw，请在同一台电脑上[安装 daemon](./getting-started.mdx#install-the-daemon)。
 
 <Accordions>
-<Accordion title="开发或自行发布时手动安装" id="manual-installation">
+<Accordion title="加载本机版本或签署 XPI" id="manual-installation">
 
 每个发布版本有两个 Firefox 文件。请都以 `SHA256SUMS` 核对。
 
@@ -61,31 +50,42 @@ Firefox ESR、Developer Edition、Nightly 与未加品牌的构建版本，在 `
 
 ## 配对与权限 [#pairing-and-permissions]
 
-安装扩展程序后，会打开初始设置页面（`app.html`），列出设置步骤：
+1. 运行 `omw start`，再运行 `omw pair --no-open`。
+2. 用 Firefox 打开终端显示的链接。**两边的验证码一致时**，才在终端确认。
+3. 运行 `omw doctor`，确认 Firefox 已连接。
 
-1. 运行 `omw start`，或运行 `omw service install` 以便登录时启动。
-2. 运行 `omw pair --no-open`，用 Firefox 打开终端输出的链接。两边的验证码相同时才在终端确认。若要[手动配对](./reference/cli.mdx#pair)，请运行 `omw pair --code`，在 Firefox 中输入六位数配对码。
-3. 按**允许脚本**，授予选用的 `userScripts` 权限。
-4. 运行 `omw setup --skills` 为侦测到的客户端更新技能，再请 Agent 摘要目前标签页的内容。
+若要[手动配对](./reference/cli.mdx#pair)，运行 `omw pair --code`，在 Firefox 输入六位数配对码。
 
-- **访问所有网站**是 `<all_urls>` 主机权限，在安装时请求。你可以在 `about:addons` 的“权限”中关闭它。关闭后，页面动作、`screenshot`、`cookies`、带有 `cmd: "start"` 的 `network` 与带有 `data` 的 `emulate` 会返回 `restricted_tab`，预设也会停止过滤请求。此时 `navigate` 到响应 204 No Content 或 205 Reset Content 的 URL，会一直等到命令的期限。重新打开这项权限即可恢复过滤。Firefox 不让扩展程序访问的页面（例如 `about:` 页面与 addons.mozilla.org），即使打开这项权限也会返回 `restricted_tab`。页面动作遇到标签页正在导航时返回 `outcome_unknown`，`wait` 则在新页面上继续检查。
-- **用户脚本**是选用的 `userScripts` 权限。请在步骤 3 选择**允许脚本**，或到**设置**，再到**网页**，并确认 Firefox 的提示。Firefox 只接受来自用户操作的请求，所以这些按钮是授予权限的唯一入口。在授予之前，`evaluate` 与带有 `expression` 的 `wait` 会返回 `unsupported`。
+<Accordions>
+<Accordion title="网站访问与选用的脚本权限">
 
-`borrow_tab` 需要**访问所有网站**权限。运行页面动作时，Firefox 会再次检查目标页面。addons.mozilla.org 等受保护的页面会返回 `restricted_tab`。
+- 在 `about:addons` 打开**访问所有网站**，才能操作网页、借用标签页、截屏、读取 Cookie、录制网络请求、加入标头及套用预设过滤规则。Firefox 仍会拦截 `about:` 和 addons.mozilla.org 等受保护页面（`restricted_tab`）。
+- 使用 `evaluate` 或带表达式的 `wait` 时，请在配对页面或**设置 → 网页**选择**允许脚本**。未授予 `userScripts` 时，两者会返回 `unsupported`。
 
-弹出式窗口中的**暂停**会让扩展程序与 daemon 中断连接，直到你选择**继续**。
+未授予网站访问权限时，遇到 204 或 205 响应，`navigate` 可能会等到超时。若网页在操作期间跳转并返回 `outcome_unknown`，请先检查新页面再决定是否重试。
+
+</Accordion>
+</Accordions>
 
 ## Chrome 与 Firefox 并用 [#chrome-and-firefox-together]
 
-daemon 同一时间各保持一个 Chrome 连接与一个 Firefox 连接。同一个浏览器的第二个连接会得到 HTTP 409。
+两个浏览器都已连接时，新会话默认使用 Chrome。要指定 Firefox，请运行：
 
-- 带有 `browser` 的命令会送往该浏览器：命令行用 `omw call --browser firefox SESSION ACTION`，SDK 用 `connect(session, { browser: "firefox" })`。
-- 不带 `browser` 的命令会送往会话所绑定的浏览器。未绑定的会话会送往唯一已连接的浏览器，两个浏览器都已连接时则送往 Chrome。
-- daemon 发送的第一个命令，会把会话绑定到那个浏览器。绑定保存在 `bindings.json`，在扩展程序重新连接与 daemon 重新启动后仍然保留。
-- `browser` 指定另一个浏览器时，会返回 `session_browser`（HTTP 409）。所绑定的浏览器未连接时，会返回 `browser_offline`；daemon 不会把会话移到另一个浏览器。`close_session` 会移除绑定。
-- `/json`、`/json/list`、`/json/version` 与 `/devtools/page/*` 使用 Chrome。只有 Firefox 连接时，它们会返回 `unsupported`（HTTP 501）。
+```sh
+omw call --browser firefox research list_tabs
+```
 
-`omw status` 与 `omw doctor` 会为每个浏览器各输出一行连接信息。
+SDK 使用 `connect(session, { browser: "firefox" })`。重新启动后，会话仍会使用原来的浏览器。若要切换，请创建新会话，或先运行 `close_session`。
+
+<Accordions>
+<Accordion title="连接错误">
+
+- `session_browser`（409）表示会话已绑定另一个浏览器。同类浏览器的第二个连接也会收到 409。
+- `browser_offline` 表示浏览器已中断连接。运行 `omw status` 检查，若已暂停，请选择**继续**。
+- 只有 Firefox 连接时，CDP 端点会返回 `unsupported`（501）。
+
+</Accordion>
+</Accordions>
 
 ## 动作 [#actions]
 

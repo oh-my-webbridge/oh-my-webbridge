@@ -67,25 +67,38 @@ export default async function DocPage(props: PageProps) {
       }}
       // The sidebar page tree shows the hierarchy.
       breadcrumb={{ enabled: false }}
-      className="px-6 pt-8 pb-16 sm:px-10 md:px-12 md:pt-10 lg:px-14 xl:pt-10"
+      className="px-[18px] pt-6 pb-16 wrap-anywhere sm:px-10 md:px-12 md:pt-10 lg:px-14"
     >
       {/* The Fumadocs title and description components carry their own sizes, so plain elements take the type roles. */}
-      <h1 className="text-h1">{page.data.title}</h1>
-      {page.data.description !== undefined && (
-        <p className="text-body text-fd-muted-foreground mt-1 max-w-3xl">{page.data.description}</p>
-      )}
-      <div className="mb-2 flex flex-row flex-wrap items-center gap-2 border-b pb-6">
-        {/* Both page actions link through Next.js, which adds basePath; they take unprefixed paths. */}
-        <MarkdownCopyButton markdownUrl={markdownUrl} />
-        <ViewOptionsPopover
-          markdownUrl={markdownUrl}
-          githubUrl={`${repositoryUrl}/blob/${repository.branch}/${repository.contentDir}/${page.path}`}
-          // The prompt sent to an AI chat links the published Markdown copy, also in a local preview.
-          pageUrl={absoluteUrl(markdownUrl)}
-          locale={pageActionLocale[locale]}
-        />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-h1">{page.data.title}</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Both page actions link through Next.js, which adds basePath; they take unprefixed paths. */}
+          <MarkdownCopyButton markdownUrl={markdownUrl} />
+          <ViewOptionsPopover
+            markdownUrl={markdownUrl}
+            githubUrl={`${repositoryUrl}/blob/${repository.branch}/${repository.contentDir}/${page.path}`}
+            // The prompt sent to an AI chat links the published Markdown copy, also in a local preview.
+            pageUrl={absoluteUrl(markdownUrl)}
+            locale={pageActionLocale[locale]}
+          />
+        </div>
       </div>
-      <PreviewNotice locale={locale} />
+      {page.data.description !== undefined && (
+        <p className="text-body text-fd-muted-foreground mt-1 max-w-3xl border-b pb-4">
+          {page.data.description}
+        </p>
+      )}
+      {page.slugs.length === 0 ? (
+        <PreviewNotice locale={locale} />
+      ) : (
+        <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-fd-muted-foreground">
+          <strong className="font-medium text-fd-foreground">
+            {siteText[locale].previewTitle}
+          </strong>
+          {siteText[locale].previewWarning}
+        </p>
+      )}
       <DocsBody>
         <MDX components={getMDXComponents()} />
       </DocsBody>

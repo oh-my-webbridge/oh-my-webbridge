@@ -4,23 +4,19 @@ icon: Rocket
 description: Install the daemon and the browser extension, pair a browser and run the first commands.
 ---
 
-Chrome and Firefox can run side by side, and each browser is paired on its own.
+## Install the extension
 
-<Figure
-  src="/media/diagrams/getting-started-steps.png"
-  alt="Four-step quick start workflow: install the omw daemon, load and pair the extension, open a task session, and run actions or close the session."
-  caption="Four-step setup overview from installing the local daemon to running your first isolated browser session."
-  width={1280}
-  height={360}
-/>
+<StoreLinks>
+
+[Add to Chrome](https://chromewebstore.google.com/detail/gfhmonnkmdapbocacedanaplhgkofebi)
+[Add to Firefox](https://addons.mozilla.org/firefox/addon/oh-my-webbridge/)
+
+</StoreLinks>
+
+You can pair both browsers with one daemon. [Load a local build](#manual-installation).
 
 ## Requirements
 
-The wire protocol determines whether the extension and daemon can connect. Matching protocols allow different releases to work together; newer actions can still require an upgrade. `omw doctor` reports the extension release and compatibility for each browser separately. Connection settings show the extension and daemon releases; older peers may report an unknown release. Browser engine requirements are listed below.
-
-To upgrade, install the matching native binary and browser store update. Restart the user service through its service manager (or run `omw stop` and `omw start` for a manually started daemon). Keep the existing configuration and pairing. Refresh the installed Skill from the same release's agent kit. Run `omw doctor` after reconnecting both browsers.
-
-- Chrome 156 or later, or Firefox 153 or later.
 - macOS, Linux, Windows 10 22H2 or later, or Windows 11 (see [Windows](./windows.mdx)), on the same computer as the browser.
 - The install script needs `curl` and `tar`, or Windows PowerShell 5.1 or later. A `.tar.zst` release archive needs `zstd`.
 - Go 1.27.3, Node 24 and pnpm 12 to build from source.
@@ -30,13 +26,13 @@ To upgrade, install the matching native binary and browser store update. Restart
 <Tabs items={["Install script", "Release archive", "Build from source"]}>
 <Tab value="Install script">
 
-On macOS, Linux, WSL and Git Bash:
+<UnixShell /> **macOS, Linux, WSL & Git Bash**
 
 ```sh
 curl -fsSL https://oh-my-webbridge.github.io/install.sh | bash
 ```
 
-In Windows PowerShell:
+<PowerShell /> **Windows PowerShell**
 
 ```powershell
 irm https://oh-my-webbridge.github.io/install.ps1 | iex
@@ -91,26 +87,15 @@ go build -trimpath -ldflags='-s -w' -o dist/omw ./cmd/omw
 </Tab>
 </Tabs>
 
-## Install the extension
-
-<Cards>
-  <Card
-    title="Chrome Web Store"
-    description="Add oh-my-webbridge to Chrome."
-    href="https://chromewebstore.google.com/detail/gfhmonnkmdapbocacedanaplhgkofebi"
-    external
-  />
-  <Card
-    title="Firefox Add-ons"
-    description="Add oh-my-webbridge to Firefox."
-    href="https://addons.mozilla.org/en-US/firefox/addon/oh-my-webbridge/"
-    external
-  />
-</Cards>
-
-Store installs receive extension updates through the browser. Update the local `omw` daemon separately from the [GitHub release](https://github.com/oh-my-webbridge/oh-my-webbridge/releases).
+## Manual installation
 
 <Accordions>
+<Accordion title="Update an existing installation">
+
+The browser updates store extensions. Update the [daemon and agent kit](https://github.com/oh-my-webbridge/oh-my-webbridge/releases) separately. Restart the service or run `omw stop` and `omw start`. Keep your pairing and run `omw doctor` to check compatibility.
+
+</Accordion>
+
 <Accordion title="Load a Chrome build manually">
 
 <Steps>

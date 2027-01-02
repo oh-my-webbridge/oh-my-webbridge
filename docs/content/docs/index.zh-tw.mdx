@@ -4,13 +4,14 @@ icon: BookOpen
 description: 本機 daemon 加上瀏覽器擴充功能，讓 Agent 或指令碼在你平常使用的 Chrome 或 Firefox 裡工作。
 ---
 
-Agent 或指令碼送出的指令，會在你日常使用的 Chrome 或 Firefox 設定檔中執行，因此頁面保有該設定檔的登入狀態、cookie 與擴充功能。daemon 與瀏覽器在同一台電腦上執行，只監聽 `127.0.0.1:17373`。
+<StoreLinks>
 
-1. Agent 或指令碼透過 `omw call` 或 SDK 送出指令。
-2. `omw` daemon 檢查 token，再透過 WebSocket 把指令轉送給某個瀏覽器中的擴充功能。
-3. 擴充功能在分頁中執行指令，並回傳 JSON。
+[安裝 Chrome 擴充功能](https://chromewebstore.google.com/detail/gfhmonnkmdapbocacedanaplhgkofebi)
+[安裝 Firefox 擴充功能](https://addons.mozilla.org/firefox/addon/oh-my-webbridge/)
 
-一個 daemon 可同時服務 Chrome 與 Firefox。每個瀏覽器只需配對一次，token 由其擴充功能保存。
+</StoreLinks>
+
+[安裝 daemon 並配對瀏覽器](./getting-started.mdx#install-the-daemon)。分頁沿用目前的登入狀態、Cookie 和擴充功能。daemon 只監聽 `127.0.0.1:17373`。
 
 <Demo
   name="activity-form"
