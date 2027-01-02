@@ -44,7 +44,7 @@
     "mdast-util-to-hast": "^13.2.2",
     "postcss": "^8.5.35",
     "tailwindcss": "^4.3.5",
-    "takumi-js": "^2.23.2",
+    "takumi-js": "^2.24.2",
     "typescript": "7.1.2",
     "unist-util-visit": "^5.2.0",
     "vfile": "^6.0.3"
