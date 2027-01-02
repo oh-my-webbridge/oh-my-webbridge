@@ -1,6 +1,7 @@
 import { remarkMdxFiles } from "fumadocs-core/mdx-plugins";
 import { type ContentLinksOptions, remarkContentLinks } from "fumadocs-extras/llms";
 import { defineConfig } from "fumadocs-mdx/config";
+import { remarkStoreRequirements } from "./lib/browser-stores.ts";
 import { i18n } from "./lib/i18n.ts";
 import { markdownPath } from "./lib/markdown-path.ts";
 import { rehypeCodeLabels } from "./lib/rehype-code-labels.ts";
@@ -39,6 +40,7 @@ export default defineConfig({
     // Markdown copies; file trees become components after them and stay as source in Markdown.
     remarkPlugins: (defaults) => [
       [remarkContentLinks, contentLinks],
+      remarkStoreRequirements,
       remarkLabelColumns,
       ...defaults,
       remarkMdxFiles,

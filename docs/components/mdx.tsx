@@ -1,5 +1,3 @@
-import Chrome from "devicons-react/icons/ChromeOriginal";
-import Firefox from "devicons-react/icons/FirefoxOriginal";
 import Apple from "devicons-react/icons/AppleOriginal";
 import Linux from "devicons-react/icons/LinuxOriginal";
 import PowerShell from "devicons-react/icons/PowershellOriginal";
@@ -18,25 +16,15 @@ import { Callout } from "./callout";
 import { Card } from "./card";
 import { Demo } from "./demo";
 import { Figure } from "./figure";
-import { iconComponents } from "@/lib/icons";
+import { stores } from "@/lib/browser-stores";
+import { BrowserLogo, iconComponents } from "@/lib/icons";
 import { routeHref } from "@/lib/shared";
 
 const DefaultLink = defaultMdxComponents.a;
 
-const stores = new Map([
-  [
-    "https://chromewebstore.google.com/detail/gfhmonnkmdapbocacedanaplhgkofebi",
-    <Chrome key="chrome" aria-hidden="true" size="1.875rem" className="shrink-0" />,
-  ],
-  [
-    "https://addons.mozilla.org/firefox/addon/oh-my-webbridge/",
-    <Firefox key="firefox" aria-hidden="true" size="1.875rem" className="shrink-0" />,
-  ],
-]);
-
 function DocsLink({ href, children, ...props }: ComponentProps<"a">) {
-  const logo = href && stores.get(href);
-  if (!logo)
+  const store = href && stores.get(href);
+  if (!store)
     return (
       <DefaultLink {...props} href={href === undefined ? href : routeHref(href)}>
         {children}
@@ -50,8 +38,11 @@ function DocsLink({ href, children, ...props }: ComponentProps<"a">) {
       rel="noreferrer"
       className="not-prose flex min-h-16 flex-1 basis-56 items-center gap-3 rounded-(--radius) border border-fd-border bg-fd-card px-4 py-3 font-medium text-fd-foreground no-underline transition-colors hover:border-fd-primary/60 hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-offset-2 active:bg-fd-accent motion-reduce:transition-none"
     >
-      {logo}
-      <span className="min-w-0 wrap-anywhere">{children}</span>
+      <BrowserLogo browser={store.browser} size={36} />
+      <span className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
+        {children}
+        <span className="text-sm font-normal text-fd-muted-foreground">{store.requirement}</span>
+      </span>
       <ArrowUpRight
         aria-hidden="true"
         size={16}

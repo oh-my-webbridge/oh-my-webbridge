@@ -264,6 +264,12 @@ importers:
       '@base-ui/react':
         specifier: ^1.10.0
         version: 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@browser-logos/chrome':
+        specifier: 2.0.0
+        version: 2.0.0
+      '@browser-logos/firefox':
+        specifier: 3.0.10
+        version: 3.0.10
       '@fontsource-variable/noto-sans-sc':
         specifier: ^5.3.2
         version: 5.3.2
@@ -450,6 +456,12 @@ packages:
     peerDependenciesMeta:
       '@types/react':
         optional: true
+
+  '@browser-logos/chrome@2.0.0':
+    resolution: {integrity: sha512-JDr78z/3x4zTtBgZ0bunFq9D4QhjT5gPBy90rpJQ5VlJugK/7xGFUgwUIkVT5vfU7lTi2F0wB/5XeOPrV67ErA==}
+
+  '@browser-logos/firefox@3.0.10':
+    resolution: {integrity: sha512-Bys3b02btUOvZyt02fFXfqPiNhYX6ukCtdvs4ERCSYnf6BVqCqeBR8niRYgyaECTdZwzqNCaUUKwQ0JX7lV1/A==}
 
   '@changesets/apply-release-plan@8.2.0':
     resolution: {integrity: sha512-ZtItaDXkswepcTn4U8smOs66iRvsIzqhTLAe3YmMA7rgmqr2DYsIFk83PZP8mbjGRtDQS8FQLskYwle17VLA7A==}
@@ -3149,6 +3161,10 @@ snapshots:
       use-sync-external-store: 1.7.0(react@19.3.1)
     optionalDependencies:
       '@types/react': 19.3.4
+
+  '@browser-logos/chrome@2.0.0': {}
+
+  '@browser-logos/firefox@3.0.10': {}
 
   '@changesets/apply-release-plan@8.2.0':
     dependencies:

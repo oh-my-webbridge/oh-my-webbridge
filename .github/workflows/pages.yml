@@ -79,7 +79,7 @@ jobs:
                   ;;
                 docs/releases/*)
                   ;;
-                docs/* | packages/brand/* | pnpm-workspace.yaml | .github/actions/setup/* | .github/actions/publish-pages/* | .github/workflows/pages.yml)
+                docs/* | extension/manifest.json | extension/manifest.firefox.json | packages/brand/* | pnpm-workspace.yaml | .github/actions/setup/* | .github/actions/publish-pages/* | .github/workflows/pages.yml)
                   docs=true
                   ;;
               esac
